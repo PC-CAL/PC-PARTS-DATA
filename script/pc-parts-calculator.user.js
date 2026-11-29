@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기
 // @namespace    https://docs.google.com/spreadsheets/d/1BzS5KSx11k-oaLxc37x33lahjWviZfCqObnbBw54D0I
-// @version      1.0.1
+// @version      1.0.2
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
 // @license      MIT
 // @match        *://*/*
@@ -2009,6 +2009,8 @@ const PCC = (() => {
   const NOTES_SHEET_URL = 'https://docs.google.com/spreadsheets/d/' + PCC.SHEET_ID + '/edit#gid=1908038046';
   // 스크립트 패치노트: 1.0 배포부터 기록 (판올림할 때 맨 위에 ['버전', '추가|수정|삭제', '내용'] 추가)
   const SCRIPT_NOTES = [
+    ['1.0.2', '추가', '부품 검색 상세 화면: 스펙 이미지 복사 버튼 (PC), 튜닝램 패키지 입력 안내(전체 용량·1세트)'],
+    ['1.0.2', '수정', '일부 사이트에서 패널 검색칸에 T·X 같은 글자를 치면 사이트 단축키가 작동해 새로고침되던 문제'],
     ['1.0.1', '수정', "오류 제보: '이미지 같이 보내기'를 항상 표시, OCR 이미지가 없으면 이미지 파일(최대 3장)을 직접 골라 보낼 수 있음"],
     ['1.0.0', '추가', '정식 공개: OCR 견적, 호환성 검사, 파워 계산, 견적 저장·비교, 부품 검색·비교, 이미지 내보내기, 링크로 공유(12시간), 오류 제보(구글 폼·GitHub)'],
     ['1.0.0', '수정', 'OCR: 칸 제목과 제품 순서가 어긋나도 찾기(쿨러 칸 아래 파워 등), [COOLER MASTER] 같은 두 단어 제조사 인식, 제품명을 그대로 적으면 그 제품 우선, 같은 부품이 두 줄로 담기던 문제']
@@ -2374,6 +2376,8 @@ const PCC = (() => {
     const txt = f.sub ? `AS 정상 제품이 더 저렴 → ${f.name}` : (f.shortAs ? `짧은 AS(${f.warranty}) 최저가: ${f.name}` : `최저가: ${f.name}`);
     return /^https?:/.test(f.link || '') ? el('a', { class: 'samefrom' + (f.sub ? ' sub' : ''), href: f.link, target: '_blank', rel: 'noopener', text: txt }) : el('span', { class: 'samefrom' + (f.sub ? ' sub' : ''), text: txt });
   }
+  const PKG_NOTE = '2개 묶음으로 파는 튜닝램(패키지)은 전체 용량(예: 32GB)으로 고르고, 개수는 1세트로 두세요.';
+  const pkgNote = () => el('div', { style: 'margin:6px 0;padding:6px 10px;border-radius:6px;background:#fff8c5;border:1px solid #d4a72c;color:#5c4400;font-size:12.5px;font-weight:600', text: '⚠ ' + PKG_NOTE });
   function makeRow(it, extra = {}) {
     return { key: keyOf(it), cat: it.cat, opt: defaultOpt(it, extra.cap, extra.color), count: extra.count || 1,
       ramMode: 'same', line: extra.line || '', cands: extra.cands || [keyOf(it)] };
@@ -3489,6 +3493,19 @@ const PCC = (() => {
     }
   }, true);
   ['keydown', 'keyup', 'keypress'].forEach(ev => panel.addEventListener(ev, e => e.stopPropagation()));
+  // 사이트의 단축키(예: T·X 키로 새로고침·이동)가 패널 입력칸 글자를 가로채지 않게:
+  //   창(window) 단계에서 먼저 받아, 패널 안 입력칸에서 친 키는 사이트로 넘기지 않음 (Shadow DOM이라 사이트는 입력 중인 줄 모름)
+  const editable = n => n && (n.tagName === 'INPUT' || n.tagName === 'TEXTAREA' || n.tagName === 'SELECT' || n.isContentEditable);
+  ['keydown', 'keyup', 'keypress'].forEach(ev => {
+    const guard = e => {
+      if (capturing) return;
+      const path = e.composedPath ? e.composedPath() : [];
+      if (!path.includes(host)) return;
+      // 글자·숫자 키만 막음 (Enter·Esc·방향키·스페이스는 패널 기능이 쓰므로 그대로, 글자 입력 자체는 막지 않음)
+      if (editable(path[0]) && e.key && e.key.length === 1 && e.key !== ' ' && !e.ctrlKey && !e.altKey && !e.metaKey) e.stopImmediatePropagation();
+    };
+    window.addEventListener(ev, guard, true); document.addEventListener(ev, guard, true);
+  });
 
   root.addEventListener('click', e => {
     const t = e.target.closest('[data-act],[data-mode],[data-cat],[data-idx]');
@@ -4298,6 +4315,7 @@ const PCC = (() => {
       const ms = el('select', { title: '가격 기준' }, [['same', '동일스펙 최저가'], ['product', '제품 최저가']].map(([v, t]) => el('option', { value: v, selected: v === row.ramMode, text: t })));
       ms.addEventListener('change', () => { row.ramMode = ms.value; saveBuild(); render(); });
       sub.append(cs, ms);
+      if (pk) sub.append(pkgNote());
       const po = it.prices.find(x => x.opt === row.opt) || it.prices[0];
       if (row.ramMode === 'same' && row.custom == null) { const n = sameFromEl(po); if (n) sub.append(n); }
     }
@@ -4507,18 +4525,24 @@ const PCC = (() => {
   }
 
   // 부품 검색 → 상세 화면: 그 부품 하나의 상세 스펙(전체 항목) 이미지 저장
-  async function partSpecImage(it) {
+  async function partSpecImage(it, how) {
     const r = { key: keyOf(it), cat: it.cat, opt: defaultOpt(it), count: 1 };
-    const c = specCanvas([r], true, '부품 상세 스펙');
-    download(await toBlob(c), `부품상세스펙_${it.name.replace(/[\\/:*?"<>|]/g, '').slice(0, 40)}_${stamp()}.png`);
-    showToast('부품 상세 스펙 이미지를 저장했습니다.', 1800);
+    const blob = await toBlob(specCanvas([r], true, '부품 상세 스펙'));
+    const save = () => download(blob, `부품상세스펙_${it.name.replace(/[\\/:*?"<>|]/g, '').slice(0, 40)}_${stamp()}.png`);
+    if (how === 'copy') {
+      try { await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]); showToast('부품 상세 스펙 이미지를 복사했습니다. 글쓰기 화면에 붙여넣으세요.', 2200); }
+      catch (e) { save(); showToast('이 사이트에서는 이미지 복사가 막혀 있어 파일로 저장했습니다.', 2500); }
+      return;
+    }
+    save(); showToast('부품 상세 스펙 이미지를 저장했습니다.', 1800);
   }
   function renderDetail(it) {
     const d = el('div', { class: 'detail' },
       el('div', { class: 'btnrow', style: 'justify-content:space-between;align-items:center' },
         el('button', { class: 'back', 'data-act': 'back', text: '← 돌아가기' }),
         el('span', {}, el('button', { class: 'btn ghost sm', text: inPartCmp(it) ? '비교에서 빼기' : '비교에 담기', onclick: e => { togglePartCmp(it); e.target.textContent = inPartCmp(it) ? '비교에서 빼기' : '비교에 담기'; showToast(inPartCmp(it) ? `부품 비교에 담았습니다 (${loadPartCmp().length}개)` : '부품 비교에서 뺐습니다.', 1500); } }), ' ',
-          el('button', { class: 'btn ghost sm', text: '스펙 이미지', title: '이 부품의 전체 스펙을 이미지로 저장', onclick: () => partSpecImage(it) }), ' ',
+          el('button', { class: 'btn ghost sm', text: '스펙 이미지 저장', title: '이 부품의 전체 스펙을 이미지 파일로 저장', onclick: () => partSpecImage(it, 'save') }), ' ',
+          (window.ClipboardItem && navigator.clipboard && navigator.clipboard.write && !isTouch) ? el('button', { class: 'btn ghost sm', text: '복사', title: '이 부품의 전체 스펙 이미지를 클립보드에 복사', onclick: () => partSpecImage(it, 'copy') }) : null, ' ',
           el('button', { class: 'btn sm', text: '견적에 담기', onclick: () => addToBuild(it) }))),
       el('div', {}, el('span', { class: 'cat', text: it.cat })), el('h2', { text: it.name }));
     d.append(el('div', { class: 'sec', text: '최저가' }));
@@ -4539,7 +4563,7 @@ const PCC = (() => {
         oc.append(el('a', { class: 'samefrom', href: 'https://search.danawa.com/dsearch.php?query=' + encodeURIComponent(it.name + ' ' + p.opt), target: '_blank', rel: 'noopener noreferrer', text: '다나와 검색' }));
         t.append(el('tr', { style: want && want === String(p.opt).replace(/\s/g, '').toUpperCase() ? 'background:rgba(255,200,0,.12)' : null }, oc, pc, sc));
       });
-      d.append(t, el('div', { class: 'hint', style: 'padding:6px 0', text: PCC.isPkg(it) ? '1세트 기준 가격입니다. (용량 옆 괄호가 세트 구성)' : '1개 기준 가격입니다.' }));
+      d.append(t, el('div', { class: 'hint', style: 'padding:6px 0', text: PCC.isPkg(it) ? '1세트 기준 가격입니다. (용량 옆 괄호가 세트 구성)' : '1개 기준 가격입니다.' }), PCC.isPkg(it) ? pkgNote() : '');
     } else {
       const t = el('table', { class: 'prices' });
       it.prices.forEach(p => t.append(el('tr', {}, el('th', { text: p.opt || (it.prices.length === 1 ? '가격' : optLabel(it.cat)) }), el('td', { class: 'num', text: won(p.price) }))));
