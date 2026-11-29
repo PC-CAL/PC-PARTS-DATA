@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기
 // @namespace    https://docs.google.com/spreadsheets/d/1BzS5KSx11k-oaLxc37x33lahjWviZfCqObnbBw54D0I
-// @version      0.22.0
+// @version      0.23.0
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
 // @license      MIT
 // @match        *://*/*
@@ -270,6 +270,17 @@ const PCC = (() => {
     }
     blackRamPass(items);
     deriveAll(items);   // 스펙 통합: 검색용 항목 추가
+    // 번들: 쿨러가 동봉된 메인보드 → 쿨러를 가상 부품(가격 0, 스펙 없음)으로 만들어 보드를 담으면 같이 담김
+    for (const b of BUNDLES) {
+      const board = items.find(it => it.cat === '메인보드' && b.board.test(it.name)); if (!board) continue;
+      const c = b.cooler, name = c.name;
+      const it = { cat: 'CPU쿨러', name, alias: '', allSpecs: [], specs: [], perf: c.perf, rec: c.rec, issue: c.issue, plus: c.plus, minus: c.minus,
+        note: `${board.name}에 동봉 (가격은 메인보드에 포함)`, link: board.link, warranty: '', prices: [{ opt: '', price: 0, bundled: true }],
+        bundleOf: board.name, derived: new Set() };
+      it.search = name.toLowerCase(); it.nameToks = name.toLowerCase().split(/\s+/).filter(t => t.length > 1);
+      board.bundleCooler = 'CPU쿨러|' + name;
+      items.push(it);
+    }
     // 데이터 패치노트 (A 버전 | B 날짜 | C 분류 | D 내용, 최신이 위). GitHub 데이터에만 있음
     const noteRows = raw['데이터 패치노트'] ? parseCsv(raw['데이터 패치노트']).slice(1).map(r => ({ ver: norm(r[0]), date: norm(r[1]), kind: norm(r[2]), text: norm(r[3]) })) : [];
     const notes = noteRows.filter(n => /^v\d{8}-\d+$/.test(n.ver) && n.kind !== '공지');
@@ -441,7 +452,7 @@ const PCC = (() => {
       const caps = ['8GB', '16GB', '24GB', '32GB', '48GB', '64GB', '96GB', '128GB', '256GB', '500GB', '512GB', '1TB', '2TB', '4TB', '8TB'];
       const ts = tokenize(rawLine).map(shape);
       cap = caps.find(cp => ts.includes(shape(cp))) || '';
-      if (!cap) { const tb = tokenize(rawLine).map(t => t.match(/^([1248])[7t1]{1,2}[8b]$/i)).find(Boolean); if (tb) cap = tb[1] + 'TB'; }   // 1TB → 1718 같은 오인식
+      if (!cap) { const tb = tokenize(rawLine).map(t => t.match(/^([1248])[7t1]{1,2}6?[8b]$/i)).find(Boolean); if (tb) cap = tb[1] + 'TB'; }   // 1TB → 1718, 1168 같은 오인식
     }
     const cntM = rawLine.match(/(?:^|[\s)\]]|gb)\s*[x×*]\s?(\d)(?![\d.])|(\d)\s?(?:개|ea|장)/i);
     const count = kitM ? Number(kitM[2]) : cntM ? Number(cntM[1] || cntM[2]) : 0;   // 킷 표기(16GBx2)가 있으면 그 개수 우선
@@ -820,6 +831,17 @@ const PCC = (() => {
     const merged = tiers[1].w === tiers[2].w;   // 권장 = 스윗스팟이면 한 줄로
     return { load, parts, tiers, merged, vendor: vr, ready: !!(cpuR || gpuR) };
   }
+  // 쿨러 동봉 메인보드 (시트에는 메인보드로만 등록, 가격은 보드에 포함). 쿨러 스펙은 비워 둠 (11/29)
+  const BUNDLES = [
+    { board: /CROSSHAIR\s*X870E.*류진\s*360.*20주년/i,
+      cooler: { name: 'ASUS ROG 류진 360 20주년 리미티드 에디션 (메인보드 동봉)', perf: '8.3', rec: '10', plus: '커브드 OLED', minus: '없음', issue: '없음' } }
+  ];
+  // M.2 칸 읽기: '5.0 1개, 4.0 2개' / '5.0 x4 1개, 4.0 x2 1개' / '1번 5.0 x4, 2번 4.0 x2' 모두 → [{gen, lanes}]
+  function m2Slots_(v) {
+    const out = [];
+    for (const m of String(v || '').matchAll(/([345]\.0)\s*(?:x(\d))?(?:\s*\(조건부[^)]*\))?\s*(?:(\d+)\s*개)?/gi)) for (let i = 0; i < (Number(m[3]) || 1); i++) out.push({ gen: Number(m[1]), lanes: Number(m[2]) || 4 });
+    return out;
+  }
   // 파워 정격 출력: 시트 '정격 출력'(용량 구간 + 이름 숫자로 만든 값) → 이름의 '1000W' → 없음
   //   '용량' 칸은 '1000~1299W' 같은 구간이라 그대로 읽으면 1299W로 잘못 읽힘
   function psuWatt(it) {
@@ -1137,6 +1159,22 @@ const PCC = (() => {
       if (mx && !n) add('warn', '케이스 팬은 MOLEX 연결인데 파워에 MOLEX 커넥터가 없음', 'SATA → MOLEX 변환 젠더를 쓰거나, 팬을 메인보드 팬 헤더(4핀)에 연결할 수 있는지 확인해 주세요.');
       else if (n) add('ok', `케이스 팬 MOLEX 연결 가능 (파워 MOLEX ${n}개)`);
     }
+    // 그래픽카드가 x8 연결(RTX 5050·5060·5060 Ti)인데 메인보드 메인 슬롯이 PCIe 5.0보다 낮은 경우: 대역폭이 반으로 줄어 성능 하락이 체감될 수 있음
+    if (mb && gpu && /NVIDIA|지포스|GEFORCE/i.test(spec(gpu, '칩셋 제조사') + ' ' + gpu.name) && /\b50(?:50|60)(?:\s*Ti)?\b/i.test(spec(gpu, '칩셋') || gpu.name)) {
+      const gen = Number(((spec(mb, '메인 슬롯').match(/(\d)\.0/) || [])[1]) || 0);
+      if (gen && gen < 5) {
+        const m = /\bTi\b/i.test(spec(gpu, '칩셋') || gpu.name) ? '5060 Ti' : (spec(gpu, '칩셋') || gpu.name).match(/50\d0/)[0];
+        add(gen <= 3 ? 'warn' : 'note', `${m}은 PCIe x8 연결이라 PCIe ${gen}.0 보드에서는 성능 하락이 체감될 수 있음`,
+          `이 그래픽카드는 PCIe 5.0 x8로 설계되어 메인보드 메인 슬롯이 PCIe ${gen}.0 x16이면 대역폭이 ${gen === 4 ? '절반' : '1/4'} 수준으로 줄어듭니다. 특히 VRAM이 부족해지는 고사양 게임과 VRAM 8GB 모델에서 두드러질 수 있습니다. PCIe 5.0 메인보드나 VRAM 16GB 모델을 쓰면 줄일 수 있습니다.`);
+      }
+    }
+    // 쿨러 동봉 메인보드
+    if (mb && mb.bundleCooler) {
+      const coolers = rows.filter(r => r.it && r.it.cat === 'CPU쿨러').map(r => r.it);
+      const other = coolers.filter(c => !c.bundleOf);
+      if (other.length) add('note', '메인보드에 수랭 쿨러가 동봉돼 있음', `${mb.name}에는 쿨러가 포함돼 있어 ${other.map(c => c.name).join(', ')}은(는) 따로 사지 않아도 됩니다. 동봉 쿨러는 스펙 정보가 없어 쿨러 관련 호환성은 확인하지 못합니다.`);
+      else add('note', '메인보드 동봉 쿨러 사용', '동봉 쿨러는 스펙 정보가 없어 케이스 라디에이터 장착·램 간섭은 확인하지 못합니다. 360mm 라디에이터 자리가 있는지 확인해 주세요.');
+    }
     // 파워 용량 (파워 계산기: 부품별 예상 소비 전력 + 마진 %)
     if (psu) {
       const pw = psuWatt(psu);
@@ -1196,7 +1234,7 @@ const PCC = (() => {
     // SSD 자리
     if (mb && ssds.length) {
       const m2 = ssds.filter(s => /M\.2|NVMe/i.test(s.name)).length, sata = ssds.length - m2;
-      const m2Slots = [...String(spec(mb, 'M.2')).matchAll(/(\d+)\s*개/g)].reduce((a, m) => a + Number(m[1]), 0);
+      const m2Slots = m2Slots_(spec(mb, 'M.2')).length;
       const sataPorts = Number(spec(mb, 'SATA')) || 0;
       if (m2 && m2Slots) m2 <= m2Slots ? add('ok', `M.2 SSD ${m2}개 장착 가능 (슬롯 ${m2Slots}개)`) : add('bad', 'M.2 슬롯 부족', `M.2 SSD ${m2}개, 메인보드 슬롯 ${m2Slots}개`);
       if (sata && sataPorts && sata > sataPorts) add('bad', 'SATA 포트 부족', `SATA SSD ${sata}개, 메인보드 ${sataPorts}개`);
@@ -1385,7 +1423,7 @@ const PCC = (() => {
   // ----- 메인보드 -----
   function deriveMainboard(it) {
     const m2 = sv(it, 'M.2');
-    if (m2) putAfter(it, 'M.2', [['M.2 전체 슬롯 수', sumCnt(m2, /(\d+)\s*개/g) + '개'], ['M.2 5.0 슬롯 수', sumCnt(m2, /5\.0\s*(\d+)\s*개/g) + '개']]);
+    if (m2) { const ms = m2Slots_(m2); putAfter(it, 'M.2', [['M.2 전체 슬롯 수', ms.length + '개'], ['M.2 5.0 슬롯 수', ms.filter(x => x.gen === 5).length + '개']]); }
     const ra = sv(it, 'A'), rc = sv(it, 'C');
     if (ra !== '' || rc !== '') putAfter(it, 'C', [['후면 A타입 수', ra !== '' ? Number(ra) + '개' : ''], ['후면 C타입 수', rc !== '' ? Number(rc) + '개' : '']]);
     // 팬/RGB 헤더
@@ -1974,11 +2012,7 @@ const PCC = (() => {
           isTouch ? null : row('단축키', el('span', {}, '지금: ', keyText, ' '),
             el('button', { class: 'btn ghost sm', text: '바꾸기', onclick: () => { capturing = true; showToast('원하는 단축키를 누르세요. 지금: ' + comboText(getShortcut()) + ' (취소: Esc)'); const t = setInterval(() => { if (!capturing) { clearInterval(t); keyText.textContent = comboText(getShortcut()); } }, 300); } }),
             el('div', { class: 'hint', text: '아무 페이지에서나 이 단축키로 패널을 열고 닫습니다. 다른 기능과 겹치면 바꿔 주세요. (웨일은 Alt+Shift+P가 겹칩니다)' })),
-          row('공유 링크', (() => { const i = el('input', { type: 'password', placeholder: 'github_pat_… (관리자만)', value: shareToken(), style: 'width:100%;box-sizing:border-box;height:28px' });
-              i.addEventListener('change', () => { GM_setValue(SHARE_KEY, i.value.trim()); showToast(i.value.trim() ? '공유용 토큰을 저장했습니다. 이미지 메뉴에 \'공유 링크 만들기\'가 생깁니다.' : '공유용 토큰을 지웠습니다.', 2500); }); return i; })(),
-            el('div', { class: 'hint', text: '관리자 전용입니다. PC-PARTS-DATA 저장소 쓰기 권한만 있는 토큰을 넣으면 견적 이미지를 GitHub에 올리고 설치 안내가 붙은 링크를 만들 수 있습니다. 토큰은 이 브라우저에만 저장됩니다. 일반 사용자는 비워 두세요.' })),
-          row('데이터', el('button', { class: 'btn ghost sm', text: '새로고침', onclick: () => { close(); if (!state.loading) loadData(true); } }),
-            el('div', { class: 'hint', text: '최신 부품 데이터와 가격을 다시 받습니다.' }))),
+          null),   // 데이터 새로고침은 패널 위쪽 버튼으로 (설정에서는 뺌, 11/28)
         el('div', { class: 'btnrow', style: 'justify-content:flex-end' }, el('button', { class: 'btn sm', text: '확인', onclick: close }))));
     panel.append(m);
   }
@@ -2413,6 +2447,15 @@ const PCC = (() => {
     const have = new Set(build.rows.map(r => r.cat));
     build.misses = [...new Set(build.misses)].filter(l => !have.has(PCC.parseLine(l).cat));
     saveBuild(); render();
+  }
+  // 화면은 그대로 두고 견적에만 담기 (부품 비교·파워 계산 탭용)
+  function addQuiet(it) {
+    const one = !['RAM', 'SSD'].includes(it.cat);   // CPU·보드·그래픽카드·파워·케이스·쿨러는 한 개만: 같은 종류가 있으면 바꿈
+    const k = one ? build.rows.findIndex(r => r.cat === it.cat) : -1;
+    const row = makeRow(it);
+    if (k >= 0) build.rows[k] = row; else build.rows.push(row);
+    build.rows.sort((a, b) => CAT_ORDER.indexOf(a.cat) - CAT_ORDER.indexOf(b.cat));
+    saveBuild(); showToast(`견적에 담았습니다: ${it.name}` + (k >= 0 ? ` (기존 ${it.cat} 바꿈)` : ''), 1800); render();
   }
   function addToBuild(it) {
     build.rows.push(makeRow(it));
@@ -2910,7 +2953,7 @@ const PCC = (() => {
   }
 
 
-  // ----- 이미지 내보내기 (버튼 하나 → 견적 / 상세 스펙 / 둘 다 + 저장·복사·공유 링크) -----
+  // ----- 이미지 내보내기 (버튼 하나 → 견적 / 상세 스펙 / 둘 다 + 저장·복사) -----
   const stamp = () => { const d = new Date(), z = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}_${z(d.getHours())}${z(d.getMinutes())}${z(d.getSeconds())}`; };
   const toBlob = c => new Promise(r => c.toBlob(r, 'image/png'));
   const stack = cs => {   // 여러 이미지를 세로로 이어 붙여 한 장으로 (복사·공유는 한 장만 되므로)
@@ -2919,23 +2962,7 @@ const PCC = (() => {
     let y = 0; cs.forEach(c => { g.drawImage(c, 0, y); y += c.height + 24; }); return o;
   };
   const download = (blob, name) => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); };
-  const SHARE_KEY = 'pcc_share_token_v1', SHARE_REPO = 'PC-CAL/PC-PARTS-DATA', SHARE_PAGE = 'https://pc-cal.github.io/PC-PARTS-DATA/share/v.html?i=';
-  const shareToken = () => String(GM_getValue(SHARE_KEY, '') || '').trim();
-  // 관리자 전용: 이미지를 GitHub share 폴더에 올리고 설치 안내가 붙은 페이지 링크를 돌려줌
-  async function shareUpload(blob) {
-    const tok = shareToken(); if (!tok) throw new Error('공유용 GitHub 토큰이 없습니다 (설정에서 넣기)');
-    const b64 = await new Promise((ok, no) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result).split(',')[1]); fr.onerror = no; fr.readAsDataURL(blob); });
-    const name = `est_${stamp().replace(/-/g, '')}.png`;
-    await new Promise((ok, no) => GM_xmlhttpRequest({
-      method: 'PUT', url: `https://api.github.com/repos/${SHARE_REPO}/contents/share/${name}`,
-      headers: { Authorization: 'Bearer ' + tok, Accept: 'application/vnd.github+json', 'Content-Type': 'application/json' },
-      data: JSON.stringify({ message: '견적 이미지 공유 ' + name, content: b64 }),
-      onload: r => r.status >= 200 && r.status < 300 ? ok() : no(new Error(r.status === 401 ? '토큰이 잘못됐거나 만료됐습니다' : r.status === 403 || r.status === 404 ? '토큰에 이 저장소 쓰기 권한이 없습니다' : 'GitHub 오류 ' + r.status)),
-      onerror: () => no(new Error('GitHub에 연결하지 못했습니다'))
-    }));
-    return SHARE_PAGE + encodeURIComponent(name);
-  }
-  // what: 'est' | 'spec' | 'both', how: 'save' | 'copy' | 'share'
+  // what: 'est' | 'spec' | 'both', how: 'save' | 'copy'
   async function imageOut(what, how, withScore, specFull) {
     if (!build.rows.length) { showToast('견적에 부품이 없습니다.', 1800); return; }
     const cs = [];
@@ -2949,9 +2976,6 @@ const PCC = (() => {
       catch (e) { download(blob, `완본체견적_${stamp()}.png`); showToast('이 사이트에서는 이미지 복사가 막혀 있어 파일로 저장했습니다.', 2500); }
       return;
     }
-    showToast('GitHub에 올리는 중…', 4000);
-    try { const url = await shareUpload(blob); copyText(url); showToast('공유 링크를 복사했습니다. 1~5분 뒤부터 열립니다.', 3500); }
-    catch (e) { showToast('공유 실패: ' + e.message, 3500); }
   }
   // 이미지 버튼 → 선택 창
   function openImageMenu(defWhat, withScore, specFull) {
@@ -2967,9 +2991,8 @@ const PCC = (() => {
         el('div', { class: 'notes-hd' }, el('b', { text: '이미지로 내보내기' }), el('button', { class: 'x', text: '×', title: '닫기', onclick: close })),
         el('div', { class: 'notes-list' },
           el('div', { class: 'hint', text: '어떤 이미지를 만들까요?' }), seg,
-          el('div', { class: 'hint', style: 'margin-top:8px', text: `'둘 다'는 저장하면 두 장, 복사${shareToken() ? '·공유 링크' : ''}는 한 장으로 이어 붙입니다.` })),
+          el('div', { class: 'hint', style: 'margin-top:8px', text: `'둘 다'는 저장하면 두 장, 복사는 한 장으로 이어 붙입니다.` })),
         el('div', { class: 'btnrow', style: 'justify-content:flex-end' },
-          shareToken() ? el('button', { class: 'btn ghost sm', text: '공유 링크 만들기', title: 'GitHub에 올리고 설치 안내가 붙은 링크를 복사 (관리자 전용)', onclick: () => go('share') }) : '',
           canCopy ? el('button', { class: 'btn ghost sm', text: '복사', onclick: () => go('copy') }) : '',
           el('button', { class: 'btn sm', text: '저장', onclick: () => go('save') }))));
     panel.append(m);
@@ -3135,7 +3158,7 @@ const PCC = (() => {
       rows.map(r => `<tr><th ${th}>${e(r.cat)}</th><td ${td}><b>${e(rowTitle(r))}</b></td><td ${td}>${specPairs(r, full).map(([k, v]) => `<span style="color:#57606a">${e(k)}</span> ${e(v)}`).join('<br>')}</td></tr>`).join('') + '</table>' +
       (rows.some(r => hasBios(specPairs(r, full))) ? `<div style="font-size:12px;color:#57606a">${e(BIOS_NOTE)}</div>` : '');
   }
-  function specCanvas(rows, full) {
+  function specCanvas(rows, full, title) {
     const S = 2, W = 900, pad = 24, colW = (W - pad * 2 - 24) / 2, keyW = 110;
     const font = (w, s) => `${w} ${s * S}px 'Malgun Gothic','Apple SD Gothic Neo','Pretendard',sans-serif`;
     const tmp = document.createElement('canvas').getContext('2d');
@@ -3160,7 +3183,7 @@ const PCC = (() => {
     const T = (txt, x, y, o = {}) => { g.font = font(o.w || '', o.s || 13); g.fillStyle = o.c || '#1f2328'; g.textAlign = o.a || 'left'; g.fillText(txt, x * S, y * S); };
     g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
     g.fillStyle = '#375623'; g.fillRect(0, 0, c.width, 56 * S);
-    T(full ? '견적 상세 스펙 (전체 항목)' : '견적 상세 스펙', pad, 36, { w: 'bold', s: 20, c: '#fff' });
+    T(title || (full ? '견적 상세 스펙 (전체 항목)' : '견적 상세 스펙'), pad, 36, { w: 'bold', s: 20, c: '#fff' });
     T('완본체 부품리스트&계산기', W - pad, 35, { s: 12, c: '#dfe9d6', a: 'right' });
     let y = 56 + 16;
     for (const cd of cards) {
@@ -3335,7 +3358,17 @@ const PCC = (() => {
       el('button', { class: 'nt-x', text: '×', title: '닫기 (내용이 바뀌면 다시 표시)', onclick: () => { GM_setValue(NOTICE_HIDE_KEY, [...hidden.filter(id => items.some(y => y.id === id)), x.id].slice(-20)); renderNotice(); } }))));
   }
 
+  // 쿨러 동봉 메인보드: 보드를 담으면 동봉 쿨러를 자동으로 같이 담고, 보드를 빼면 같이 뺌
+  function syncBundles() {
+    if (!db) return;
+    const boards = new Set(build.rows.map(r => (byKey.get(r.key) || {}).bundleCooler).filter(Boolean));
+    let ch = false;
+    build.rows = build.rows.filter(r => { const it = byKey.get(r.key); const keep = !(it && it.bundleOf && r.auto && !boards.has(r.key)); if (!keep) ch = true; return keep; });
+    for (const k of boards) if (!build.rows.some(r => r.key === k) && byKey.get(k)) { const row = makeRow(byKey.get(k)); row.auto = true; build.rows.push(row); ch = true; }
+    if (ch) { build.rows.sort((a, b) => CAT_ORDER.indexOf(a.cat) - CAT_ORDER.indexOf(b.cat)); saveBuild(); }
+  }
   function render() {
+    syncBundles();
     root.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.mode === state.mode));
     const scriptVer = (typeof GM_info !== 'undefined' && GM_info.script && GM_info.script.version) ? `스크립트 v${GM_info.script.version}` : '';
     // 위쪽 정보: 항목마다 줄바꿈 없이, 줄은 항목 사이에서만 넘어감 (1줄: 스크립트·데이터 버전, 2줄: 다나와 갱신·불러온 시각)
@@ -3752,7 +3785,8 @@ const PCC = (() => {
     const t = el('table', { class: 'cmp' });
     t.append(el('tr', {}, el('th', { text: items[0].cat }), ...items.map(it => el('th', {},
       el('a', { href: '#', text: it.name, onclick: e => { e.preventDefault(); state.selected = it; render(); } }), ' ',
-      el('button', { class: 'x', text: '×', title: '비교에서 빼기', onclick: () => { togglePartCmp(it); render(); } })))));
+      el('button', { class: 'x', text: '×', title: '비교에서 빼기', onclick: () => { togglePartCmp(it); render(); } }),
+      el('div', {}, el('button', { class: 'btn ghost sm', style: 'margin-top:4px', text: '견적에 담기', onclick: () => addQuiet(it) }))))));
     const row = (label, vals, best, fmt) => {
       const txt = vals.map((v, i) => (fmt ? fmt(v, i) : v == null || v === '' ? '-' : String(v)));
       const differ = new Set(txt).size > 1;
@@ -4005,7 +4039,12 @@ const PCC = (() => {
     controls.replaceChildren(taLabel, ta, ocrBar, el('div', { class: 'ocrstat', text: ocrStatus }), el('div', { class: 'btnrow' },
       el('button', { class: 'btn', text: '부품 찾기', onclick: () => { build.text = ta.value; runMatch(); } }),
       el('button', { class: 'btn ghost', text: '부품 직접 추가', onclick: () => { state.mode = 'search'; render(); } }),
-      el('button', { class: 'btn ghost', text: '비우기', onclick: () => { build = { text: '', rows: [], misses: [], sale: '', discount: '' }; ocrShots = []; saveBuild(); render(); } })),
+      el('button', { class: 'btn ghost', text: '비우기', onclick: () => { build = { text: '', rows: [], misses: [], sale: '', discount: '' }; ocrShots = []; saveBuild(); render(); } }),
+      el('button', { class: 'btn ghost sm', text: 'OCR 오류 제보', title: 'GitHub 이슈로 원본 이미지와 잘못 읽은 결과를 보내 주세요 (GitHub 계정 필요)', onclick: () => {
+        const ver = (typeof GM_info !== 'undefined' && GM_info.script && GM_info.script.version) || '';
+        copyText(build.text || ''); showToast('읽은 글자를 복사했습니다. 이슈의 "인식한 결과" 칸에 붙여넣고, 원본 이미지도 붙여 주세요.', 4000);
+        window.open('https://github.com/PC-CAL/PC-PARTS-DATA/issues/new?template=' + encodeURIComponent('ocr-오류.yml') + '&version=' + encodeURIComponent(ver), '_blank', 'noopener');
+      } })),
       build.rows.length ? el('div', { class: 'btnrow', style: 'margin-top:6px' },
         el('button', { class: 'btn sm', text: '상세 스펙', title: '견적 부품의 주요 스펙을 한눈에 (표·이미지로 복사 가능)', onclick: () => { state.specView = true; render(); } }),
         el('button', { class: 'btn ghost sm', text: savedById(build.savedId) ? '저장한 견적 덮어쓰기' : '견적 저장', onclick: () => saveCurrent(false) }),
@@ -4130,11 +4169,34 @@ const PCC = (() => {
   }
 
   // '파워 계산' 탭: 계산기 탭의 견적으로 계산
+  // 파워 계산 탭에서 부품 바로 담기: 검색 → 결과 누르면 견적에 담음 (계산기 견적과 같은 견적)
+  function powerPicker() {
+    const PCATS = ['전체', 'CPU', '그래픽카드', '메인보드', 'CPU쿨러', '케이스', '파워서플라이', 'RAM', 'SSD'];
+    state.pwCat = state.pwCat || '전체';
+    const sel = el('select', { style: 'height:28px' }, PCATS.map(c => el('option', { value: c, selected: c === state.pwCat, text: c })));
+    const inp = el('input', { type: 'search', placeholder: '부품 이름 (예: 9800X3D, 5070)', value: state.pwQ || '', style: 'flex:1;min-width:120px;height:28px;box-sizing:border-box' });
+    const list = el('div', { class: 'pwlist' });
+    const draw = () => {
+      list.replaceChildren();
+      const q = inp.value.trim(); if (!q) return;
+      const rs = PCC.search(db, q, sel.value === '전체' ? null : sel.value).sort((a, b) => (minPrice(a) === null) - (minPrice(b) === null)).slice(0, 8);
+      if (!rs.length) { list.append(el('div', { class: 'hint', text: '검색 결과가 없습니다.' })); return; }
+      rs.forEach(it => list.append(el('div', { class: 'btnrow', style: 'align-items:center;justify-content:space-between;margin:2px 0' },
+        el('span', { style: 'flex:1' }, el('span', { class: 'cat', text: it.cat }), ' ' + it.name), el('button', { class: 'btn sm', text: '담기', onclick: () => { state.pwQ = ''; addQuiet(it); } }))));
+    };
+    let t; inp.addEventListener('input', () => { state.pwQ = inp.value; clearTimeout(t); t = setTimeout(draw, 200); });
+    sel.addEventListener('change', () => { state.pwCat = sel.value; draw(); });
+    setTimeout(draw, 0);
+    return el('details', { class: 'pwpick', open: !checkRows().length || !!state.pwQ },
+      el('summary', { text: '부품 바로 담기' }),
+      el('div', { class: 'btnrow', style: 'align-items:center;margin-top:6px' }, sel, inp), list,
+      el('div', { class: 'hint', text: '여기서 담은 부품은 계산기 탭 견적에도 들어갑니다. CPU·그래픽카드 등은 같은 종류가 있으면 바뀝니다.' }));
+  }
   function renderPowerTab() {
-    controls.replaceChildren(el('div', { class: 'hint', text: '계산기 탭에 담은 견적으로 예상 소비 전력과 파워 용량을 계산합니다. 팬·HDD를 더 달 계획이면 아래 옵션에 넣어 주세요.' }));
+    controls.replaceChildren(el('div', { class: 'hint', text: '계산기 탭에 담은 견적으로 예상 소비 전력과 파워 용량을 계산합니다. 팬·HDD를 더 달 계획이면 아래 옵션에 넣어 주세요.' }), powerPicker());
     const p = renderPower();
     if (p) { body.append(p); return; }
-    body.append(el('div', { class: 'msg', text: '견적에 CPU나 그래픽카드가 없습니다. 계산기 탭에서 견적을 먼저 만들어 주세요.' }),
+    body.append(el('div', { class: 'msg', text: '견적에 CPU나 그래픽카드가 없습니다. 위 "부품 바로 담기"로 담거나 계산기 탭에서 견적을 만들어 주세요.' }),
       el('div', { class: 'btnrow', style: 'justify-content:center;margin-top:8px' }, el('button', { class: 'btn sm', text: '계산기로 가기', onclick: () => { state.mode = 'build'; render(); } })));
   }
   // 계산기 탭의 한 줄 요약: 예상 소비 전력 · 권장 용량 · 담은 파워 판정 → 누르면 파워 계산 탭
@@ -4260,11 +4322,19 @@ const PCC = (() => {
     return box;
   }
 
+  // 부품 검색 → 상세 화면: 그 부품 하나의 상세 스펙(전체 항목) 이미지 저장
+  async function partSpecImage(it) {
+    const r = { key: keyOf(it), cat: it.cat, opt: defaultOpt(it), count: 1 };
+    const c = specCanvas([r], true, '부품 상세 스펙');
+    download(await toBlob(c), `부품상세스펙_${it.name.replace(/[\\/:*?"<>|]/g, '').slice(0, 40)}_${stamp()}.png`);
+    showToast('부품 상세 스펙 이미지를 저장했습니다.', 1800);
+  }
   function renderDetail(it) {
     const d = el('div', { class: 'detail' },
       el('div', { class: 'btnrow', style: 'justify-content:space-between;align-items:center' },
         el('button', { class: 'back', 'data-act': 'back', text: '← 돌아가기' }),
         el('span', {}, el('button', { class: 'btn ghost sm', text: inPartCmp(it) ? '비교에서 빼기' : '비교에 담기', onclick: e => { togglePartCmp(it); e.target.textContent = inPartCmp(it) ? '비교에서 빼기' : '비교에 담기'; showToast(inPartCmp(it) ? `부품 비교에 담았습니다 (${loadPartCmp().length}개)` : '부품 비교에서 뺐습니다.', 1500); } }), ' ',
+          el('button', { class: 'btn ghost sm', text: '스펙 이미지', title: '이 부품의 전체 스펙을 이미지로 저장', onclick: () => partSpecImage(it) }), ' ',
           el('button', { class: 'btn sm', text: '견적에 담기', onclick: () => addToBuild(it) }))),
       el('div', {}, el('span', { class: 'cat', text: it.cat })), el('h2', { text: it.name }));
     d.append(el('div', { class: 'sec', text: '최저가' }));
