@@ -1,0 +1,41 @@
+name: OCR 인식 오류 제보
+description: 견적서 사진·캡처를 부품으로 인식하지 못했거나 잘못 인식했을 때
+title: "[OCR] "
+labels: ["ocr"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        제보해 주셔서 감사합니다. **이름·주소·전화번호·주문번호 등 개인정보는 가려서 올려 주세요.**
+        올린 이미지와 글은 누구나 볼 수 있습니다.
+  - type: textarea
+    id: image
+    attributes:
+      label: 원본 이미지
+      description: 아래 칸에 이미지를 끌어다 놓거나 붙여넣기(Ctrl+V) 하세요.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: 스크립트가 인식한 결과
+      description: 부품 입력칸에 들어간 글이나 화면 캡처를 붙여 주세요.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 원래 나와야 하는 결과
+      description: 어떤 부품이 어떤 이름으로 인식되어야 하는지 적어 주세요.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: 스크립트 버전
+      description: 설정 화면 맨 아래에서 볼 수 있어요. 예) 0.22.0
+  - type: input
+    id: env
+    attributes:
+      label: 쓰는 환경
+      description: 예) 크롬 PC / 안드로이드 크롬 / 아이폰 Safari
