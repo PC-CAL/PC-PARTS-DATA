@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기
 // @namespace    https://docs.google.com/spreadsheets/d/1BzS5KSx11k-oaLxc37x33lahjWviZfCqObnbBw54D0I
-// @version      1.0.0
+// @version      1.0.1
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
 // @license      MIT
 // @match        *://*/*
@@ -2009,6 +2009,7 @@ const PCC = (() => {
   const NOTES_SHEET_URL = 'https://docs.google.com/spreadsheets/d/' + PCC.SHEET_ID + '/edit#gid=1908038046';
   // 스크립트 패치노트: 1.0 배포부터 기록 (판올림할 때 맨 위에 ['버전', '추가|수정|삭제', '내용'] 추가)
   const SCRIPT_NOTES = [
+    ['1.0.1', '수정', "오류 제보: '이미지 같이 보내기'를 항상 표시, OCR 이미지가 없으면 이미지 파일(최대 3장)을 직접 골라 보낼 수 있음"],
     ['1.0.0', '추가', '정식 공개: OCR 견적, 호환성 검사, 파워 계산, 견적 저장·비교, 부품 검색·비교, 이미지 내보내기, 링크로 공유(12시간), 오류 제보(구글 폼·GitHub)'],
     ['1.0.0', '수정', 'OCR: 칸 제목과 제품 순서가 어긋나도 찾기(쿨러 칸 아래 파워 등), [COOLER MASTER] 같은 두 단어 제조사 인식, 제품명을 그대로 적으면 그 제품 우선, 같은 부품이 두 줄로 담기던 문제']
   ].map(([ver, kind, text]) => ({ ver: 'v' + ver, date: '', kind, text }));
@@ -3032,16 +3033,35 @@ const PCC = (() => {
     const ver = (typeof GM_info !== 'undefined' && GM_info.script && GM_info.script.version) || '';
     const close = () => m.remove();
     const imgChk = el('input', { type: 'checkbox' }); imgChk.checked = ocrShots.length > 0;
+    // OCR 이미지가 없으면(새로고침 뒤·글자 붙여넣기 등) 직접 고른 이미지를 보냄 (최대 3장, 긴 변 1600px로 줄여 JPEG)
+    let picked = [];
+    const pickInfo = el('span', { class: 'hint' });
+    const pickIn = el('input', { type: 'file', accept: 'image/*', multiple: true, style: 'display:none' });
+    pickIn.addEventListener('change', async () => {
+      picked = [];
+      for (const f of [...pickIn.files].slice(0, 3)) {
+        try {
+          const bm = await createImageBitmap(f), k = Math.min(1, 1600 / Math.max(bm.width, bm.height));
+          const c = document.createElement('canvas'); c.width = Math.round(bm.width * k); c.height = Math.round(bm.height * k);
+          const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(bm, 0, 0, c.width, c.height);
+          picked.push(c.toDataURL('image/jpeg', 0.85));
+        } catch (e) {}
+      }
+      pickInfo.textContent = picked.length ? ` ${picked.length}장 선택됨` : ' 이미지를 읽지 못했습니다';
+      imgChk.checked = picked.length > 0;
+    });
+    const shotsToSend = () => (ocrShots.length ? ocrShots.slice(-3) : picked);
     const viaForm = async () => {
       const c = await loadShareCfg();
       if (!c.form) { showToast('제보 폼 주소를 불러오지 못했습니다. GitHub 이슈로 보내 주세요.', 3000); return; }
       const f = c.formFields || {}, q = new URLSearchParams({ usp: 'pp_url' });
       // OCR에 넣은 이미지(최근 3장)를 제보 폴더에 올리고 링크를 이미지 칸에 채움
       const win = window.open('about:blank', '_blank');   // 팝업 차단 방지: 클릭 때 미리 창 열기
-      if (imgChk.checked && ocrShots.length && c.api && f.img) {
+      const send = shotsToSend();
+      if (imgChk.checked && send.length && c.api && f.img) {
         const links = [];
-        for (const [n, img] of ocrShots.slice(-3).entries()) {
-          showToast(`이미지 올리는 중… (${n + 1}/${Math.min(3, ocrShots.length)})`, 8000);
+        for (const [n, img] of send.entries()) {
+          showToast(`이미지 올리는 중… (${n + 1}/${send.length})`, 8000);
           try { const r = JSON.parse(await gmPost(c.api, JSON.stringify({ action: 'report_img', img }))); if (r && r.ok) links.push(r.url); else showToast('이미지를 올리지 못했습니다: ' + ((r && r.error) || ''), 2500); }
           catch (e) { showToast('이미지를 올리지 못했습니다: ' + (e && e.message || e), 2500); }
         }
@@ -3062,7 +3082,11 @@ const PCC = (() => {
         el('div', { class: 'notes-hd' }, el('b', { text: '오류 제보' }), el('button', { class: 'x', text: '×', title: '닫기', onclick: close })),
         el('div', { class: 'notes-list' },
           el('div', { class: 'hint', text: '구글 폼: 로그인 없이 보낼 수 있고, 읽은 글자·스크립트 버전·사이트 주소가 자동으로 채워집니다.' }),
-          ocrShots.length ? el('label', { class: 'hint', style: 'display:block;margin-top:6px' }, imgChk, ` OCR에 넣은 이미지 같이 보내기 (최근 ${Math.min(3, ocrShots.length)}장, 개발자만 볼 수 있게 비공개 저장)`) : null,
+          ocrShots.length
+            ? el('label', { class: 'hint', style: 'display:block;margin-top:6px' }, imgChk, ` OCR에 넣은 이미지 같이 보내기 (최근 ${Math.min(3, ocrShots.length)}장, 개발자만 볼 수 있게 비공개 저장)`)
+            : el('div', { class: 'hint', style: 'margin-top:6px' }, el('label', {}, imgChk, ' 이미지 같이 보내기 '),
+                el('button', { class: 'btn ghost sm', text: '이미지 파일 고르기', onclick: () => pickIn.click() }), pickInfo, pickIn,
+                el('div', { text: '캡처 등 최대 3장, 개발자만 볼 수 있게 비공개 저장' })),
           el('div', { class: 'hint', style: 'margin-top:6px', text: 'GitHub 이슈: 이미지를 바로 붙여넣을 수 있지만 GitHub 계정이 필요합니다.' })),
         el('div', { class: 'btnrow', style: 'justify-content:flex-end' },
           el('button', { class: 'btn ghost sm', text: 'GitHub 이슈', onclick: viaGit }),
