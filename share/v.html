@@ -38,6 +38,12 @@
   .links { margin-top: 10px; font-size: 13px; }
   .links a { color: #0969da; margin-right: 12px; }
   footer { text-align: center; font-size: 12px; color: var(--mu); padding: 16px; }
+  .spec { margin-top: 16px; }
+  .spec h3 { margin: 0 0 8px; font-size: 15px; }
+  .sp { border: 1px solid #eaeef2; border-radius: 8px; padding: 10px; margin: 8px 0; }
+  .sp .t { font-weight: 700; margin-bottom: 6px; }
+  .sp dl { display: grid; grid-template-columns: max-content 1fr; gap: 3px 12px; margin: 0; font-size: 13px; }
+  .sp dt { color: var(--mu); } .sp dd { margin: 0; }
   @media (max-width: 560px) { table { font-size: 13px; } th.sc, td.sc { display: none; } }
 </style>
 </head>
@@ -113,6 +119,13 @@
     html += '<div class="meta">공유 당시 가격 기준: ' + esc(d.date || '-') + ' · 만든 시각 ' + new Date(d.ts).toLocaleString('ko-KR') + ' · 링크 남은 시간 ' + Math.floor(left / 60) + '시간 ' + (left % 60) + '분</div>';
     var issues = PCC.checkBuild(rows, { psu: d.psu || {} }).filter(function (x) { return x.level !== 'ok'; });
     html += '<div class="chk"><h3>호환성 검사</h3>' + (issues.length ? issues.map(function (x) { return '<div class="' + esc(x.level) + '"><b>' + esc(x.title) + '</b>' + (x.detail ? '<br>' + esc(x.detail) : '') + '</div>'; }).join('') : '<div class="note">문제 없음</div>') + '</div>';
+    if (d.spec && d.spec.parts && d.spec.parts.length) {
+      var sp = '<div class="spec"><h3>상세 스펙' + (d.spec.full ? ' (전체 항목)' : '') + '</h3>' + d.spec.parts.map(function (p) {
+        return '<div class="sp"><div class="t"><span class="cat">' + esc(p.k.split('|')[0]) + '</span> ' + esc(p.t) + '</div><dl>' +
+          p.pairs.map(function (x) { return '<dt>' + esc(x[0]) + '</dt><dd>' + esc(x[1]) + '</dd>'; }).join('') + '</dl></div>';
+      }).join('') + (d.spec.note && /ⓘ/.test(JSON.stringify(d.spec.parts)) ? '<div class="meta">' + esc(d.spec.note) + '</div>' : '') + '</div>';
+      html = d.spec.only ? sp + '<div class="spec"><h3>견적</h3></div>' + html : html + sp;
+    }
     box.innerHTML = html;
   } catch (e) {
     fail('견적을 불러오지 못했습니다. 잠시 후 새로고침해 주세요.<br><span style="font-size:12px">' + esc(e && e.message || e) + '</span>');

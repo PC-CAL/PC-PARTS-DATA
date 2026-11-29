@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기
 // @namespace    https://docs.google.com/spreadsheets/d/1BzS5KSx11k-oaLxc37x33lahjWviZfCqObnbBw54D0I
-// @version      0.24.2
+// @version      0.24.3
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
 // @license      MIT
 // @match        *://*/*
@@ -39,7 +39,7 @@ const __pccGM = (() => {
     menu: typeof GM_registerMenuCommand === 'function' ? GM_registerMenuCommand : null,
     info: typeof GM_info !== 'undefined' ? GM_info : (g.info || undefined)
   };
-  const KNOWN = ['pcc_build_v1', 'pcc_cache_v1', 'pcc_partial_v1', 'pcc_saved_v1', 'pcc_partcmp_v1', 'pcc_show_fab', 'pcc_fab_pos', 'pcc_shortcut', 'pcc_notes_seen_v1', 'pcc_asm_default', 'pcc_export_eval', 'pcc_share_token_v1', 'pcc_notice_hidden_v1'];
+  const KNOWN = ['pcc_build_v1', 'pcc_cache_v1', 'pcc_partial_v1', 'pcc_saved_v1', 'pcc_partcmp_v1', 'pcc_show_fab', 'pcc_fab_pos', 'pcc_shortcut', 'pcc_notes_seen_v1', 'pcc_asm_default', 'pcc_export_eval', 'pcc_share_token_v1', 'pcc_notice_hidden_v1', 'pcc_share_last_v1'];
   const cache = {};
   const ls = { get: (k, d) => { try { const v = localStorage.getItem('pcc:' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
     set: (k, v) => { try { localStorage.setItem('pcc:' + k, JSON.stringify(v)); } catch (e) {} } };
@@ -2995,7 +2995,7 @@ const PCC = (() => {
           el('div', { class: 'hint', text: '어떤 이미지를 만들까요?' }), seg,
           el('div', { class: 'hint', style: 'margin-top:8px', text: `'둘 다'는 저장하면 두 장, 복사는 한 장으로 이어 붙입니다.` })),
         el('div', { class: 'btnrow', style: 'justify-content:flex-end' },
-          el('button', { class: 'btn ghost sm', text: '링크로 공유', title: '견적 링크(12시간 유효)를 만들어 복사합니다. 이미지 댓글이 안 되는 곳용', onclick: () => { close(); shareLink(); } }),
+          el('button', { class: 'btn ghost sm', text: '링크로 공유', title: '견적 링크(12시간 유효)를 만들어 복사합니다. 이미지 댓글이 안 되는 곳용', onclick: () => { close(); shareLink(false, what, specFull); } }),
           canCopy ? el('button', { class: 'btn ghost sm', text: '복사', onclick: () => go('copy') }) : '',
           el('button', { class: 'btn sm', text: '저장', onclick: () => go('save') }))));
     panel.append(m);
@@ -3051,18 +3051,20 @@ const PCC = (() => {
   }
 
   // ----- 견적 링크 공유 (누구나): 견적 데이터만 앱스크립트 웹 앱에 저장 → 12시간 유효한 짧은 링크, v.html이 다시 그림 -----
-  const SHARE_PAGE = DATA_BASE + 'share/v.html';
-  let shareApi = null;
+  const SHARE_PAGE = DATA_BASE + 'share/v.html', SHARE_LAST_KEY = 'pcc_share_last_v1', SHARE_HOURS = 12;
+  let shareApi = null, shareLinkUi = {};
   const gmPost = (url, body) => new Promise((resolve, reject) => {
     GM_xmlhttpRequest({ method: 'POST', url, data: body, headers: { 'Content-Type': 'text/plain;charset=utf-8' }, timeout: 30000,
       onload: r => (r.status >= 200 && r.status < 300) ? resolve(r.responseText) : reject(new Error('HTTP ' + r.status)),
       onerror: () => reject(new Error('네트워크 오류')), ontimeout: () => reject(new Error('시간 초과')) });
   });
   // 공유 링크 결과 창: 자동 복사 + 링크 칸(눌러서 전체 선택) + 복사·공유·열기 버튼 (휴대폰에서 안내 문구만으론 복사가 어려움)
-  function shareResult(url, copied) {
+  function shareResult(url, copied, reusedTs) {
     const old = root.querySelector('.notes-modal'); if (old) old.remove();
     const close = () => m.remove();
     const inp = el('input', { type: 'text', readonly: true, value: url, style: 'width:100%;height:32px;box-sizing:border-box;font-size:13px', onclick: e => e.target.select(), onfocus: e => e.target.select() });
+    const leftMin = reusedTs ? Math.max(0, Math.round((reusedTs + SHARE_HOURS * 3600000 - Date.now()) / 60000)) : 0;
+    const reused = reusedTs ? el('div', { class: 'hint', style: 'margin-bottom:6px', text: `견적이 바뀌지 않아 이전에 만든 링크를 다시 보여 줍니다 (남은 시간 ${Math.floor(leftMin / 60)}시간 ${leftMin % 60}분).` }) : null;
     const msg = el('div', { class: 'hint', text: copied ? '링크를 클립보드에 복사했습니다. 댓글에 붙여넣으세요.' : '아래 링크를 길게 눌러 복사하거나 "복사" 버튼을 누르세요.' });
     const doCopy = async () => {
       let ok = false;
@@ -3073,16 +3075,17 @@ const PCC = (() => {
     };
     const m = el('div', { class: 'notes-modal', onclick: e => { if (e.target === m) close(); } },
       el('div', { class: 'notes-box' },
-        el('div', { class: 'notes-hd' }, el('b', { text: '견적 링크 (12시간 동안 열림)' }), el('button', { class: 'x', text: '×', title: '닫기', onclick: close })),
-        el('div', { class: 'notes-list' }, msg, el('div', { style: 'margin-top:8px' }, inp)),
+        el('div', { class: 'notes-hd' }, el('b', { text: `견적 링크 (${SHARE_HOURS}시간 동안 열림)` }), el('button', { class: 'x', text: '×', title: '닫기', onclick: close })),
+        el('div', { class: 'notes-list' }, reused, msg, el('div', { style: 'margin-top:8px' }, inp)),
         el('div', { class: 'btnrow', style: 'justify-content:flex-end' },
+          reusedTs ? el('button', { class: 'btn ghost sm', text: '새 링크 만들기', onclick: () => { close(); shareLink(true, shareLinkUi.what, shareLinkUi.specFull); } }) : null,
           navigator.share ? el('button', { class: 'btn ghost sm', text: '공유', onclick: () => navigator.share({ title: '완본체 견적', url }).catch(() => {}) }) : null,
           el('button', { class: 'btn ghost sm', text: '열어 보기', onclick: () => window.open(url, '_blank', 'noopener') }),
           el('button', { class: 'btn sm', text: '복사', onclick: doCopy }))));
     panel.append(m);
     setTimeout(() => { try { inp.focus(); inp.select(); } catch (e) {} }, 50);
   }
-  async function shareLink() {
+  async function shareLink(force, what, specFull) {
     if (!build.rows.length) { showToast('견적에 부품이 없습니다.', 1800); return; }
     showToast('공유 링크를 만드는 중…', 8000);
     try {
@@ -3096,11 +3099,24 @@ const PCC = (() => {
       });
       const payload = { v: 1, rows, asm: asm ? { fee: asm.fee, label: asm.label } : null, psu: build.psu || null,
         date: (db.rules.priceDate || '').replace(/^.*?:\s*/, ''), ts: Date.now() };
+      // 이미지 메뉴에서 '상세 스펙'·'둘 다'를 골랐으면 화면과 같은 상세 스펙 표도 같이 담음
+      if (what === 'spec' || what === 'both') {
+        payload.spec = { only: what === 'spec', full: !!specFull, note: BIOS_NOTE,
+          parts: specRows().map(r => ({ k: r.key, t: rowTitle(r), pairs: specPairs(r, !!specFull).map(([k, v]) => [String(k).slice(0, 40), String(v).slice(0, 160)]) })) };
+      }
+      // 같은 견적으로 만든 링크가 아직 1시간 넘게 남았으면 그 링크를 다시 띄움
+      const sig = JSON.stringify([rows, payload.asm, payload.psu, payload.spec]);
+      const last = GM_getValue(SHARE_LAST_KEY, null);
+      if (!force && last && last.sig === sig && Date.now() - last.ts < (SHARE_HOURS - 1) * 3600000) {
+        shareLinkUi = { what, specFull }; showToast('이전에 만든 링크를 불러왔습니다.', 1200); shareResult(last.url, copyText(last.url), last.ts); return;
+      }
       const res = JSON.parse(await gmPost(shareApi, JSON.stringify({ action: 'share', data: payload })));
       if (!res || !res.ok || !res.id) throw new Error((res && res.error) || '서버 응답 오류');
       const url = SHARE_PAGE + '?s=' + res.id;
+      GM_setValue(SHARE_LAST_KEY, { sig, url, ts: Date.now() });
+      shareLinkUi = { what, specFull };
       showToast('공유 링크를 만들었습니다.', 1200);
-      shareResult(url, copyText(url));
+      shareResult(url, copyText(url), 0);
     } catch (e) {
       showToast('공유 링크를 만들지 못했습니다: ' + (e && e.message || e), 4000);
     }
