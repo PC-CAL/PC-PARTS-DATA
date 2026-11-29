@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기
 // @namespace    https://docs.google.com/spreadsheets/d/1BzS5KSx11k-oaLxc37x33lahjWviZfCqObnbBw54D0I
-// @version      0.24.1
+// @version      0.24.2
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
 // @license      MIT
 // @match        *://*/*
@@ -3058,6 +3058,30 @@ const PCC = (() => {
       onload: r => (r.status >= 200 && r.status < 300) ? resolve(r.responseText) : reject(new Error('HTTP ' + r.status)),
       onerror: () => reject(new Error('네트워크 오류')), ontimeout: () => reject(new Error('시간 초과')) });
   });
+  // 공유 링크 결과 창: 자동 복사 + 링크 칸(눌러서 전체 선택) + 복사·공유·열기 버튼 (휴대폰에서 안내 문구만으론 복사가 어려움)
+  function shareResult(url, copied) {
+    const old = root.querySelector('.notes-modal'); if (old) old.remove();
+    const close = () => m.remove();
+    const inp = el('input', { type: 'text', readonly: true, value: url, style: 'width:100%;height:32px;box-sizing:border-box;font-size:13px', onclick: e => e.target.select(), onfocus: e => e.target.select() });
+    const msg = el('div', { class: 'hint', text: copied ? '링크를 클립보드에 복사했습니다. 댓글에 붙여넣으세요.' : '아래 링크를 길게 눌러 복사하거나 "복사" 버튼을 누르세요.' });
+    const doCopy = async () => {
+      let ok = false;
+      try { await navigator.clipboard.writeText(url); ok = true; } catch (e) {}
+      if (!ok) ok = copyText(url);
+      if (!ok) { try { inp.select(); ok = document.execCommand('copy'); } catch (e) {} }
+      msg.textContent = ok ? '복사했습니다. 댓글에 붙여넣으세요.' : '자동 복사가 막혀 있습니다. 링크를 길게 눌러 복사해 주세요.';
+    };
+    const m = el('div', { class: 'notes-modal', onclick: e => { if (e.target === m) close(); } },
+      el('div', { class: 'notes-box' },
+        el('div', { class: 'notes-hd' }, el('b', { text: '견적 링크 (12시간 동안 열림)' }), el('button', { class: 'x', text: '×', title: '닫기', onclick: close })),
+        el('div', { class: 'notes-list' }, msg, el('div', { style: 'margin-top:8px' }, inp)),
+        el('div', { class: 'btnrow', style: 'justify-content:flex-end' },
+          navigator.share ? el('button', { class: 'btn ghost sm', text: '공유', onclick: () => navigator.share({ title: '완본체 견적', url }).catch(() => {}) }) : null,
+          el('button', { class: 'btn ghost sm', text: '열어 보기', onclick: () => window.open(url, '_blank', 'noopener') }),
+          el('button', { class: 'btn sm', text: '복사', onclick: doCopy }))));
+    panel.append(m);
+    setTimeout(() => { try { inp.focus(); inp.select(); } catch (e) {} }, 50);
+  }
   async function shareLink() {
     if (!build.rows.length) { showToast('견적에 부품이 없습니다.', 1800); return; }
     showToast('공유 링크를 만드는 중…', 8000);
@@ -3075,8 +3099,8 @@ const PCC = (() => {
       const res = JSON.parse(await gmPost(shareApi, JSON.stringify({ action: 'share', data: payload })));
       if (!res || !res.ok || !res.id) throw new Error((res && res.error) || '서버 응답 오류');
       const url = SHARE_PAGE + '?s=' + res.id;
-      copyText(url);
-      showToast('견적 링크를 복사했습니다 (12시간 동안 열림): ' + url, 4000);
+      showToast('공유 링크를 만들었습니다.', 1200);
+      shareResult(url, copyText(url));
     } catch (e) {
       showToast('공유 링크를 만들지 못했습니다: ' + (e && e.message || e), 4000);
     }
