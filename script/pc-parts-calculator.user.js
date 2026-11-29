@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기
 // @namespace    https://docs.google.com/spreadsheets/d/1BzS5KSx11k-oaLxc37x33lahjWviZfCqObnbBw54D0I
-// @version      0.24.0
+// @version      0.24.1
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
 // @license      MIT
 // @match        *://*/*
@@ -1167,7 +1167,7 @@ const PCC = (() => {
       if (gen && gen < 5) {
         const m = /\bTi\b/i.test(spec(gpu, '칩셋') || gpu.name) ? '5060 Ti' : (spec(gpu, '칩셋') || gpu.name).match(/50\d0/)[0];
         add(gen <= 3 ? 'warn' : 'note', `${m}은 PCIe x8 연결이라 PCIe ${gen}.0 보드에서는 성능 하락이 체감될 수 있음`,
-          `이 그래픽카드는 PCIe 5.0 x8로 설계되어 메인보드 메인 슬롯이 PCIe ${gen}.0 x16이면 대역폭이 ${gen === 4 ? '절반' : '1/4'} 수준으로 줄어듭니다. 특히 VRAM이 부족해지는 고사양 게임과 VRAM 8GB 모델에서 두드러질 수 있습니다. PCIe 5.0 메인보드나 VRAM 16GB 모델을 쓰면 줄일 수 있습니다.`);
+          `이 그래픽카드는 PCIe 5.0 x8로 설계되어 메인보드 메인 슬롯이 PCIe ${gen}.0 x16이면 대역폭이 ${gen === 4 ? '절반' : '1/4'} 수준으로 줄어듭니다. 특히 VRAM이 부족해지는 고사양 게임과 VRAM 8GB 모델에서 두드러질 수 있습니다.`);
       }
     }
     // 쿨러 동봉 메인보드
@@ -3001,6 +3001,55 @@ const PCC = (() => {
     panel.append(m);
   }
 
+  // ----- 오류 제보: 구글 폼(로그인 불필요, 읽은 글자·버전·사이트 자동 입력) / GitHub 이슈(이미지 첨부 쉬움) -----
+  let shareCfg = null;
+  async function loadShareCfg() {
+    if (!shareCfg) { try { shareCfg = JSON.parse(await fetchText(DATA_BASE + 'share/config.json?t=' + Date.now())) || null; } catch (e) { shareCfg = null; } }
+    return shareCfg || {};
+  }
+  function openReport() {
+    const old = root.querySelector('.notes-modal'); if (old) old.remove();
+    const ver = (typeof GM_info !== 'undefined' && GM_info.script && GM_info.script.version) || '';
+    const close = () => m.remove();
+    const imgChk = el('input', { type: 'checkbox' }); imgChk.checked = ocrShots.length > 0;
+    const viaForm = async () => {
+      const c = await loadShareCfg();
+      if (!c.form) { showToast('제보 폼 주소를 불러오지 못했습니다. GitHub 이슈로 보내 주세요.', 3000); return; }
+      const f = c.formFields || {}, q = new URLSearchParams({ usp: 'pp_url' });
+      // OCR에 넣은 이미지(최근 3장)를 제보 폴더에 올리고 링크를 이미지 칸에 채움
+      const win = window.open('about:blank', '_blank');   // 팝업 차단 방지: 클릭 때 미리 창 열기
+      if (imgChk.checked && ocrShots.length && c.api && f.img) {
+        const links = [];
+        for (const [n, img] of ocrShots.slice(-3).entries()) {
+          showToast(`이미지 올리는 중… (${n + 1}/${Math.min(3, ocrShots.length)})`, 8000);
+          try { const r = JSON.parse(await gmPost(c.api, JSON.stringify({ action: 'report_img', img }))); if (r && r.ok) links.push(r.url); else showToast('이미지를 올리지 못했습니다: ' + ((r && r.error) || ''), 2500); }
+          catch (e) { showToast('이미지를 올리지 못했습니다: ' + (e && e.message || e), 2500); }
+        }
+        if (links.length) q.set(f.img, links.join(' '));
+      }
+      if (f.version) q.set(f.version, ver);
+      if (f.site) q.set(f.site, location.href.slice(0, 300));
+      if (f.ocr && build.text) q.set(f.ocr, build.text.slice(0, 1200));
+      const url = c.form + (c.form.includes('?') ? '&' : '?') + q.toString();
+      close(); if (win) win.location.href = url; else window.open(url, '_blank');
+    };
+    const viaGit = () => {
+      copyText(build.text || ''); showToast('읽은 글자를 복사했습니다. 이슈의 "인식한 결과" 칸에 붙여넣고, 원본 이미지도 붙여 주세요.', 4000);
+      close(); window.open('https://github.com/PC-CAL/PC-PARTS-DATA/issues/new?template=' + encodeURIComponent('ocr-오류.yml') + '&version=' + encodeURIComponent(ver), '_blank', 'noopener');
+    };
+    const m = el('div', { class: 'notes-modal', onclick: e => { if (e.target === m) close(); } },
+      el('div', { class: 'notes-box' },
+        el('div', { class: 'notes-hd' }, el('b', { text: '오류 제보' }), el('button', { class: 'x', text: '×', title: '닫기', onclick: close })),
+        el('div', { class: 'notes-list' },
+          el('div', { class: 'hint', text: '구글 폼: 로그인 없이 보낼 수 있고, 읽은 글자·스크립트 버전·사이트 주소가 자동으로 채워집니다.' }),
+          ocrShots.length ? el('label', { class: 'hint', style: 'display:block;margin-top:6px' }, imgChk, ` OCR에 넣은 이미지 같이 보내기 (최근 ${Math.min(3, ocrShots.length)}장, 개발자만 볼 수 있게 비공개 저장)`) : null,
+          el('div', { class: 'hint', style: 'margin-top:6px', text: 'GitHub 이슈: 이미지를 바로 붙여넣을 수 있지만 GitHub 계정이 필요합니다.' })),
+        el('div', { class: 'btnrow', style: 'justify-content:flex-end' },
+          el('button', { class: 'btn ghost sm', text: 'GitHub 이슈', onclick: viaGit }),
+          el('button', { class: 'btn sm', text: '구글 폼으로 제보', onclick: viaForm }))));
+    panel.append(m);
+  }
+
   // ----- 견적 링크 공유 (누구나): 견적 데이터만 앱스크립트 웹 앱에 저장 → 12시간 유효한 짧은 링크, v.html이 다시 그림 -----
   const SHARE_PAGE = DATA_BASE + 'share/v.html';
   let shareApi = null;
@@ -3013,7 +3062,7 @@ const PCC = (() => {
     if (!build.rows.length) { showToast('견적에 부품이 없습니다.', 1800); return; }
     showToast('공유 링크를 만드는 중…', 8000);
     try {
-      if (!shareApi) { const c = JSON.parse(await fetchText(DATA_BASE + 'share/config.json?t=' + Date.now())); shareApi = c && c.api; }
+      if (!shareApi) { const c = await loadShareCfg(); shareApi = c && c.api; }
       if (!shareApi) throw new Error('공유 서버 주소가 없습니다');
       const asm = asmCalc(build);
       const rows = build.rows.filter(r => byKey.get(r.key)).slice(0, 30).map(r => {
@@ -4095,11 +4144,7 @@ const PCC = (() => {
       el('button', { class: 'btn', text: '부품 찾기', onclick: () => { build.text = ta.value; runMatch(); } }),
       el('button', { class: 'btn ghost', text: '부품 직접 추가', onclick: () => { state.mode = 'search'; render(); } }),
       el('button', { class: 'btn ghost', text: '비우기', onclick: () => { build = { text: '', rows: [], misses: [], sale: '', discount: '' }; ocrShots = []; saveBuild(); render(); } }),
-      el('button', { class: 'btn ghost sm', text: 'OCR 오류 제보', title: 'GitHub 이슈로 원본 이미지와 잘못 읽은 결과를 보내 주세요 (GitHub 계정 필요)', onclick: () => {
-        const ver = (typeof GM_info !== 'undefined' && GM_info.script && GM_info.script.version) || '';
-        copyText(build.text || ''); showToast('읽은 글자를 복사했습니다. 이슈의 "인식한 결과" 칸에 붙여넣고, 원본 이미지도 붙여 주세요.', 4000);
-        window.open('https://github.com/PC-CAL/PC-PARTS-DATA/issues/new?template=' + encodeURIComponent('ocr-오류.yml') + '&version=' + encodeURIComponent(ver), '_blank', 'noopener');
-      } })),
+      el('button', { class: 'btn ghost sm', text: '오류 제보', title: '잘못 읽은 결과·가격·호환성 등 이상한 점 알리기', onclick: () => openReport() })),
       build.rows.length ? el('div', { class: 'btnrow', style: 'margin-top:6px' },
         el('button', { class: 'btn sm', text: '상세 스펙', title: '견적 부품의 주요 스펙을 한눈에 (표·이미지로 복사 가능)', onclick: () => { state.specView = true; render(); } }),
         el('button', { class: 'btn ghost sm', text: savedById(build.savedId) ? '저장한 견적 덮어쓰기' : '견적 저장', onclick: () => saveCurrent(false) }),
