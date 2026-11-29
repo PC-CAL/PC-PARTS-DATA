@@ -1,5 +1,10 @@
 {
   "api": "https://script.google.com/macros/s/AKfycbwLv1a8uiL8hXRg3LkPirMCY5I_cgQ-EsVGJsvhyIv61BvY35P1PiX1zpapu2YgcOvZQw/exec",
   "form": "https://docs.google.com/forms/d/e/1FAIpQLSdtBY18q-0K1Md7_ZBFfv_rX_utgYk_54KA5NuiYCfmfpsoAA/viewform",
-  "formFields": { "ocr": "entry.61515268", "site": "entry.253981474", "version": "entry.1394222145" }
+  "formFields": {
+    "ocr": "entry.61515268",
+    "site": "entry.253981474",
+    "version": "entry.1394222145",
+    "img": "entry.350055437"
+  }
 }
