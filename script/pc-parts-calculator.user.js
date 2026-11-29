@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기
 // @namespace    https://docs.google.com/spreadsheets/d/1BzS5KSx11k-oaLxc37x33lahjWviZfCqObnbBw54D0I
-// @version      0.24.3
+// @version      1.0.0
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
 // @license      MIT
 // @match        *://*/*
@@ -407,7 +407,7 @@ const PCC = (() => {
     ['케이스', /케이스|case|미들\s?타워|미니\s?타워|빅\s?타워/i]
   ];
   const NOISE = /(?<![가-힣A-Za-z])(국내\s*정품|정품|멀티팩|벌크|국내|정발|병행|박스|tray|bulk|box|신품|새제품|무상|as|기본|포함|장착|업그레이드)(?![가-힣A-Za-z])/gi;
-  const LABEL = /^\s*((cpu\s*)?쿨러|cpu\s*cooler|cooler|cpu|프로세서|메인\s*보드|마더\s*보드|m\/b|mainboard|motherboard|ram|램|메모리|memory|그래픽\s*카드|vga|gpu|ssd|저장\s*장치|storage|하드|파워(\s*서플라이)?|power|psu|케이스|case|os|운영\s*체제)(?![a-z0-9가-힣])\s*(\[[^\]]*\])?\s*[:：\-=]?\s*/i;
+  const LABEL = /^\s*((cpu\s*)?쿨러|cpu\s*cooler|cooler|cpu|프로세서|메인\s*보드|마더\s*보드|m\/b|mainboard|motherboard|ram|램|메모리|memory|그래픽\s*카드|vga|gpu|ssd|저장\s*장치|storage|하드|파워(\s*서플라이)?|power|psu|케이스|case|os|운영\s*체제)(?![a-z0-9가-힣])(?!\s*(master|마스터))\s*(\[[^\]]*\])?\s*[:：\-=]?\s*/i;
   // OCR이 헷갈리는 비슷한 모양 글자를 같은 글자로 취급
   const SHAPE = { 'o': '0', 'd': '0', 'q': '0', 'i': '1', 'l': '1', '|': '1', 't': '1', '!': '1', 'b': '8', 'r': '8', 's': '5', 'g': '6', 'z': '2' };
   const shape = s => String(s).toLowerCase().replace(/[odqilt|!brsgz]/g, ch => SHAPE[ch]);
@@ -534,8 +534,10 @@ const PCC = (() => {
     if (!p.text || p.text.length < 2) return null;
     const toks = tokenize(p.text), stoks = toks.map(shape);
     // [AMD], [ASUS], [COOLER MASTER] 처럼 제조사 이름만 있는 줄은 제품이 아님 (다음 줄과 합쳐서 판단)
-    if (toks.every(t => BRANDS.has(t.replace(/[\[\]]/g, '')) || GENERIC.has(t.replace(/[\[\]]/g, '')) || /^[^a-z0-9가-힣]+$/.test(t))) {
-      const genericOnly = toks.every(t => GENERIC.has(t.replace(/[\[\]]/g, '')) || /^[^a-z0-9가-힣]+$/.test(t));   // "PLUS (블랙)"처럼 제조사 없이 일반 단어만
+    // 두 단어 제조사([COOLER MASTER], [LIAN LI] 등)만 있는 줄도 제조사 줄로 봄 (OCR이 괄호를 빠뜨리거나 (·I로 읽어도)
+    const multiBrand = /^[\[(|il1]?\s*(cooler\s*master|be\s*quiet!?|fractal\s*design|lian\s*li|thermal\s*take|deep\s*cool|team\s*group|western\s*digital|sk\s*hynix|super\s*flower|silicon\s*power|thermal\s*right|phanteks)\s*[\])|il1]?$/i.test(p.text.trim());
+    if (multiBrand || toks.every(t => BRANDS.has(t.replace(/[\[\]]/g, '')) || GENERIC.has(t.replace(/[\[\]]/g, '')) || /^[^a-z0-9가-힣]+$/.test(t))) {
+      const genericOnly = !multiBrand && toks.every(t => GENERIC.has(t.replace(/[\[\]]/g, '')) || /^[^a-z0-9가-힣]+$/.test(t));   // "PLUS (블랙)"처럼 제조사 없이 일반 단어만
       const rg = ramGuess(db, p, toks); if (rg) return rg;
       return { ...p, cands: [], weak: true, brandOnly: true, genericOnly, cat: p.cat };
     }
@@ -544,6 +546,10 @@ const PCC = (() => {
     // SSD는 용량까지 맞는 행을 우선 (OCR로 1TB가 118처럼 읽혀도 모양으로 비교)
     cands.forEach(x => { if (x.it.cat !== 'SSD') return; const c = (x.it.specs.find(([h]) => h === '용량') || [])[1]; if (c && (c === p.cap || stoks.includes(shape(c)))) x.s += 0.15; });
     cands.forEach(x => { if (x.it.cat !== 'SSD' && x.it.prices.some(q => q.price !== null)) x.s += 0.02; });
+    // 제품명을 그대로 적은 줄이면 그 제품을 우선 (9950X가 9950X3D·9950X3D2와 동점이 되는 경우 등)
+    const flat = v => String(v || '').toLowerCase().replace(/[\s\[\](){}]/g, '');
+    const lineFlat = flat(norm(p.line || '').replace(LABEL, ''));   // 색상까지 그대로 비교 (p.text는 색상을 뺀 글자)
+    if (lineFlat.length >= 6) cands.forEach(x => { if (flat(x.it.name) === lineFlat || flat(x.it.alias) === lineFlat) x.s += 0.1; });
     // 원문에 제조사 이름이 있는데 후보에 없으면 감점 (예: LEXAR 램 → FASTRO 램 방지)
     const lineBrands = toks.map(t => t.replace(/[\[\]]/g, '')).filter(t => BRANDS.has(t) && !GENERIC.has(t));
     if (lineBrands.length) cands.forEach(x => {
@@ -637,6 +643,12 @@ const PCC = (() => {
       const pendingWas = pending;
       let cur = pending ? `${pending} : ${lines[i]}` : lines[i];
       let m1 = matchLine(db, cur), joined = 0;
+      // 칸 제목 힌트(위쪽의 '파워', '쿨러' 등)는 참고만: 힌트 종류로 못 찾았는데 힌트 없이 확실히 찾아지면 그쪽을 씀
+      //   (사양표 칸 순서와 읽은 순서가 어긋나 '쿨러 칸' 아래에 파워 이름이 오는 경우 등)
+      if (pending && !(m1 && m1.cands.length && top(m1) >= 0.5)) {
+        const m0 = matchLine(db, lines[i]);
+        if (m0 && m0.cands.length && top(m0) >= 0.5) { m1 = m0; cur = lines[i]; }
+      }
       // 제품명이 여러 줄로 나뉜 경우: 다음 줄을 붙였을 때 같은 제품이거나 더 잘 맞으면 이어 붙임 (최대 3줄 추가)
       while (i + 1 < lines.length && joined < 3 && lines[i + 1] !== '§' && !LABEL.test(lines[i + 1]) && !isHead(lines[i + 1])) {
         const nxt = lines[i + 1];
@@ -666,6 +678,10 @@ const PCC = (() => {
         const missTail = !(m1 && m1.cands.length) && !(m2 && m2.cands.length) && !(m2 && m2.brandOnly && !m2.genericOnly) && !p2.cat && tokenize(p2.text).length <= 3 && !(mc.cands.length);
         if (!(better || (continues && !otherCat) || attrOnly || weakLead || fragment || refine || narrow || missTail)) break;
         cur = cur + ' ' + nxt; m1 = mc; i++; joined++;
+      }
+      if (pendingWas && cur.startsWith(pendingWas + ' : ') && !(m1 && m1.cands.length && top(m1) >= 0.5)) {   // 여러 줄을 합친 뒤에도 힌트 없이 다시 한 번
+        const bare = cur.slice(pendingWas.length + 3), m0 = matchLine(db, bare);
+        if (m0 && m0.cands.length && top(m0) >= 0.5) { m1 = m0; cur = bare; }
       }
       if (m1 && m1.cands.length) pending = '';   // 제품을 찾을 때까지 칸 제목 힌트 유지 (사진 속 글자 조각은 건너뜀)
       if (m1) { m1.orig = cur.replace(/^\S+\s:\s/, pendingWas ? '' : '$&'); m1.section = section; out.push(m1); }
@@ -1993,6 +2009,8 @@ const PCC = (() => {
   const NOTES_SHEET_URL = 'https://docs.google.com/spreadsheets/d/' + PCC.SHEET_ID + '/edit#gid=1908038046';
   // 스크립트 패치노트: 1.0 배포부터 기록 (판올림할 때 맨 위에 ['버전', '추가|수정|삭제', '내용'] 추가)
   const SCRIPT_NOTES = [
+    ['1.0.0', '추가', '정식 공개: OCR 견적, 호환성 검사, 파워 계산, 견적 저장·비교, 부품 검색·비교, 이미지 내보내기, 링크로 공유(12시간), 오류 제보(구글 폼·GitHub)'],
+    ['1.0.0', '수정', 'OCR: 칸 제목과 제품 순서가 어긋나도 찾기(쿨러 칸 아래 파워 등), [COOLER MASTER] 같은 두 단어 제조사 인식, 제품명을 그대로 적으면 그 제품 우선, 같은 부품이 두 줄로 담기던 문제']
   ].map(([ver, kind, text]) => ({ ver: 'v' + ver, date: '', kind, text }));
   // 설정 (Tampermonkey 메뉴 없이도 쓸 수 있게 패널 안에서): 화면 버튼, 버튼 위치, 단축키
   function openSettings() {
@@ -2444,6 +2462,8 @@ const PCC = (() => {
       if (!r.cands.includes(o.key)) r.cands.unshift(o.key);
     }
     for (const o of prev) if (!o.line && !build.rows.some(x => x.key === o.key)) build.rows.push(o);
+    // 손으로 고친 내용을 되살리면서 같은 부품이 두 줄이 될 수 있음 → 램·SSD 말고는 같은 부품 하나만 (두 번 읽은 결과 등)
+    build.rows = build.rows.filter((r, i, a) => ['RAM', 'SSD'].includes(r.cat) || a.findIndex(x => x.key === r.key) === i);
     build.rows.sort((a, b) => CAT_ORDER.indexOf(a.cat) - CAT_ORDER.indexOf(b.cat));
     // 이미 찾은 종류의 부품 조각(두 번 읽기에서 나온 잔여 줄 등)은 '찾지 못함'에서 뺌
     const have = new Set(build.rows.map(r => r.cat));
