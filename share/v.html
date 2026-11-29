@@ -14,9 +14,23 @@
   header h1 { margin: 0; font-size: 18px; }
   header p { margin: 4px 0 0; font-size: 13px; opacity: .85; }
   main { max-width: 920px; margin: 0 auto; padding: 16px; }
-  .img { background: #fff; border: 1px solid #d0d7de; border-radius: 10px; overflow: hidden; }
-  .img img { display: block; width: 100%; height: auto; }
+  .card { background: #fff; border: 1px solid #d0d7de; border-radius: 10px; padding: 14px; overflow-x: auto; }
   .msg { padding: 40px 16px; text-align: center; color: var(--mu); line-height: 1.6; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th, td { padding: 8px 6px; border-bottom: 1px solid #eaeef2; text-align: left; vertical-align: top; }
+  th { background: #f6f8fa; font-size: 13px; color: var(--mu); white-space: nowrap; }
+  td.n { text-align: right; white-space: nowrap; }
+  .cat { display: inline-block; background: #e7efe1; color: var(--g); border-radius: 6px; padding: 1px 6px; font-size: 12px; font-weight: 700; white-space: nowrap; }
+  .pill { display: inline-block; min-width: 34px; text-align: center; border-radius: 10px; padding: 1px 6px; font-weight: 700; font-size: 13px; color: #fff; }
+  .hi { background: #2da44e; } .md { background: #bf8700; } .lo { background: #cf222e; }
+  .up { color: #cf222e; font-size: 12px; } .dn { color: #1a7f37; font-size: 12px; } .same { color: var(--mu); font-size: 12px; }
+  .tot { margin-top: 12px; display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 15px; }
+  .tot b { font-size: 18px; }
+  .meta { margin-top: 8px; font-size: 12px; color: var(--mu); }
+  .chk { margin-top: 14px; }
+  .chk h3 { margin: 0 0 6px; font-size: 15px; }
+  .chk div { padding: 6px 8px; border-radius: 6px; margin: 4px 0; font-size: 13px; line-height: 1.5; }
+  .chk .warn, .chk .bad, .chk .error { background: #ffebe9; } .chk .note, .chk .info { background: #fff8c5; }
   .promo { margin-top: 16px; background: #fff; border: 1px solid #d0d7de; border-radius: 10px; padding: 16px; line-height: 1.6; }
   .promo h2 { margin: 0 0 6px; font-size: 16px; }
   .promo p { margin: 0 0 10px; font-size: 14px; color: var(--mu); }
@@ -24,15 +38,16 @@
   .links { margin-top: 10px; font-size: 13px; }
   .links a { color: #0969da; margin-right: 12px; }
   footer { text-align: center; font-size: 12px; color: var(--mu); padding: 16px; }
+  @media (max-width: 560px) { table { font-size: 13px; } th.sc, td.sc { display: none; } }
 </style>
 </head>
 <body>
 <header>
   <h1>완본체 견적</h1>
-  <p>완본체 부품 계산기로 만든 견적입니다 (가격은 다나와 최저가 기준)</p>
+  <p id="sub">완본체 부품 계산기로 만든 견적입니다 (가격은 다나와 최저가 기준)</p>
 </header>
 <main>
-  <div class="img" id="box"><div class="msg">견적 이미지를 불러오는 중입니다…</div></div>
+  <div class="card" id="box"><div class="msg">견적을 불러오는 중입니다…</div></div>
   <section class="promo">
     <h2>완본체 부품 계산기</h2>
     <p>완본체 판매 페이지의 사양표를 읽어서, 부품을 따로 사면 얼마인지 다나와 최저가로 계산해 주는 스크립트입니다. 호환성 검사, 파워 계산, 견적 이미지 만들기까지 됩니다.</p>
@@ -44,18 +59,65 @@
   </section>
 </main>
 <footer>점수·평가: 완본체 부품리스트&amp;계산기 · 가격은 실제 구매가와 다를 수 있습니다</footer>
+<script src="core.js"></script>
 <script>
-  (function () {
-    var box = document.getElementById('box');
-    var name = new URLSearchParams(location.search).get('i') || '';
-    // share 폴더 안의 이미지 파일 이름만 허용 (다른 주소는 열지 않음)
-    if (!/^[\w.\-가-힣]+\.(png|jpe?g|webp)$/i.test(name)) { box.innerHTML = '<div class="msg">이미지 주소가 올바르지 않습니다.</div>'; return; }
-    var img = new Image();
-    img.alt = '완본체 견적 이미지';
-    img.onload = function () { box.innerHTML = ''; box.appendChild(img); };
-    img.onerror = function () { box.innerHTML = '<div class="msg">이미지를 찾지 못했습니다.<br>방금 올린 견적이라면 1~5분 뒤에 새로고침해 주세요.</div>'; };
-    img.src = encodeURIComponent(name);
-  })();
+(async function () {
+  var box = document.getElementById('box');
+  var BASE = 'https://pc-cal.github.io/PC-PARTS-DATA/';
+  var won = function (v) { return v == null ? '가격 없음' : Number(v).toLocaleString('ko-KR') + '원'; };
+  var esc = function (t) { return String(t == null ? '' : t).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
+  var fail = function (t) { box.innerHTML = '<div class="msg">' + t + '</div>'; };
+  var id = new URLSearchParams(location.search).get('s') || '';
+  if (!/^[A-Za-z0-9]{8}$/.test(id)) return fail('견적 링크가 올바르지 않습니다.');
+  try {
+    var cfg = await (await fetch('config.json?t=' + Date.now())).json();
+    var res = await (await fetch(cfg.api + '?action=sg&id=' + id)).json();
+    if (!res.ok) return fail(esc(res.error || '견적을 불러오지 못했습니다.') + (res.expired ? '<br>견적 링크는 만든 뒤 12시간 동안만 열립니다. 공유한 분께 새 링크를 요청해 주세요.' : ''));
+    var d = res.data;
+    var ver = await (await fetch(BASE + 'version.json?t=' + Date.now())).json();
+    var raw = await (await fetch(BASE + 'data.json?v=' + encodeURIComponent(ver.hash || ver.version))).json();
+    var db = PCC.buildDb(raw.tabs);
+    var byKey = new Map(db.items.map(function (it) { return [it.cat + '|' + it.name, it]; }));
+    // 지금 가격 (스크립트의 rowPrice와 같은 방식)
+    var nowPrice = function (r, it) {
+      if (!it || r.cu) return null;
+      var p = r.o ? it.prices.find(function (x) { return x.opt === r.o; }) : it.prices[0];
+      if (!p) return null; var v = p.price;
+      if (it.cat === 'RAM') { if (r.rm === 'same' && p.sameSpec != null) v = p.sameSpec; if (v != null) v *= (r.c || 1); }
+      return v;
+    };
+    var pill = function (v) { var n = parseFloat(v); if (isNaN(n)) return '-'; return '<span class="pill ' + (n >= 7 ? 'hi' : n >= 5 ? 'md' : 'lo') + '">' + esc(v) + '</span>'; };
+    var html = '<table><tr><th>분류</th><th>제품</th><th>개수</th><th class="n">공유 당시</th><th class="n">지금</th><th class="sc">성능</th><th class="sc">추천</th></tr>';
+    var then = 0, now = 0, nowMissing = 0, rows = [];
+    d.rows.forEach(function (r) {
+      var it = byKey.get(r.k), name = r.k.split('|').slice(1).join('|'), cat = r.k.split('|')[0];
+      var np = it ? nowPrice(r, it) : null;
+      if (r.cu) np = r.p;
+      then += r.p || 0;
+      if (np == null) nowMissing++; else now += np;
+      var diff = (np != null && r.p != null) ? np - r.p : null;
+      var dt = diff == null ? '' : diff > 0 ? '<div class="up">+' + won(diff) + '</div>' : diff < 0 ? '<div class="dn">' + won(diff) + '</div>' : '<div class="same">변동 없음</div>';
+      if (it) rows.push({ it: it, count: r.c || 1, opt: r.o });
+      html += '<tr><td><span class="cat">' + esc(cat) + '</span></td><td>' + esc(name) + (r.o && name.indexOf(r.o) < 0 ? ' <span class="same">' + esc(r.o) + '</span>' : '') + (r.cu ? ' <span class="same">(가격 직접 입력)</span>' : '') + (it ? '' : ' <span class="up">(지금 목록에 없음)</span>') +
+        '</td><td>' + (r.c || 1) + '</td><td class="n">' + won(r.p) + '</td><td class="n">' + (np == null ? '-' : won(np)) + dt + '</td><td class="sc">' + (it ? pill(it.perf) : '-') + '</td><td class="sc">' + (it ? pill(it.rec) : '-') + '</td></tr>';
+    });
+    html += '</table>';
+    var fee = d.asm ? d.asm.fee : 0;
+    if (d.asm) html += '<div class="meta">' + esc(d.asm.label) + ': ' + won(fee) + '</div>';
+    var tThen = then + fee, tNow = now + fee, td = tNow - tThen;
+    html += '<div class="tot"><span>공유 당시 합계 <b>' + won(tThen) + '</b></span><span>지금 합계 <b>' + won(tNow) + '</b> ' +
+      (nowMissing ? '<span class="same">(가격 없는 부품 ' + nowMissing + '개 제외)</span>' : td > 0 ? '<span class="up">+' + won(td) + '</span>' : td < 0 ? '<span class="dn">' + won(td) + '</span>' : '<span class="same">변동 없음</span>') + '</span></div>';
+    var avg = PCC.averageScores(rows);
+    if (avg.perf != null) html += '<div class="tot"><span>평균 성능 ' + pill(avg.perf) + '</span><span>평균 추천 ' + pill(avg.rec) + '</span></div>';
+    var left = Math.max(0, Math.round(res.left / 60000));
+    html += '<div class="meta">공유 당시 가격 기준: ' + esc(d.date || '-') + ' · 만든 시각 ' + new Date(d.ts).toLocaleString('ko-KR') + ' · 링크 남은 시간 ' + Math.floor(left / 60) + '시간 ' + (left % 60) + '분</div>';
+    var issues = PCC.checkBuild(rows, { psu: d.psu || {} }).filter(function (x) { return x.level !== 'ok'; });
+    html += '<div class="chk"><h3>호환성 검사</h3>' + (issues.length ? issues.map(function (x) { return '<div class="' + esc(x.level) + '"><b>' + esc(x.title) + '</b>' + (x.detail ? '<br>' + esc(x.detail) : '') + '</div>'; }).join('') : '<div class="note">문제 없음</div>') + '</div>';
+    box.innerHTML = html;
+  } catch (e) {
+    fail('견적을 불러오지 못했습니다. 잠시 후 새로고침해 주세요.<br><span style="font-size:12px">' + esc(e && e.message || e) + '</span>');
+  }
+})();
 </script>
 </body>
 </html>
