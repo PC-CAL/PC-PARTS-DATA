@@ -1,0 +1,29 @@
+# 스크립트(script/pc-parts-calculator.user.js)가 올라오면 핵심 로직 부분을 잘라 share/core.js로 저장
+# → 견적 공유 페이지(share/v.html)가 항상 최신 스크립트와 같은 계산·호환성 검사를 씀
+name: share-core 동기화
+on:
+  push:
+    paths: ['script/pc-parts-calculator.user.js']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: core.js 잘라내기
+        run: |
+          mkdir -p share
+          awk '/^\/\/ ===== 핵심 로직/{f=1} /^\/\/ ===== 화면 =====/{f=0} f' script/pc-parts-calculator.user.js > /tmp/core.js
+          if ! grep -q 'const PCC = ' /tmp/core.js; then echo '핵심 로직 표시를 찾지 못함'; exit 1; fi
+          node --check /tmp/core.js
+          cp /tmp/core.js share/core.js
+      - name: 바뀌었으면 커밋
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email 'github-actions[bot]@users.noreply.github.com'
+          git add share/core.js
+          if git diff --cached --quiet; then echo '변경 없음'; exit 0; fi
+          git commit -m 'share/core.js 자동 갱신'
+          git pull --rebase && git push
