@@ -1093,7 +1093,7 @@ const PCC = (() => {
       if (gen && gen < 5) {
         const m = /\bTi\b/i.test(spec(gpu, '칩셋') || gpu.name) ? '5060 Ti' : (spec(gpu, '칩셋') || gpu.name).match(/50\d0/)[0];
         add(gen <= 3 ? 'warn' : 'note', `${m}은 PCIe x8 연결이라 PCIe ${gen}.0 보드에서는 성능 하락이 체감될 수 있음`,
-          `이 그래픽카드는 PCIe 5.0 x8로 설계되어 메인보드 메인 슬롯이 PCIe ${gen}.0 x16이면 대역폭이 ${gen === 4 ? '절반' : '1/4'} 수준으로 줄어듭니다. 특히 VRAM이 부족해지는 고사양 게임과 VRAM 8GB 모델에서 두드러질 수 있습니다. PCIe 5.0 메인보드나 VRAM 16GB 모델을 쓰면 줄일 수 있습니다.`);
+          `이 그래픽카드는 PCIe 5.0 x8로 설계되어 메인보드 메인 슬롯이 PCIe ${gen}.0 x16이면 대역폭이 ${gen === 4 ? '절반' : '1/4'} 수준으로 줄어듭니다. 특히 VRAM이 부족해지는 고사양 게임과 VRAM 8GB 모델에서 두드러질 수 있습니다.`);
       }
     }
     // 쿨러 동봉 메인보드
