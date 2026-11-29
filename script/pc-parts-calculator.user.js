@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기
 // @namespace    https://docs.google.com/spreadsheets/d/1BzS5KSx11k-oaLxc37x33lahjWviZfCqObnbBw54D0I
-// @version      0.23.0
+// @version      0.24.0
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
 // @license      MIT
 // @match        *://*/*
@@ -21,6 +21,8 @@
 // @connect      pc-cal.github.io
 // @connect      docs.google.com
 // @connect      googleusercontent.com
+// @connect      script.google.com
+// @connect      script.googleusercontent.com
 // @connect      *
 // @run-at       document-idle
 // ==/UserScript==
@@ -2993,9 +2995,42 @@ const PCC = (() => {
           el('div', { class: 'hint', text: '어떤 이미지를 만들까요?' }), seg,
           el('div', { class: 'hint', style: 'margin-top:8px', text: `'둘 다'는 저장하면 두 장, 복사는 한 장으로 이어 붙입니다.` })),
         el('div', { class: 'btnrow', style: 'justify-content:flex-end' },
+          el('button', { class: 'btn ghost sm', text: '링크로 공유', title: '견적 링크(12시간 유효)를 만들어 복사합니다. 이미지 댓글이 안 되는 곳용', onclick: () => { close(); shareLink(); } }),
           canCopy ? el('button', { class: 'btn ghost sm', text: '복사', onclick: () => go('copy') }) : '',
           el('button', { class: 'btn sm', text: '저장', onclick: () => go('save') }))));
     panel.append(m);
+  }
+
+  // ----- 견적 링크 공유 (누구나): 견적 데이터만 앱스크립트 웹 앱에 저장 → 12시간 유효한 짧은 링크, v.html이 다시 그림 -----
+  const SHARE_PAGE = DATA_BASE + 'share/v.html';
+  let shareApi = null;
+  const gmPost = (url, body) => new Promise((resolve, reject) => {
+    GM_xmlhttpRequest({ method: 'POST', url, data: body, headers: { 'Content-Type': 'text/plain;charset=utf-8' }, timeout: 30000,
+      onload: r => (r.status >= 200 && r.status < 300) ? resolve(r.responseText) : reject(new Error('HTTP ' + r.status)),
+      onerror: () => reject(new Error('네트워크 오류')), ontimeout: () => reject(new Error('시간 초과')) });
+  });
+  async function shareLink() {
+    if (!build.rows.length) { showToast('견적에 부품이 없습니다.', 1800); return; }
+    showToast('공유 링크를 만드는 중…', 8000);
+    try {
+      if (!shareApi) { const c = JSON.parse(await fetchText(DATA_BASE + 'share/config.json?t=' + Date.now())); shareApi = c && c.api; }
+      if (!shareApi) throw new Error('공유 서버 주소가 없습니다');
+      const asm = asmCalc(build);
+      const rows = build.rows.filter(r => byKey.get(r.key)).slice(0, 30).map(r => {
+        const o = { k: r.key, c: r.count || 1, p: rowPrice(r) };
+        if (r.opt) o.o = r.opt; if (r.ramMode) o.rm = r.ramMode; if (r.custom != null) o.cu = 1;
+        return o;
+      });
+      const payload = { v: 1, rows, asm: asm ? { fee: asm.fee, label: asm.label } : null, psu: build.psu || null,
+        date: (db.rules.priceDate || '').replace(/^.*?:\s*/, ''), ts: Date.now() };
+      const res = JSON.parse(await gmPost(shareApi, JSON.stringify({ action: 'share', data: payload })));
+      if (!res || !res.ok || !res.id) throw new Error((res && res.error) || '서버 응답 오류');
+      const url = SHARE_PAGE + '?s=' + res.id;
+      copyText(url);
+      showToast('견적 링크를 복사했습니다 (12시간 동안 열림): ' + url, 4000);
+    } catch (e) {
+      showToast('공유 링크를 만들지 못했습니다: ' + (e && e.message || e), 4000);
+    }
   }
 
   // ----- 견적 상세 스펙 (한눈에 보기) -----
@@ -3003,12 +3038,12 @@ const PCC = (() => {
   const SPEC_KEYS = {
     'CPU': [['코어/스레드'], ['소비 전력 / 권장 전원부', '전력·권장 전원부'], ['최대 클럭'], ['L3 캐시']],
     '메인보드': [['소켓'], ['칩셋'], ['규격'], ['전원부 성능', '전원부'], ['램 슬롯'], ['램 속도', '램 최대 속도'], ['M.2'], ['SATA'], ['PCIe 슬롯'], ['전면 USB 헤더'], ['유선랜 속도', '유선랜'], ['WIFI, 블루투스', '무선']],
-    'RAM': [['@ramcap', '용량'], ['세대'], ['클럭-CL', '클럭'], ['다이'], ['방열판과 RGB 유무', '방열판/RGB'], ['램 높이'], ['보증 기간']],
+    'RAM': [['@ramcap', '용량'], ['세대'], ['클럭-CL', '클럭'], ['다이'], ['방열판과 RGB 유무', '방열판/RGB'], ['방열판 색상'], ['램 높이'], ['보증 기간']],
     '그래픽카드': [['칩셋'], ['가로 길이', '길이'], ['두께'], ['전원 포트'], ['전원부'], ['소비 전력(최대 제한 전력)', '소비 전력'], ['쿨링팬']],
     'SSD': [['용량'], ['컨트롤러'], ['낸드 정보', '낸드'], ['디램 스펙', '디램'], ['순차 읽기'], ['순차 쓰기'], ['보증 기간'], ['TBW']],
     '파워서플라이': [['@watt', '용량'], ['80PLUS 인증'], ['모듈러 여부', '모듈러'], ['AS 기간'], ['CPU 보조전원'], ['PCIe 8핀 케이블', 'PCIe 8핀'], ['12V-2x6 케이블', '12V-2x6'], ['Cybenetics 인증']],
     '케이스': [['타입'], ['사이즈', '크기(mm)'], ['최대 지원 보드 규격', '지원 보드'], ['기본 제공 팬'], ['공랭 쿨러 최대 높이', '쿨러 높이'], ['전면 라디'], ['상단 라디'], ['그래픽카드', '그래픽카드 길이'], ['전면 USB']],
-    'CPU쿨러': [['분류'], ['팬 사양'], ['수치', '높이 / 라디'], ['수랭 호스'], ['램 높이', '램 간섭 높이']]
+    'CPU쿨러': [['분류'], ['팬 사양'], ['수치', '높이 / 라디'], ['수랭 호스'], ['램 높이', '램 간섭 높이'], ['보증 기간']]
   };
   // 상세 스펙 '전체 항목': 남길 검색용 항목 / 여러 값을 합친 시트 칸 → 나눠서 보여 줄 항목 (11/27 결정)
   const SPEC_KEEP = { 'CPU': ['소켓'], '메인보드': ['규격', 'x8/x8 지원'], 'RAM': ['클럭÷CL', '보증 기간'], '그래픽카드': ['슬롯 수'], 'SSD': ['TB당 TBW', '보증 기간'],
@@ -3806,19 +3841,39 @@ const PCC = (() => {
     });
     return t;
   }
+  // 부품 비교 탭 검색창: 검색 → 후보 최대 8개 → 누르면 탭 이동 없이 비교에 담기 (이미 담은 분류를 먼저)
+  function partPicker(items) {
+    const sel = el('select', { style: 'height:28px' }, CATS.map(c => el('option', { value: c, selected: c === (state.pcCat || '전체'), text: c })));
+    const inp = el('input', { type: 'search', placeholder: '비교할 부품 이름 (예: 9800X3D, 5070)', value: state.pcQ || '', style: 'flex:1;min-width:120px;height:28px;box-sizing:border-box' });
+    const list = el('div', { class: 'pwlist' });
+    const have = new Set(items.map(it => it.cat)), inCmp = new Set(items.map(keyOf));
+    const draw = () => {
+      list.replaceChildren();
+      const q = inp.value.trim(); if (!q) return;
+      const rs = PCC.search(db, q, sel.value === '전체' ? null : sel.value).filter(it => !inCmp.has(keyOf(it)))
+        .sort((a, b) => (have.has(b.cat) - have.has(a.cat)) || ((minPrice(a) === null) - (minPrice(b) === null))).slice(0, 8);
+      if (!rs.length) { list.append(el('div', { class: 'hint', text: '검색 결과가 없습니다.' })); return; }
+      rs.forEach(it => list.append(el('div', { class: 'btnrow', style: 'align-items:center;justify-content:space-between;margin:2px 0' },
+        el('span', { style: 'flex:1' }, el('span', { class: 'cat', text: it.cat }), ' ' + it.name),
+        el('button', { class: 'btn sm', text: '비교에 담기', onclick: () => { togglePartCmp(it); state.pcQ = ''; showToast(`부품 비교에 담았습니다 (${loadPartCmp().length}개)`, 1500); render(); } }))));
+    };
+    let t; inp.addEventListener('input', () => { state.pcQ = inp.value; clearTimeout(t); t = setTimeout(draw, 200); });
+    sel.addEventListener('change', () => { state.pcCat = sel.value; draw(); });
+    setTimeout(() => { draw(); if (state.pcQ) inp.focus(); }, 0);
+    return el('div', { class: 'pwpick' }, el('div', { class: 'btnrow', style: 'align-items:center' }, sel, inp), list);
+  }
   function renderParts() {
     const items = loadPartCmp().map(k => byKey.get(k)).filter(Boolean);
     state.pcmpDiff = state.pcmpDiff || false;
     const chk = el('input', { type: 'checkbox' }); chk.checked = state.pcmpDiff;
     chk.addEventListener('change', () => { state.pcmpDiff = chk.checked; render(); });
-    controls.replaceChildren(el('div', { class: 'btnrow', style: 'align-items:center' },
-      el('button', { class: 'btn ghost sm', text: '부품 찾아 담기', onclick: () => { state.mode = 'search'; render(); } }),
+    controls.replaceChildren(partPicker(items), el('div', { class: 'btnrow', style: 'align-items:center' },
       items.length ? el('button', { class: 'btn ghost sm', text: '모두 빼기', onclick: () => { GM_setValue(PCMP_KEY, []); render(); } }) : null,
       items.length > 1 ? el('button', { class: 'btn sm', text: '비교표 복사', onclick: () => { const ts = [...body.querySelectorAll('table.cmp')]; copyText(ts.map(t => [...t.rows].map(r => [...r.cells].map(c => c.textContent.replace(/×$/, '').trim()).join('\t')).join('\n')).join('\n\n'), ts.map(t => t.outerHTML.replace(/<button[^>]*>×<\/button>/g, '')).join('<br>')); showToast('비교표를 복사했습니다.', 1800); } }) : null,
       items.length > 1 ? el('label', { class: 'hint' }, chk, ' 다른 항목만') : null,
       el('span', { class: 'hint', text: '초록색: 등급·점수·가격이 가장 좋은 값 · 굵은 줄: 제품마다 다른 항목' })));
     if (items.length < 2) {
-      body.append(el('div', { class: 'msg', text: (items.length ? `지금 ${items.length}개를 담았습니다. ` : '') + '부품 검색에서 제품을 열고 "비교에 담기"를 누르세요. 2개 이상 담으면 스펙을 나란히 비교합니다. (최대 ' + PCMP_MAX + '개)' }));
+      body.append(el('div', { class: 'msg', text: (items.length ? `지금 ${items.length}개를 담았습니다. ` : '') + '위 검색창에서 부품을 찾아 "비교에 담기"를 누르세요. 2개 이상 담으면 스펙을 나란히 비교합니다. (최대 ' + PCMP_MAX + '개)' }));
       if (items.length) body.append(el('div', { class: 'cmpwrap' }, partCmpTable(items, false)));
       return;
     }
