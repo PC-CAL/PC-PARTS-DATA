@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기
 // @namespace    https://docs.google.com/spreadsheets/d/1BzS5KSx11k-oaLxc37x33lahjWviZfCqObnbBw54D0I
-// @version      1.0.2
+// @version      1.0.3
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
 // @license      MIT
 // @match        *://*/*
@@ -1106,7 +1106,17 @@ const PCC = (() => {
       const sup = FORM.filter(f => new RegExp('(^|[^-])' + f.replace('-', '\\-') + '(?![A-Z])', 'i').test(supTxt.replace(/\(BTF\)/gi, '')));
       const maxIdx = Math.max(-1, ...sup.map(f => FORM.indexOf(f)));
       if (maxIdx >= 0) FORM.indexOf(form) <= maxIdx ? add('ok', `메인보드 규격 장착 가능 (${form} → 케이스 최대 ${FORM[maxIdx]})`) : add('bad', '케이스가 메인보드 규격보다 작음', `메인보드 ${form}, 케이스 최대 ${supTxt}`);
-      if (isBtf(mb.name)) /BTF/i.test(supTxt) ? add('ok', '후면 커넥터(BTF) 메인보드 지원 케이스') : add('bad', 'BTF 메인보드를 지원하지 않는 케이스', `메인보드가 후면 커넥터(BTF) 방식인데 케이스 지원 규격은 "${supTxt}"입니다.`);
+      if (isBtf(mb.name)) {
+        // 'ATX(BTF)'처럼 적힌 BTF 지원 규격 이하만 장착 가능, 주의사항에 'M-ATX(BTF)는 미지원' 등이 있으면 그 규격은 불가
+        const btfForms = [...supTxt.matchAll(/([A-Z-]+)\s*\(BTF\)/gi)].map(m => m[1].toUpperCase()).filter(f => FORM.includes(f));
+        const btfMax = Math.max(-1, ...btfForms.map(f => FORM.indexOf(f)));
+        const note = spec(cs, '주의사항') || '';
+        const deny = form && new RegExp('(^|[^A-Z-])' + form.replace('-', '\\-') + '\\s*\\(BTF\\)[^,.]*(미지원|불가|안\\s*들어)', 'i').test(note);
+        if (!/BTF/i.test(supTxt)) add('bad', 'BTF 메인보드를 지원하지 않는 케이스', `메인보드가 후면 커넥터(BTF) 방식인데 케이스 지원 규격은 "${supTxt}"입니다.`);
+        else if (deny) add('bad', `이 케이스는 ${form}(BTF) 메인보드 미지원`, `케이스 지원 규격은 "${supTxt}"이고, 주의사항에 ${form}(BTF) 미지원으로 적혀 있습니다.`);
+        else if (btfMax >= 0 && form && FORM.indexOf(form) > btfMax) add('bad', 'BTF 메인보드 규격이 케이스 지원보다 큼', `메인보드 ${form}(BTF), 케이스 BTF 지원 ${btfForms.join(', ')}(BTF)`);
+        else add('ok', '후면 커넥터(BTF) 메인보드 지원 케이스');
+      }
     }
     // 케이스 ↔ 그래픽카드 길이
     if (cs && gpu) {
@@ -2009,6 +2019,7 @@ const PCC = (() => {
   const NOTES_SHEET_URL = 'https://docs.google.com/spreadsheets/d/' + PCC.SHEET_ID + '/edit#gid=1908038046';
   // 스크립트 패치노트: 1.0 배포부터 기록 (판올림할 때 맨 위에 ['버전', '추가|수정|삭제', '내용'] 추가)
   const SCRIPT_NOTES = [
+    ['1.0.3', '수정', "호환성 검사: 케이스가 지원하는 BTF 규격 확인 (주의사항의 'M-ATX(BTF)는 미지원' 반영, 예: Phanteks EVOLV X2)"],
     ['1.0.2', '추가', '부품 검색 상세 화면: 스펙 이미지 복사 버튼 (PC), 튜닝램 패키지 입력 안내(전체 용량·1세트)'],
     ['1.0.2', '수정', '일부 사이트에서 패널 검색칸에 T·X 같은 글자를 치면 사이트 단축키가 작동해 새로고침되던 문제'],
     ['1.0.1', '수정', "오류 제보: '이미지 같이 보내기'를 항상 표시, OCR 이미지가 없으면 이미지 파일(최대 3장)을 직접 골라 보낼 수 있음"],
