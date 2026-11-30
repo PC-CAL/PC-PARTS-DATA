@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기
 // @namespace    https://docs.google.com/spreadsheets/d/1BzS5KSx11k-oaLxc37x33lahjWviZfCqObnbBw54D0I
-// @version      1.0.6
+// @version      1.0.7
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
 // @license      MIT
 // @match        *://*/*
@@ -424,6 +424,8 @@ const PCC = (() => {
       if (m) { extra.push(m[1], m[2]); if (m[3]) extra.push(m[3]); }
       // 한글과 영문이 붙어 있으면 나눔 (게이밍X → 게이밍 / x)
       if (/[가-힣][a-z]|[a-z][가-힣]/.test(t)) for (const p of t.split(/(?<=[가-힣])(?=[a-z])|(?<=[a-z])(?=[가-힣])/)) if (p) extra.push(p);
+      // 숫자와 한글이 붙어 있으면 나눔 (OCR이 띄어쓰기를 빠뜨린 786세븐팬 → 786 / 세븐팬)
+      if (/\d[가-힣]|[가-힣]\d/.test(t)) for (const p of t.split(/(?<=\d)(?=[가-힣])|(?<=[가-힣])(?=\d)/)) if (p.length >= 2) extra.push(p);
     }
     return base.concat(extra);
   };
@@ -454,6 +456,7 @@ const PCC = (() => {
       const caps = ['8GB', '16GB', '24GB', '32GB', '48GB', '64GB', '96GB', '128GB', '256GB', '500GB', '512GB', '1TB', '2TB', '4TB', '8TB'];
       const ts = tokenize(rawLine).map(shape);
       cap = caps.find(cp => ts.includes(shape(cp))) || '';
+      if (!cap) { const s6 = v => v.replace(/8/g, '6'); cap = caps.find(cp => /gb$/i.test(cp) && ts.some(t => t.length >= 4 && s6(t) === s6(shape(cp)))) || ''; }   // B를 6으로 읽은 경우 (50066 → 500GB)
       if (!cap) { const tb = tokenize(rawLine).map(t => t.match(/^([1248])[7t1]{1,2}6?[8b]$/i)).find(Boolean); if (tb) cap = tb[1] + 'TB'; }   // 1TB → 1718, 1168 같은 오인식
     }
     const cntM = rawLine.match(/(?:^|[\s)\]]|gb)\s*[x×*]\s?(\d)(?![\d.])|(\d)\s?(?:개|ea|장)/i);
@@ -464,7 +467,8 @@ const PCC = (() => {
       .replace(/\(?\s*\d{1,3}\s?6\s?B\s?[x×*]\s?\d\s*\)?/gi, ' ')    // (326BX 2) = 32GB×2를 잘못 읽은 것
       .replace(kitM && !/G/i.test(kitM[0]) ? kitM[0] : /$^/, ' ')               // 램 (16X1)
       .replace(/\*\s?\d+\s?개/g, ' ').replace(/[™®]/g, ' ')                  // *1개, ™
-      .replace(VENDORS, ' ')                                                   // 유통사명(피씨디렉트 등)
+      .replace(VENDORS, ' ')
+      .replace(/(미들|미니|빅|풀)\s?타워/g, ' ')                                 // 케이스 크기 표기                                                   // 유통사명(피씨디렉트 등)
       .replace(/\(?(화이트|블랙|white|black|흰색|검정)\)?/gi, ' ');      // 색상은 따로 읽음
     return { line: rawLine, text: norm(text), cat, cap, count, color };
   }
@@ -563,14 +567,18 @@ const PCC = (() => {
       const want = p.color === '화이트' ? /화이트|white/i : /블랙|black/i, other = p.color === '화이트' ? /블랙|black/i : /화이트|white/i;
       cands.forEach(x => { if (want.test(x.it.name)) x.s += 0.05; else if (other.test(x.it.name)) x.s -= 0.05; });
     }
-    cands.sort((a, b) => b.s - a.s);
+    // 점수가 같으면 이름이 짧은 쪽을 위로 (7500 → 7500X3D보다 7500F: 긴 이름은 원문에 그 표기가 있어야 맞는 것)
+    cands.sort((a, b) => (Math.abs(b.s - a.s) > 1e-9 || a.it.cat === 'SSD' ? b.s - a.s : a.it.name.length - b.it.name.length));
     // 제조사 없이 적힌 경우(예: "지포스 RTX 5060 8GB"): 점수가 거의 같은 후보 중 가장 싼 제품을 먼저
     if (!lineBrands.length && cands.length > 1) {
       const cheap = x => { const ps = (x.it.prices || []).filter(q => q.price != null).map(q => q.price); return ps.length ? Math.min(...ps) : Infinity; };
       // 이름 길이 차이로 점수가 조금씩 다르므로 넉넉히 비교하되, 원문에 없는 등급 표기(Ti, SUPER 등)가 붙은 제품은 뺌
       const extraKey = x => x.it.nameToks.some(t => KEY_TOKENS.has(t) && !toks.includes(t) && !['oc', 'pro', 'plus', 'max', 'evo', 'v2', 'v3', 'ii', 'iii', 'ice'].includes(t));
-      const numToks = toks.filter(t => /\d/.test(t) && hasTok(cands[0].it, t));
-      const tie = cands.filter(x => x.s >= cands[0].s - 0.1 && x.it.cat === cands[0].it.cat && !extraKey(x) && numToks.every(t => hasTok(x.it, t)));
+      // 숫자 단어는 OCR 모양 보정까지 포함해 맞는지 봄 (SNS000 → SN5000: SN5100이 더 싸다고 앞으로 오지 않게)
+      const shapeHit = (it, i) => stoks[i].length >= 3 && (it.shape || (it.shape = shape(it.search))).includes(stoks[i]);
+      const numIdx = toks.map((t, i) => i).filter(i => /\d/.test(toks[i]));
+      const exact = numIdx.filter(i => hasTok(cands[0].it, toks[i])), loose = numIdx.filter(i => !hasTok(cands[0].it, toks[i]) && shapeHit(cands[0].it, i));
+      const tie = cands.filter(x => x.s >= cands[0].s - 0.1 && x.it.cat === cands[0].it.cat && !extraKey(x) && exact.every(i => hasTok(x.it, toks[i])) && loose.every(i => shapeHit(x.it, i)));
       if (tie.length > 1) {
         const best = tie.reduce((a, b) => (cheap(b) < cheap(a) ? b : a));
         if (best !== cands[0] && cheap(best) < Infinity) { cands.splice(cands.indexOf(best), 1); cands.unshift(best); }
@@ -582,8 +590,15 @@ const PCC = (() => {
     // 짧은 모델명(D7, O11, H9 등 영문+숫자 2~3글자)은 제조사·부품 종류가 같이 적혀 있거나, 적힌 단어가 모두 제품명에 있을 때만 확실한 단어로 인정
     const shortHit = it => (p.cat || (toks.length >= 2 && toks.every(t => hasTok(it, t))) || lineBrands.some(b => it.search.includes(b) || (toEnglish(b) && toEnglish(b).split(' ').some(e => e && it.search.includes(e)))))
       && toks.some(t => /^(?=.*[a-z])(?=.*\d)[a-z0-9]{2,3}$/.test(t) && hasTok(it, t));
-    if (!cands.length || cands[0].s < 0.5 || !(strongHit(cands[0].it) || shortHit(cands[0].it))) {
+    const bestS = cands.reduce((m, x) => Math.max(m, x.s), 0);   // 싼 제품을 앞으로 옮겼어도 인정 기준은 가장 높은 점수로
+    if (!cands.length || bestS < 0.5 || !(strongHit(cands[0].it) || shortHit(cands[0].it))) {
       const rg = ramGuess(db, p, toks); if (rg) return rg;
+      // 글자가 많이 깨졌어도 제조사 + 그 제조사 제품 중 하나에만 있는 단어가 맞으면 그 제품으로 (예: [오쓰]/7[786세븐팬 → 오쓰 ULTRA 세븐팬)
+      if (lineBrands.length) {
+        const brandOk = it => lineBrands.some(b => it.search.includes(b) || (toEnglish(b) && toEnglish(b).split(' ').some(e => e && it.search.includes(e))));
+        const uniq = pool.filter(it => brandOk(it) && toks.some(t => t.length >= 3 && !GENERIC.has(t) && !BRANDS.has(t) && /[가-힣]{3,}|[a-z]{4,}/.test(t) && hasTok(it, t)));
+        if (uniq.length === 1) return { ...p, cands: [{ it: uniq[0], s: 0.5 }], cat: p.cat || uniq[0].cat, guess: true };
+      }
       return { ...p, cands: [], weak: true, cat: p.cat };
     }
     return { ...p, cands, cat: p.cat || (cands[0] && cands[0].it.cat) || '' };
@@ -2209,6 +2224,9 @@ const PCC = (() => {
   const NOTES_SHEET_URL = 'https://docs.google.com/spreadsheets/d/' + PCC.SHEET_ID + '/edit#gid=1908038046';
   // 스크립트 패치노트: 1.0 배포부터 기록 (판올림할 때 맨 위에 ['버전', '추가|수정|삭제', '내용'] 추가)
   const SCRIPT_NOTES = [
+    ['1.0.7', '수정', '견적 인식: OCR이 모델명·용량을 잘못 읽은 경우(SNS000 → SN5000, 50066 → 500GB) 다른 모델로 바뀌거나 못 찾던 문제'],
+    ['1.0.7', '수정', '견적 인식: 띄어쓰기가 빠지거나 글자가 깨진 줄도 제조사와 그 제조사 제품에만 있는 단어(예: 오쓰 + 세븐팬)로 찾음'],
+    ['1.0.7', '수정', '견적 인식: 점수가 같은 후보는 이름이 짧은 제품을 위로 (라이젠5 7500 → 7500X3D보다 7500F)'],
     ['1.0.6', '추가', '부품 비교표 이미지 저장·복사, 부품 상세 스펙·비교표 링크 공유 (만료 없음, 열 때마다 최신 데이터)'],
     ['1.0.6', '수정', "상세 스펙: 바이오스 업데이트로 달라질 수 있는 값(램 용량·속도)을 맨 아래 ⓘ 대신 값 옆 괄호로 표시"],
     ['1.0.5', '수정', '수랭 호환성: 장착 불가 이유를 자리별로 구분 (크기 미지원·두께 초과·길이 초과), 1~2mm 초과는 가벼운 주의로 안내'],
