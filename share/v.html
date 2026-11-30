@@ -128,6 +128,64 @@
       drawC(false); return;
     } catch (e) { return fail('불러오지 못했습니다. 잠시 후 새로고침해 주세요.<br><span style="font-size:12px">' + esc(e && e.message || e) + '</span>'); }
   }
+  // 견적 비교(?e=…): 링크에 담긴 견적들(부품 ID·개수·옵션)을 지금 가격으로 비교 (만료 없음)
+  if (qs.get('e')) {
+    try {
+      var b64 = qs.get('e').replace(/-/g, '+').replace(/_/g, '/'); while (b64.length % 4) b64 += '=';
+      var E = JSON.parse(decodeURIComponent(escape(atob(b64))));
+      var verE = await (await fetch(BASE + 'version.json?t=' + Date.now())).json();
+      var rawE = await (await fetch(BASE + 'data.json?v=' + encodeURIComponent(verE.hash || verE.version))).json();
+      var dbE = PCC.buildDb(rawE.tabs), byIdE = new Map();
+      dbE.items.forEach(function (it) { var k = PCC.partId(it.cat + '|' + it.name); if (!byIdE.has(k)) byIdE.set(k, it); });
+      var dateE = String(verE.priceDate || '').replace(/^.*?:\s*/, '');
+      var catsE = ['CPU', '메인보드', 'RAM', '그래픽카드', 'SSD', '파워서플라이', '케이스', 'CPU쿨러'];
+      var lost = 0;
+      var ests = (E.e || []).slice(0, 4).map(function (x) {
+        var rows = (x.r || []).map(function (q) {
+          var it = byIdE.get(q[0]); if (!it) { lost++; return null; }
+          var opt = q[2] || '', p = opt ? it.prices.find(function (z) { return z.opt === opt; }) : it.prices[0], v = p ? p.price : null;
+          if (it.cat === 'RAM' && p) { if (q[3] === 'same' && p.sameSpec != null) v = p.sameSpec; if (v != null) v *= (q[1] || 1); }
+          return { it: it, count: q[1] || 1, opt: opt, price: v };
+        }).filter(Boolean);
+        var parts = rows.reduce(function (a, r) { return a + (r.price || 0); }, 0), total = parts + (x.a || 0), real = Math.max(0, (x.s || 0) - (x.d || 0));
+        var checks = PCC.checkBuild(rows, { psu: {} }).filter(function (c) { return c.level === 'bad' || c.level === 'warn'; });
+        return { n: x.n || '견적', rows: rows, parts: parts, asm: x.a || 0, total: total, sale: x.s || 0, disc: x.d || 0, real: real, diff: x.s ? total - real : null, avg: PCC.averageScores(rows), checks: checks };
+      });
+      if (!ests.length) return fail('비교할 견적이 없습니다.');
+      document.getElementById('ttl').textContent = '견적 비교'; document.title = '견적 비교 · 완본체 부품 계산기';
+      document.getElementById('sub').textContent = '완본체 부품 계산기 · 가격은 지금 다나와 최저가 기준';
+      var hE = '<table class="cmp"><tr><th></th>' + ests.map(function (x) { return '<th>' + esc(x.n) + '</th>'; }).join('') + '</tr>';
+      catsE.forEach(function (cat) {
+        var cells = ests.map(function (x) { return x.rows.filter(function (r) { return r.it.cat === cat; }); });
+        if (cells.every(function (c) { return !c.length; })) return;
+        var keys = cells.map(function (c) { return c.map(function (r) { return r.it.name + '|' + r.opt + '|' + r.count; }).join(','); });
+        var differ = new Set(keys).size > 1;
+        hE += '<tr class="' + (differ ? 'drow' : '') + '"><th>' + esc(cat) + '</th>' + cells.map(function (rs) {
+          return '<td>' + (rs.length ? rs.map(function (r) {
+            var nm = r.it.name + (r.opt && cat !== 'SSD' && r.it.name.indexOf(r.opt) < 0 ? ' ' + r.opt : '') + (r.count > 1 ? ' × ' + r.count : '');
+            return '<div><b>' + esc(nm) + '</b><br><span class="same">' + won(r.price) + (cat !== '케이스' && (r.it.perf || r.it.rec) ? ' · 성능 ' + esc(r.it.perf || '-') + ' · 추천 ' + esc(r.it.rec || '-') : '') + '</span></div>';
+          }).join('') : '<span class="same">없음</span>') + '</td>';
+        }).join('') + '</tr>';
+      });
+      var sumE = function (label, vals, best, fmt) {
+        var nums = vals.filter(function (v) { return typeof v === 'number' && !isNaN(v); });
+        var tg = best && nums.length > 1 ? (best === 'min' ? Math.min.apply(null, nums) : Math.max.apply(null, nums)) : null;
+        hE += '<tr><th>' + esc(label) + '</th>' + vals.map(function (v) { return '<td class="' + (tg != null && v === tg ? 'best' : '') + '"><b>' + (v == null ? '-' : fmt ? fmt(v) : won(v)) + '</b></td>'; }).join('') + '</tr>';
+      };
+      sumE('부품 합계', ests.map(function (x) { return x.parts; }));
+      if (ests.some(function (x) { return x.asm; })) { sumE('조립비', ests.map(function (x) { return x.asm || null; })); sumE('합계', ests.map(function (x) { return x.total; })); }
+      if (ests.some(function (x) { return x.sale; })) {
+        sumE('판매가', ests.map(function (x) { return x.sale || null; }), 'min');
+        if (ests.some(function (x) { return x.disc; })) sumE('체감가', ests.map(function (x) { return x.sale ? x.real : null; }), 'min');
+        sumE('부품 대비', ests.map(function (x) { return x.diff; }), 'max', function (v) { return v >= 0 ? won(v) + ' 저렴' : won(-v) + ' 비쌈'; });
+      }
+      sumE('평균 성능', ests.map(function (x) { return x.avg.perf == null ? null : Number(x.avg.perf); }), 'max', String);
+      sumE('평균 추천', ests.map(function (x) { return x.avg.rec == null ? null : Number(x.avg.rec); }), 'max', String);
+      hE += '<tr><th>호환성</th>' + ests.map(function (x) { return '<td>' + (x.checks.length ? x.checks.map(function (c) { return '<div class="' + (c.level === 'bad' ? 'up' : 'same') + '">' + (c.level === 'bad' ? '✗ ' : '! ') + esc(c.title) + '</div>'; }).join('') : '<span class="dn">이상 없음</span>') + '</td>'; }).join('') + '</tr></table>';
+      box.innerHTML = hE + '<div class="meta">초록: 가장 좋은 값 · 굵게 표시된 분류: 견적마다 다른 부품 · 다나와 가격 갱신 ' + esc(dateE) + (lost ? ' · 지금 목록에 없는 부품 ' + lost + '개 제외' : '') + '</div>';
+      return;
+    } catch (e) { return fail('견적 비교를 불러오지 못했습니다. 링크가 잘렸는지 확인해 주세요.<br><span style="font-size:12px">' + esc(e && e.message || e) + '</span>'); }
+  }
   var id = qs.get('s') || '';
   if (!/^[A-Za-z0-9]{8}$/.test(id)) return fail('견적 링크가 올바르지 않습니다.');
   try {
