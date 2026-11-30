@@ -1080,12 +1080,34 @@ const PCC = (() => {
         const fanless = /25T 팬 기준/.test(spec(cool, '라디+팬 두께'));
         if (size) {
           const pos = [['전면', '전면 라디'], ['상단', '상단 라디'], ['하단', '하단 라디'], ['측면', '측면 라디']].map(([n, h]) => [n, spec(cs, h)]).filter(([, t]) => t);
-          const ok = pos.filter(([, t]) => radFits(t, size)).filter(([, t]) => {
+          // 자리별 판정: 크기 미지원 / 두께 초과 / 길이 초과를 따로 구분 (1~2mm 초과는 가벼운 주의)
+          const judge = pos.map(([n, t]) => {
             const mt = Number((t.match(/최대\s*두께\s*(\d+)/) || [])[1] || 0), ml = Number((t.match(/최대\s*길이\s*(\d+)/) || [])[1] || 0);
-            return !(mt && thickSum && thickSum > mt) && !(ml && radLen && radLen > ml);
+            if (!radFits(t, size)) return { n, t, why: 'size' };
+            const dT = mt && thickSum ? thickSum - mt : 0, dL = ml && radLen ? radLen - ml : 0;
+            if (dT > 2 || dL > 2) return { n, t, why: 'over', dT, dL, mt, ml };
+            if (dT > 0 || dL > 0) return { n, t, why: 'near', dT, dL, mt, ml };
+            return { n, t, why: 'ok' };
           });
-          if (pos.length) ok.length ? add('ok', `${size}mm 수랭 장착 가능 (${ok.map(p => p[0]).join('·')})` + (fanless ? ` · 팬리스(또는 팬 두께 미상) 제품이라 일반 25T 팬을 단 기준(라디+팬 ${thickSum}mm)으로 계산` : ''))
-            : add('bad', `${size}mm 수랭을 달 자리가 없음`, '케이스의 라디에이터 지원 크기·두께·길이를 확인하세요: ' + pos.map(([n, t]) => `${n} ${t}`).join(' / '));
+          const ok = judge.filter(j => j.why === 'ok').map(j => [j.n, j.t]);
+          const near = judge.filter(j => j.why === 'near');
+          const why = j => j.why === 'size' ? (/^\s*x\s*$/i.test(j.t) ? '라디 자리 없음' : `${size}mm 미지원 (${j.t})`)
+            : [j.dT > 0 ? `두께 ${j.dT}mm 초과 (라디+팬 ${thickSum}mm / 최대 ${j.mt}mm)` : '', j.dL > 0 ? `길이 ${j.dL}mm 초과 (라디 ${radLen}mm / 최대 ${j.ml}mm)` : ''].filter(Boolean).join(', ');
+          const fanNote = fanless ? ` · 팬리스(또는 팬 두께 미상) 제품이라 일반 25T 팬을 단 기준(라디+팬 ${thickSum}mm)으로 계산` : '';
+          if (pos.length) {
+            if (ok.length) add('ok', `${size}mm 수랭 장착 가능 (${ok.map(p => p[0]).join('·')})` + fanNote);
+            else if (near.length) add('note', `${size}mm 수랭: 케이스 지원값보다 1~2mm 커서 확인 필요 (${near.map(j => j.n).join('·')})`, near.map(j => `${j.n}: ${why(j)}`).join(' / ') + ' · 오차 범위라 대부분 장착되지만, 팬·호스 위치에 따라 빠듯할 수 있습니다.' + fanNote);
+            else {
+              const fit = judge.filter(j => j.why !== 'size');   // 크기는 맞는 자리가 있으면 그 자리의 실패 이유로 제목을 정함
+              const kinds = new Set((fit.length ? fit : judge).map(j => j.why === 'size' ? 'size' : (j.dT > 2 ? 'thick' : '') + (j.dL > 2 ? 'len' : '')));
+              const title = kinds.size === 1 && kinds.has('size') ? `케이스가 ${size}mm 수랭을 지원하지 않음`
+                : [...kinds].every(k => k === 'thick') ? `${size}mm 수랭이 너무 두꺼움 (라디+팬 ${thickSum}mm)`
+                : [...kinds].every(k => k === 'len') ? `${size}mm 수랭 라디에이터가 너무 김 (${radLen}mm)`
+                : `${size}mm 수랭을 달 자리가 없음`;
+              const none = judge.filter(j => j.why === 'size' && /^\s*x\s*$/i.test(j.t)).map(j => j.n);
+              add('bad', title, judge.filter(j => !none.includes(j.n)).map(j => `${j.n}: ${why(j)}`).concat(none.length ? [`${none.join('·')}: 라디 자리 없음`] : []).join(' / ') + fanNote);
+            }
+          }
           // 최대두께 대신 권장두께만 적힌 자리: 넘으면 확인 필요
           const rec = ok.filter(([, t]) => { const r = Number((t.match(/권장\s*두께\s*(\d+)/) || [])[1] || 0); return r && thickSum > r; });
           if (rec.length) add('warn', '라디에이터가 케이스 권장 두께보다 두꺼움', `라디+팬 ${thickSum}mm, ${rec.map(([n, t]) => `${n} ${t}`).join(' / ')} (최대두께 미확인)`);
