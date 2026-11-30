@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기
 // @namespace    https://docs.google.com/spreadsheets/d/1BzS5KSx11k-oaLxc37x33lahjWviZfCqObnbBw54D0I
-// @version      1.0.9
+// @version      1.1.0
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
 // @license      MIT
 // @match        *://*/*
@@ -2234,6 +2234,7 @@ const PCC = (() => {
   const NOTES_SHEET_URL = 'https://docs.google.com/spreadsheets/d/' + PCC.SHEET_ID + '/edit#gid=1908038046';
   // 스크립트 패치노트: 1.0 배포부터 기록 (판올림할 때 맨 위에 ['버전', '추가|수정|삭제', '내용'] 추가)
   const SCRIPT_NOTES = [
+    ['1.1.0', '수정', '견적 링크 공유: 서버에 저장하지 않고 링크 안에 견적을 담아 만료 없이 열림 (공유 당시 가격·지금 가격 함께 표시, 상세 스펙은 열 때 최신 데이터). 예전 링크는 12시간까지 그대로 열림'],
     ['1.0.9', '추가', '저장한 견적 비교: "이미지·링크" 버튼 — 견적 비교표와 상세 스펙 비교를 이미지로 저장·복사, 링크로 공유 (견적 비교 링크는 만료 없음, 열 때마다 지금 가격)'],
     ['1.0.8', '추가', '메인보드 상세 스펙: PCIe 슬롯이 몇 번째 확장 슬롯 칸에 있는지 표시 (예: 5.0 x16 (2번 칸)), 검색용 \'슬롯 위치\' 항목'],
     ['1.0.8', '추가', "메인보드 x8/x8 지원 표시에 듀얼 그래픽카드 슬롯 위치 함께 표시 (예: x8 x8 듀얼글카 사용 가능(슬롯 2번 7번))"],
@@ -3250,7 +3251,7 @@ const PCC = (() => {
           el('div', { class: 'hint', text: '어떤 이미지를 만들까요?' }), seg,
           el('div', { class: 'hint', style: 'margin-top:8px', text: `'둘 다'는 저장하면 두 장, 복사는 한 장으로 이어 붙입니다.` })),
         el('div', { class: 'btnrow', style: 'justify-content:flex-end' },
-          el('button', { class: 'btn ghost sm', text: '링크로 공유', title: '견적 링크(12시간 유효)를 만들어 복사합니다. 이미지 댓글이 안 되는 곳용', onclick: () => { close(); shareLink(false, what, specFull); } }),
+          el('button', { class: 'btn ghost sm', text: '링크로 공유', title: '견적 링크(만료 없음)를 만들어 복사합니다. 이미지 댓글이 안 되는 곳용', onclick: () => { close(); shareLink(false, what, specFull); } }),
           canCopy ? el('button', { class: 'btn ghost sm', text: '복사', onclick: () => go('copy') }) : '',
           el('button', { class: 'btn sm', text: '저장', onclick: () => go('save') }))));
     panel.append(m);
@@ -3328,7 +3329,7 @@ const PCC = (() => {
     panel.append(m);
   }
 
-  // ----- 견적 링크 공유 (누구나): 견적 데이터만 앱스크립트 웹 앱에 저장 → 12시간 유효한 짧은 링크, v.html이 다시 그림 -----
+  // ----- 견적 링크 공유 결과 창·서버 호출 (견적 링크는 1.1.0부터 서버 없이 링크에 담음, 서버는 오류 제보 이미지에만 사용) -----
   const SHARE_PAGE = DATA_BASE + 'share/v.html', SHARE_LAST_KEY = 'pcc_share_last_v1', SHARE_HOURS = 12;
   let shareApi = null, shareLinkUi = {};
   const gmPost = (url, body) => new Promise((resolve, reject) => {
@@ -3377,41 +3378,26 @@ const PCC = (() => {
       throw new Error(raw ? '서버 응답을 읽지 못했습니다 (' + raw.replace(/\s+/g, ' ').slice(0, 60) + ')' : '서버에서 빈 응답이 왔습니다. 잠시 후 다시 시도해 주세요');
     }
   }
+  // 견적 링크 (1.1.0~): 서버 없이 링크 안에 견적(부품 ID·개수·당시 가격·옵션)을 담음 → 만료 없음, 상세 스펙은 열 때 최신 데이터로 그림
+  const b64url = o => btoa(unescape(encodeURIComponent(JSON.stringify(o)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
   async function shareLink(force, what, specFull) {
     if (!build.rows.length) { showToast('견적에 부품이 없습니다.', 1800); return; }
-    showToast('공유 링크를 만드는 중…', 8000);
-    try {
-      if (!shareApi) { const c = await loadShareCfg(); shareApi = c && c.api; }
-      if (!shareApi) throw new Error('공유 서버 주소가 없습니다');
-      const asm = asmCalc(build);
-      const rows = build.rows.filter(r => byKey.get(r.key)).slice(0, 30).map(r => {
-        const o = { k: r.key, c: r.count || 1, p: rowPrice(r) };
-        if (r.opt) o.o = r.opt; if (r.ramMode) o.rm = r.ramMode; if (r.custom != null) o.cu = 1;
-        return o;
-      });
-      const payload = { v: 1, rows, asm: asm ? { fee: asm.fee, label: asm.label } : null, psu: build.psu || null,
-        date: (db.rules.priceDate || '').replace(/^.*?:\s*/, ''), ts: Date.now() };
-      // 이미지 메뉴에서 '상세 스펙'·'둘 다'를 골랐으면 화면과 같은 상세 스펙 표도 같이 담음
-      if (what === 'spec' || what === 'both') {
-        payload.spec = { only: what === 'spec', full: !!specFull, note: BIOS_NOTE,
-          parts: specRows().map(r => ({ k: r.key, t: rowTitle(r), pairs: specPairs(r, !!specFull).map(([k, v]) => [String(k).slice(0, 40), String(v).slice(0, 160)]) })) };
-      }
-      // 같은 견적으로 만든 링크가 아직 1시간 넘게 남았으면 그 링크를 다시 띄움
-      const sig = JSON.stringify([rows, payload.asm, payload.psu, payload.spec]);
-      const last = GM_getValue(SHARE_LAST_KEY, null);
-      if (!force && last && last.sig === sig && Date.now() - last.ts < (SHARE_HOURS - 1) * 3600000) {
-        shareLinkUi = { what, specFull }; showToast('이전에 만든 링크를 불러왔습니다.', 1200); shareResult(last.url, copyText(last.url), last.ts); return;
-      }
-      const res = await apiPost(shareApi, { action: 'share', data: payload });
-      if (!res || !res.ok || !res.id) throw new Error((res && res.error) || '서버 응답 오류');
-      const url = SHARE_PAGE + '?s=' + res.id;
-      GM_setValue(SHARE_LAST_KEY, { sig, url, ts: Date.now() });
-      shareLinkUi = { what, specFull };
-      showToast('공유 링크를 만들었습니다.', 1200);
-      shareResult(url, copyText(url), 0);
-    } catch (e) {
-      showToast('공유 링크를 만들지 못했습니다: ' + (e && e.message || e), 4000);
-    }
+    const asm = asmCalc(build);
+    const r = build.rows.filter(x => byKey.get(x.key)).slice(0, 30).map(x => {
+      const o = [PCC.partId(x.key), x.count || 1, rowPrice(x)];
+      if (x.opt || x.ramMode || x.custom != null) o.push(x.opt || '');
+      if (x.ramMode || x.custom != null) o.push(x.ramMode || '');
+      if (x.custom != null) o.push(1);
+      return o;
+    });
+    const D = { v: 2, r, t: (db.rules.priceDate || '').replace(/^.*?:\s*/, ''), s: Date.now() };
+    if (asm) D.a = [asm.fee, asm.label];
+    if (build.psu) D.u = build.psu;
+    // 이미지 메뉴에서 '상세 스펙'·'둘 다'를 골랐으면 공유 페이지에서도 상세 스펙 표를 같이 그림 (스펙은 링크를 열 때 최신 데이터로)
+    if (what === 'spec' || what === 'both') D.p = [what === 'spec' ? 1 : 0, specFull ? 1 : 0];
+    const url = SHARE_PAGE + '?d=' + b64url(D);
+    shareLinkUi = { what, specFull };
+    shareResult(url, copyText(url), 0, { title: '견적 링크 (만료 없음)', note: '링크 안에 견적이 담겨 있어 만료되지 않습니다. 열면 공유 당시 가격과 지금 가격을 함께 보여 줍니다.' });
   }
 
   // ----- 부품·비교표 링크 (서버 없이 링크에 부품 ID만, 만료 없음, 열 때마다 최신 데이터) -----

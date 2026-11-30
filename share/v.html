@@ -186,17 +186,31 @@
       return;
     } catch (e) { return fail('견적 비교를 불러오지 못했습니다. 링크가 잘렸는지 확인해 주세요.<br><span style="font-size:12px">' + esc(e && e.message || e) + '</span>'); }
   }
-  var id = qs.get('s') || '';
-  if (!/^[A-Za-z0-9]{8}$/.test(id)) return fail('견적 링크가 올바르지 않습니다.');
+  // ?d=… : 서버 없이 링크에 담긴 견적 (1.1.0~, 만료 없음) / ?s=… : 예전 서버 저장 링크 (12시간)
+  var dq = qs.get('d') || '', id = qs.get('s') || '';
+  if (!dq && !/^[A-Za-z0-9]{8}$/.test(id)) return fail('견적 링크가 올바르지 않습니다.');
   try {
-    var cfg = await (await fetch('config.json?t=' + Date.now())).json();
-    var res = await (await fetch(cfg.api + '?action=sg&id=' + id)).json();
-    if (!res.ok) return fail(esc(res.error || '견적을 불러오지 못했습니다.') + (res.expired ? '<br>견적 링크는 만든 뒤 12시간 동안만 열립니다. 공유한 분께 새 링크를 요청해 주세요.' : ''));
-    var d = res.data;
+    var res = null, d = null;
+    if (!dq) {
+      var cfg = await (await fetch('config.json?t=' + Date.now())).json();
+      res = await (await fetch(cfg.api + '?action=sg&id=' + id)).json();
+      if (!res.ok) return fail(esc(res.error || '견적을 불러오지 못했습니다.') + (res.expired ? '<br>예전 방식의 견적 링크는 만든 뒤 12시간 동안만 열립니다. 공유한 분께 새 링크를 요청해 주세요.' : ''));
+      d = res.data;
+    }
     var ver = await (await fetch(BASE + 'version.json?t=' + Date.now())).json();
     var raw = await (await fetch(BASE + 'data.json?v=' + encodeURIComponent(ver.hash || ver.version))).json();
     var db = PCC.buildDb(raw.tabs);
     var byKey = new Map(db.items.map(function (it) { return [it.cat + '|' + it.name, it]; }));
+    if (dq) {
+      var b64d = dq.replace(/-/g, '+').replace(/_/g, '/'); while (b64d.length % 4) b64d += '=';
+      var D = JSON.parse(decodeURIComponent(escape(atob(b64d))));
+      var byIdD = new Map(); db.items.forEach(function (it) { var k = PCC.partId(it.cat + '|' + it.name); if (!byIdD.has(k)) byIdD.set(k, it); });
+      // 행: [부품ID, 개수, 당시 가격, 옵션, 램 기준, 직접 입력 여부, 이름(못 찾을 때 표시용)]
+      d = { rows: (D.r || []).map(function (q) { var it = byIdD.get(q[0]); var o = { k: it ? it.cat + '|' + it.name : '?|' + (q[6] || '알 수 없는 부품'), c: q[1] || 1, p: q[2] == null ? null : q[2] }; if (q[3]) o.o = q[3]; if (q[4]) o.rm = q[4]; if (q[5]) o.cu = 1; return o; }),
+        asm: D.a ? { fee: D.a[0], label: D.a[1] || '조립비' } : null, psu: D.u || null, date: D.t || '', ts: D.s || Date.now() };
+      if (D.p) d.spec = { only: !!D.p[0], full: !!D.p[1], note: '', parts: d.rows.filter(function (r) { return byKey.get(r.k); }).map(function (r) {
+        var it = byKey.get(r.k); return { k: r.k, t: it.name + (r.o && it.cat !== 'SSD' && it.cat !== 'RAM' && it.name.indexOf(r.o) < 0 ? ' ' + r.o : ''), pairs: PCC.specPairsFor(it, { key: r.k, cat: it.cat, opt: r.o, count: r.c, ramMode: r.rm }, !!D.p[1]) }; }) };
+    }
     // 지금 가격 (스크립트의 rowPrice와 같은 방식)
     var nowPrice = function (r, it) {
       if (!it || r.cu) return null;
@@ -227,8 +241,8 @@
       (nowMissing ? '<span class="same">(가격 없는 부품 ' + nowMissing + '개 제외)</span>' : td > 0 ? '<span class="up">+' + won(td) + '</span>' : td < 0 ? '<span class="dn">' + won(td) + '</span>' : '<span class="same">변동 없음</span>') + '</span></div>';
     var avg = PCC.averageScores(rows);
     if (avg.perf != null) html += '<div class="tot"><span>평균 성능 ' + pill(avg.perf) + '</span><span>평균 추천 ' + pill(avg.rec) + '</span></div>';
-    var left = Math.max(0, Math.round(res.left / 60000));
-    html += '<div class="meta">공유 당시 가격 기준: ' + esc(d.date || '-') + ' · 만든 시각 ' + new Date(d.ts).toLocaleString('ko-KR') + ' · 링크 남은 시간 ' + Math.floor(left / 60) + '시간 ' + (left % 60) + '분</div>';
+    var left = res ? Math.max(0, Math.round(res.left / 60000)) : null;
+    html += '<div class="meta">공유 당시 가격 기준: ' + esc(d.date || '-') + ' · 만든 시각 ' + new Date(d.ts).toLocaleString('ko-KR') + (left == null ? ' · 이 링크는 만료되지 않습니다' : ' · 링크 남은 시간 ' + Math.floor(left / 60) + '시간 ' + (left % 60) + '분') + '</div>';
     var issues = PCC.checkBuild(rows, { psu: d.psu || {} }).filter(function (x) { return x.level !== 'ok'; });
     html += '<div class="chk"><h3>호환성 검사</h3>' + (issues.length ? issues.map(function (x) { return '<div class="' + esc(x.level) + '"><b>' + esc(x.title) + '</b>' + (x.detail ? '<br>' + esc(x.detail) : '') + '</div>'; }).join('') : '<div class="note">문제 없음</div>') + '</div>';
     if (d.spec && d.spec.parts && d.spec.parts.length) {
