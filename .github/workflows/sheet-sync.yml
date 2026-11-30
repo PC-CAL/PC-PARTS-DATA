@@ -1,0 +1,33 @@
+# 시트 수정분 → data.json 업로드 (가져오기·크롤링 없이 업로드만)
+# 모바일에서 시트를 고친 뒤 PC 없이 반영하기 위한 작업입니다.
+# - 1시간마다 자동 실행: 시트가 바뀌었을 때만 커밋되고, 바뀐 게 없으면 아무것도 올리지 않습니다.
+# - 바로 반영: GitHub 앱 → 저장소 → Actions → "시트 동기화" → Run workflow
+# 크롤링 워크플로와 같은 WEBAPP_URL / WEBAPP_KEY 시크릿을 씁니다.
+name: 시트 동기화
+
+on:
+  schedule:
+    - cron: '17 * * * *'   # 매시 17분 (정각 혼잡 피함)
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: danawa-crawl      # 크롤링 중에는 기다렸다가 실행
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: 시트 → GitHub 업로드
+        env:
+          WEBAPP_URL: ${{ secrets.WEBAPP_URL }}
+          WEBAPP_KEY: ${{ secrets.WEBAPP_KEY }}
+        run: |
+          if [ -z "$WEBAPP_URL" ] || [ -z "$WEBAPP_KEY" ]; then echo "WEBAPP_URL / WEBAPP_KEY 시크릿이 없어 건너뜀"; exit 0; fi
+          res=$(curl -sSL --max-time 300 -G "$WEBAPP_URL" \
+                --data-urlencode "key=$WEBAPP_KEY" --data-urlencode "action=publish")
+          echo "$res" | python3 -c "import json,sys; r=json.load(sys.stdin); [print(x) for x in r.get('logs',[])]; print(r.get('error','')); sys.exit(0 if r.get('ok') else 1)"
