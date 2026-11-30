@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기
 // @namespace    https://docs.google.com/spreadsheets/d/1BzS5KSx11k-oaLxc37x33lahjWviZfCqObnbBw54D0I
-// @version      1.0.3
+// @version      1.0.4
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
 // @license      MIT
 // @match        *://*/*
@@ -2019,6 +2019,7 @@ const PCC = (() => {
   const NOTES_SHEET_URL = 'https://docs.google.com/spreadsheets/d/' + PCC.SHEET_ID + '/edit#gid=1908038046';
   // 스크립트 패치노트: 1.0 배포부터 기록 (판올림할 때 맨 위에 ['버전', '추가|수정|삭제', '내용'] 추가)
   const SCRIPT_NOTES = [
+    ['1.0.4', '수정', "일부 휴대폰 환경에서 링크로 공유·오류 제보 이미지가 'Unexpected end of JSON input'으로 실패하던 문제"],
     ['1.0.3', '수정', "호환성 검사: 케이스가 지원하는 BTF 규격 확인 (주의사항의 'M-ATX(BTF)는 미지원' 반영, 예: Phanteks EVOLV X2)"],
     ['1.0.2', '추가', '부품 검색 상세 화면: 스펙 이미지 복사 버튼 (PC), 튜닝램 패키지 입력 안내(전체 용량·1세트)'],
     ['1.0.2', '수정', '일부 사이트에서 패널 검색칸에 T·X 같은 글자를 치면 사이트 단축키가 작동해 새로고침되던 문제'],
@@ -3077,7 +3078,7 @@ const PCC = (() => {
         const links = [];
         for (const [n, img] of send.entries()) {
           showToast(`이미지 올리는 중… (${n + 1}/${send.length})`, 8000);
-          try { const r = JSON.parse(await gmPost(c.api, JSON.stringify({ action: 'report_img', img }))); if (r && r.ok) links.push(r.url); else showToast('이미지를 올리지 못했습니다: ' + ((r && r.error) || ''), 2500); }
+          try { const r = await apiPost(c.api, { action: 'report_img', img }); if (r && r.ok) links.push(r.url); else showToast('이미지를 올리지 못했습니다: ' + ((r && r.error) || ''), 2500); }
           catch (e) { showToast('이미지를 올리지 못했습니다: ' + (e && e.message || e), 2500); }
         }
         if (links.length) q.set(f.img, links.join(' '));
@@ -3144,6 +3145,19 @@ const PCC = (() => {
     panel.append(m);
     setTimeout(() => { try { inp.focus(); inp.select(); } catch (e) {} }, 50);
   }
+  // 공유 서버 호출: 확장 프로그램 요청(GM)으로 보내고, 빈 응답·JSON 아님이면 페이지 fetch로 한 번 더
+  //   (일부 환경(AdGuard 등)은 앱스크립트의 POST→302 이동을 따라가지 않아 빈 응답을 돌려줌)
+  async function apiPost(url, obj) {
+    const body = JSON.stringify(obj);
+    let raw = '';
+    try { raw = await gmPost(url, body); const j = JSON.parse(raw); if (j && typeof j === 'object') return j; } catch (e) {}
+    try {
+      const r = await fetch(url, { method: 'POST', body, headers: { 'Content-Type': 'text/plain;charset=utf-8' }, redirect: 'follow' });
+      const t = await r.text(); return JSON.parse(t);
+    } catch (e) {
+      throw new Error(raw ? '서버 응답을 읽지 못했습니다 (' + raw.replace(/\s+/g, ' ').slice(0, 60) + ')' : '서버에서 빈 응답이 왔습니다. 잠시 후 다시 시도해 주세요');
+    }
+  }
   async function shareLink(force, what, specFull) {
     if (!build.rows.length) { showToast('견적에 부품이 없습니다.', 1800); return; }
     showToast('공유 링크를 만드는 중…', 8000);
@@ -3169,7 +3183,7 @@ const PCC = (() => {
       if (!force && last && last.sig === sig && Date.now() - last.ts < (SHARE_HOURS - 1) * 3600000) {
         shareLinkUi = { what, specFull }; showToast('이전에 만든 링크를 불러왔습니다.', 1200); shareResult(last.url, copyText(last.url), last.ts); return;
       }
-      const res = JSON.parse(await gmPost(shareApi, JSON.stringify({ action: 'share', data: payload })));
+      const res = await apiPost(shareApi, { action: 'share', data: payload });
       if (!res || !res.ok || !res.id) throw new Error((res && res.error) || '서버 응답 오류');
       const url = SHARE_PAGE + '?s=' + res.id;
       GM_setValue(SHARE_LAST_KEY, { sig, url, ts: Date.now() });
