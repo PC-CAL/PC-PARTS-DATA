@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기
 // @namespace    https://docs.google.com/spreadsheets/d/1BzS5KSx11k-oaLxc37x33lahjWviZfCqObnbBw54D0I
-// @version      1.0.7
+// @version      1.0.8
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
 // @license      MIT
 // @match        *://*/*
@@ -1540,8 +1540,12 @@ const PCC = (() => {
       const x16 = slots.filter(s => s.phys === 16);
       const main = x16.sort((a, b) => b.el - a.el || b.gen - a.gen)[0];
       const open = [...pc.matchAll(/\(([^)]*뚫려[^)]*)\)/g)].filter(m => !/간섭/.test(m[1])).length;
+      // 슬롯 위치: 시트에 "5.0 x16 [2]"처럼 대괄호로 적힌 확장 슬롯 칸 번호 (맨 위 칸 = 1번)
+      const pos = [...pc.matchAll(/\[(\d)\]/g)].map(m => m[1]);
+      const posText = pos.length ? pc.split(/,\s*/).map(p => { const n = (p.match(/\[(\d)\]/) || [])[1], g = (p.match(/([345]\.0)\s*[xX](\d+)(?:\s*\(?@(\d+)\)?)?/) || []);
+        return n ? `${n}번 칸${g[1] ? ` ${g[1]} x${g[3] || g[2]}` : /레거시/.test(p) ? ' PCI' : ''}` : ''; }).filter(Boolean).join(' · ') : '';
       putAfter(it, /^PCIe 슬롯$/i, [['메인 슬롯', main ? `${main.gen.toFixed(1)} x${main.el}` : ''], ['x16 형태 슬롯 수', x16.length + '개'], ['전체 슬롯 수', slots.length + legacy + '개'],
-        ['레거시 PCI', legacy ? '있음' : '없음'], ['우측 뚫림 슬롯 수', open + '개']]);
+        ...(posText ? [['슬롯 위치', posText]] : []), ['레거시 PCI', legacy ? '있음' : '없음'], ['우측 뚫림 슬롯 수', open + '개']]);
     }
     // 전면 USB 헤더
     const fu = sv(it, '전면 USB 헤더');
@@ -2019,6 +2023,12 @@ const PCC = (() => {
         else if (k === '램 용량') v = v && v !== '-' ? unit(v, 'GB') + BIOS_MARK : v;
         else if (k === '램 속도') v = v && v !== '-' ? unit(v, 'MT/s') + BIOS_MARK : v;
         else if (k === 'PCB') v = unit(v, '레이어');
+        else if (/^PCIe 슬롯$/i.test(k)) v = v.replace(/\s*\[(\d)\]/g, ' ($1번 칸)');   // 시트의 칸 번호 [2] → (2번 칸)
+        else if (k === 'x8/x8 지원' && v === '지원') {   // 듀얼 그래픽카드에 쓰는 두 슬롯(CPU 연결 5.0 x16 형태) 위치가 있으면 함께 표시
+          const pc = String(((it.allSpecs || it.specs).find(([h]) => /^PCIe 슬롯$/i.test(h)) || [])[1] || '');
+          const two = pc.split(/,\s*/).map(q => ({ m: q.match(/5\.0\s*x16(?:\s*\(@(\d+)\))?/i), n: (q.match(/\[(\d)\]/) || [])[1] })).filter(o => o.m && o.n && (!o.m[1] || o.m[1] === '8')).slice(0, 2);
+          v = two.length === 2 ? `x8 x8 듀얼글카 사용 가능(슬롯 ${two[0].n}번 ${two[1].n}번)` : 'x8 x8 듀얼글카 사용 가능';
+        }
         else if (k === '보조전원') v = /^\d+(\+\d+)*$/.test(v) ? v + '핀' : v;
       } else if (cat === '파워서플라이') {
         if (k === '모듈러 여부') v = MODULAR[v] || v;
@@ -2224,6 +2234,8 @@ const PCC = (() => {
   const NOTES_SHEET_URL = 'https://docs.google.com/spreadsheets/d/' + PCC.SHEET_ID + '/edit#gid=1908038046';
   // 스크립트 패치노트: 1.0 배포부터 기록 (판올림할 때 맨 위에 ['버전', '추가|수정|삭제', '내용'] 추가)
   const SCRIPT_NOTES = [
+    ['1.0.8', '추가', '메인보드 상세 스펙: PCIe 슬롯이 몇 번째 확장 슬롯 칸에 있는지 표시 (예: 5.0 x16 (2번 칸)), 검색용 \'슬롯 위치\' 항목'],
+    ['1.0.8', '추가', "메인보드 x8/x8 지원 표시에 듀얼 그래픽카드 슬롯 위치 함께 표시 (예: x8 x8 듀얼글카 사용 가능(슬롯 2번 7번))"],
     ['1.0.7', '수정', '견적 인식: OCR이 모델명·용량을 잘못 읽은 경우(SNS000 → SN5000, 50066 → 500GB) 다른 모델로 바뀌거나 못 찾던 문제'],
     ['1.0.7', '수정', '견적 인식: 띄어쓰기가 빠지거나 글자가 깨진 줄도 제조사와 그 제조사 제품에만 있는 단어(예: 오쓰 + 세븐팬)로 찾음'],
     ['1.0.7', '수정', '견적 인식: 점수가 같은 후보는 이름이 짧은 제품을 위로 (라이젠5 7500 → 7500X3D보다 7500F)'],
