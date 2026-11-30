@@ -16,6 +16,13 @@
   main { max-width: 920px; margin: 0 auto; padding: 16px; }
   .card { background: #fff; border: 1px solid #d0d7de; border-radius: 10px; padding: 14px; overflow-x: auto; }
   .msg { padding: 40px 16px; text-align: center; color: var(--mu); line-height: 1.6; }
+  .seg { display: inline-flex; border: 1px solid #d0d7de; border-radius: 8px; overflow: hidden; margin: 0 0 10px; }
+  .seg button { border: 0; background: #fff; padding: 6px 12px; font-size: 13px; cursor: pointer; }
+  .seg button.on { background: var(--g); color: #fff; }
+  table.cmp td.best { background: #dafbe1; color: #1a7f37; font-weight: 700; }
+  table.cmp tr.drow td { font-weight: 600; }
+  table.cmp th:first-child { white-space: nowrap; }
+  .pname { font-size: 17px; font-weight: 700; margin: 4px 0 8px; }
   table { width: 100%; border-collapse: collapse; font-size: 14px; }
   th, td { padding: 8px 6px; border-bottom: 1px solid #eaeef2; text-align: left; vertical-align: top; }
   th { background: #f6f8fa; font-size: 13px; color: var(--mu); white-space: nowrap; }
@@ -49,7 +56,7 @@
 </head>
 <body>
 <header>
-  <h1>완본체 견적</h1>
+  <h1 id="ttl">완본체 견적</h1>
   <p id="sub">완본체 부품 계산기로 만든 견적입니다 (가격은 다나와 최저가 기준)</p>
 </header>
 <main>
@@ -70,10 +77,58 @@
 (async function () {
   var box = document.getElementById('box');
   var BASE = 'https://pc-cal.github.io/PC-PARTS-DATA/';
+  var pill = function (v) { var n = parseFloat(v); if (isNaN(n)) return '-'; return '<span class="pill ' + (n >= 7 ? 'hi' : n >= 5 ? 'md' : 'lo') + '">' + esc(v) + '</span>'; };
   var won = function (v) { return v == null ? '가격 없음' : Number(v).toLocaleString('ko-KR') + '원'; };
   var esc = function (t) { return String(t == null ? '' : t).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
   var fail = function (t) { box.innerHTML = '<div class="msg">' + t + '</div>'; };
-  var id = new URLSearchParams(location.search).get('s') || '';
+  var qs = new URLSearchParams(location.search);
+  // 부품 상세(?p=ID)·부품 비교(?c=ID,ID…): 서버 없이 최신 데이터로 그림 (만료 없음)
+  if (qs.get('p') || qs.get('c')) {
+    try {
+      var ver0 = await (await fetch(BASE + 'version.json?t=' + Date.now())).json();
+      var raw0 = await (await fetch(BASE + 'data.json?v=' + encodeURIComponent(ver0.hash || ver0.version))).json();
+      var db0 = PCC.buildDb(raw0.tabs), byId = new Map();
+      db0.items.forEach(function (it) { var k = PCC.partId(it.cat + '|' + it.name); if (!byId.has(k)) byId.set(k, it); });
+      var date0 = String(ver0.priceDate || '').replace(/^.*?:\s*/, '');
+      var minP = function (it) { var ps = it.prices.map(function (x) { return x.price; }).filter(function (x) { return x != null; }); return ps.length ? Math.min.apply(null, ps) : null; };
+      var dl = function (it) { var l = (it.prices[0] || {}).link || it.link || ''; return l ? ' · <a href="' + esc(l) + '" target="_blank" rel="noopener">다나와</a>' : ''; };
+      if (qs.get('p')) {
+        var it = byId.get(qs.get('p'));
+        if (!it) return fail('부품을 찾지 못했습니다. 시트에서 제품 이름이 바뀌었거나 삭제됐을 수 있어요.');
+        document.getElementById('ttl').textContent = '부품 상세 스펙'; document.title = it.name + ' · 부품 상세 스펙';
+        document.getElementById('sub').textContent = '완본체 부품 계산기 · 가격은 지금 다나와 최저가 기준';
+        var draw = function (full) {
+          var r = { key: it.cat + '|' + it.name, cat: it.cat, opt: (it.prices[0] || {}).opt, count: 1 };
+          var pairs = PCC.specPairsFor(it, r, full);
+          box.innerHTML = '<div class="seg"><button data-f="0" class="' + (full ? '' : 'on') + '">주요 항목</button><button data-f="1" class="' + (full ? 'on' : '') + '">전체 항목</button></div>' +
+            '<div><span class="cat">' + esc(it.cat) + '</span></div><div class="pname">' + esc(it.name) + '</div>' +
+            '<div class="tot"><span>최저가 <b>' + (minP(it) == null ? '가격 없음' : won(minP(it))) + '</b>' + (it.prices.length > 1 ? ' (옵션별 다름)' : '') + dl(it) + '</span>' +
+            (it.cat !== '케이스' && it.perf ? '<span>성능 ' + pill(it.perf) + '</span><span>추천 ' + pill(it.rec) + '</span>' : '') + '</div>' +
+            '<div class="sp" style="margin-top:12px"><dl>' + [['이슈', it.issue || '없음'], ['가점 요소', it.plus || '없음'], ['감점 요소', it.minus || '없음']].concat(pairs).map(function (x) { return '<dt>' + esc(x[0]) + '</dt><dd>' + esc(x[1]) + '</dd>'; }).join('') + '</dl></div>' +
+            '<div class="meta">다나와 가격 갱신 ' + esc(date0) + '</div>';
+          box.querySelectorAll('.seg button').forEach(function (b) { b.onclick = function () { draw(b.dataset.f === '1'); }; });
+        };
+        draw(false); return;
+      }
+      var ids = qs.get('c').split(',').slice(0, 12), items = ids.map(function (k) { return byId.get(k); }).filter(Boolean);
+      if (!items.length) return fail('비교할 부품을 찾지 못했습니다. 시트에서 제품 이름이 바뀌었거나 삭제됐을 수 있어요.');
+      document.getElementById('ttl').textContent = '부품 비교'; document.title = '부품 비교 · 완본체 부품 계산기';
+      document.getElementById('sub').textContent = '완본체 부품 계산기 · 가격은 지금 다나와 최저가 기준';
+      var cats = ['CPU', '메인보드', 'RAM', '그래픽카드', 'SSD', '파워서플라이', '케이스', 'CPU쿨러'];
+      var drawC = function (only) {
+        var h = '<div class="seg"><button data-o="0" class="' + (only ? '' : 'on') + '">모든 항목</button><button data-o="1" class="' + (only ? 'on' : '') + '">다른 항목만</button></div>';
+        cats.forEach(function (cat) {
+          var g = items.filter(function (x) { return x.cat === cat; }); if (!g.length) return;
+          h += '<table class="cmp" style="margin-bottom:16px"><tr><th>' + esc(cat) + '</th>' + g.map(function (x) { return '<th>' + esc(x.name) + '</th>'; }).join('') + '</tr>' +
+            PCC.compareRows(g, only && g.length > 1).map(function (r) { return '<tr class="' + (r.differ ? 'drow' : '') + '"><th>' + esc(r.label) + '</th>' + r.txt.map(function (t, i) { return '<td class="' + (r.best.has(i) ? 'best' : '') + '">' + esc(t) + '</td>'; }).join('') + '</tr>'; }).join('') + '</table>';
+        });
+        box.innerHTML = h + '<div class="meta">초록: 가장 좋은 값 · 굵게: 제품마다 다른 항목 · 다나와 가격 갱신 ' + esc(date0) + (items.length < ids.length ? ' · 찾지 못한 부품 ' + (ids.length - items.length) + '개' : '') + '</div>';
+        box.querySelectorAll('.seg button').forEach(function (b) { b.onclick = function () { drawC(b.dataset.o === '1'); }; });
+      };
+      drawC(false); return;
+    } catch (e) { return fail('불러오지 못했습니다. 잠시 후 새로고침해 주세요.<br><span style="font-size:12px">' + esc(e && e.message || e) + '</span>'); }
+  }
+  var id = qs.get('s') || '';
   if (!/^[A-Za-z0-9]{8}$/.test(id)) return fail('견적 링크가 올바르지 않습니다.');
   try {
     var cfg = await (await fetch('config.json?t=' + Date.now())).json();
@@ -92,7 +147,6 @@
       if (it.cat === 'RAM') { if (r.rm === 'same' && p.sameSpec != null) v = p.sameSpec; if (v != null) v *= (r.c || 1); }
       return v;
     };
-    var pill = function (v) { var n = parseFloat(v); if (isNaN(n)) return '-'; return '<span class="pill ' + (n >= 7 ? 'hi' : n >= 5 ? 'md' : 'lo') + '">' + esc(v) + '</span>'; };
     var html = '<table><tr><th>분류</th><th>제품</th><th>개수</th><th class="n">공유 당시</th><th class="n">지금</th><th class="sc">성능</th><th class="sc">추천</th></tr>';
     var then = 0, now = 0, nowMissing = 0, rows = [];
     d.rows.forEach(function (r) {

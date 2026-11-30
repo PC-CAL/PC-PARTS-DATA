@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기
 // @namespace    https://docs.google.com/spreadsheets/d/1BzS5KSx11k-oaLxc37x33lahjWviZfCqObnbBw54D0I
-// @version      1.0.5
+// @version      1.0.6
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
 // @license      MIT
 // @match        *://*/*
@@ -1934,7 +1934,175 @@ const PCC = (() => {
     for (const it of items) { try { fn[it.cat] && fn[it.cat](it); } catch (e) { it.deriveError = String(e); } }
   }
 
-  return { SHEET_ID, SUMMARY_TAB, PARTS, GPU_CHIP_ORDER, gpuChipRank, pkgSticks, sticksFor, FIELD_META, rankOf, ramCapView, coolerSocketOk, m2Heatsinks, laneClass, chipRank, LANE_ORDER, askSpec, averageScores, checkBuild, psuCalc, psuTier, psuWatt, gpuPsuRec, PSU_W, mbForm, isPkg, ramPack, PKG_STICKS, cpuSocket, radFits, psuEps, psuPcie, fetchAll, buildDb, search, parseCsv, num, matchText, matchLine, parseLine, looksLikePart, wordsToText };
+  // ----- 상세 스펙 표 (스크립트 화면·이미지·공유 페이지 공용, 11/30 ui.js에서 옮김) -----
+  const ramCapText = (it, r) => {
+    if (isPkg(it)) {
+      const g = Number((String(r.opt || '').match(/(\d+)\s*GB/i) || [])[1] || 0);
+      return `${r.opt || ''} 패키지${g ? `(${g / sticksFor(it, r.opt)}GB×${sticksFor(it, r.opt)})` : ''}` + ((r.count || 1) > 1 ? ` × ${r.count}세트` : '');
+    }
+    return `${r.opt || ''} × ${r.count || 1}개`.trim();
+  };
+  const SPEC_KEYS = {
+    'CPU': [['코어/스레드'], ['소비 전력 / 권장 전원부', '전력·권장 전원부'], ['최대 클럭'], ['L3 캐시']],
+    '메인보드': [['소켓'], ['칩셋'], ['규격'], ['전원부 성능', '전원부'], ['램 슬롯'], ['램 속도', '램 최대 속도'], ['M.2'], ['SATA'], ['PCIe 슬롯'], ['전면 USB 헤더'], ['유선랜 속도', '유선랜'], ['WIFI, 블루투스', '무선']],
+    'RAM': [['@ramcap', '용량'], ['세대'], ['클럭-CL', '클럭'], ['다이'], ['방열판과 RGB 유무', '방열판/RGB'], ['방열판 색상'], ['램 높이'], ['보증 기간']],
+    '그래픽카드': [['칩셋'], ['가로 길이', '길이'], ['두께'], ['전원 포트'], ['전원부'], ['소비 전력(최대 제한 전력)', '소비 전력'], ['쿨링팬']],
+    'SSD': [['용량'], ['컨트롤러'], ['낸드 정보', '낸드'], ['디램 스펙', '디램'], ['순차 읽기'], ['순차 쓰기'], ['보증 기간'], ['TBW']],
+    '파워서플라이': [['@watt', '용량'], ['80PLUS 인증'], ['모듈러 여부', '모듈러'], ['AS 기간'], ['CPU 보조전원'], ['PCIe 8핀 케이블', 'PCIe 8핀'], ['12V-2x6 케이블', '12V-2x6'], ['Cybenetics 인증']],
+    '케이스': [['타입'], ['사이즈', '크기(mm)'], ['최대 지원 보드 규격', '지원 보드'], ['기본 제공 팬'], ['공랭 쿨러 최대 높이', '쿨러 높이'], ['전면 라디'], ['상단 라디'], ['그래픽카드', '그래픽카드 길이'], ['전면 USB']],
+    'CPU쿨러': [['분류'], ['팬 사양'], ['수치', '높이 / 라디'], ['수랭 호스'], ['램 높이', '램 간섭 높이'], ['보증 기간']]
+  };
+  // 상세 스펙 '전체 항목': 남길 검색용 항목 / 여러 값을 합친 시트 칸 → 나눠서 보여 줄 항목 (11/27 결정)
+  const SPEC_KEEP = { 'CPU': ['소켓'], '메인보드': ['규격', 'x8/x8 지원'], 'RAM': ['클럭÷CL', '보증 기간'], '그래픽카드': ['슬롯 수'], 'SSD': ['TB당 TBW', '보증 기간'],
+    '파워서플라이': ['정격 출력'], '케이스': ['부피'], 'CPU쿨러': [] };
+  const SPEC_SPLIT = {
+    'CPU': { '코어/스레드': ['코어 수', '스레드 수'], '소비 전력 / 권장 전원부': ['소비 전력', '권장 전원부'] },
+    '메인보드': { '팬/RGB 헤더': ['팬헤더 수', 'ARGB 헤더 수', '12V RGB 헤더 수', '전용 커넥터 수'], 'WIFI, 블루투스': ['WIFI 규격', '블루투스 버전'] },
+    'RAM': { '클럭-CL': ['클럭', 'CL'], '방열판과 RGB 유무': ['방열판', 'RGB'] },
+    '그래픽카드': { '소비 전력(최대 제한 전력)': ['기본 전력', '최대 제한 전력'], '쿨링팬': ['팬 개수', '팬 크기'] },
+    'SSD': { '분류': ['인터페이스', '낸드 종류', '디램'] },
+    '파워서플라이': { 'Cybenetics 인증': ['사이베네틱스 효율', '사이베네틱스 소음'] },   // 12V-2x6은 '600W 1개'처럼 합친 채로 (11/27)
+    '케이스': { '사이즈': ['가로', '깊이', '높이'] },
+    'CPU쿨러': { '수치': ['쿨러 높이', '라디 길이', '라디 두께', '라디+팬 두께'] }
+  };
+  // ----- 상세 스펙 표시 다듬기 (11/27): 단위 붙이기, 기호 → 말, 합친 칸 정리 -----
+  // 바이오스 업데이트로 달라질 수 있는 값은 값 옆 괄호로 바로 표시 (맨 아래 주석은 이미지·휴대폰에서 놓치기 쉬움)
+  const BIOS_MARK = ' (바이오스 업데이트로 달라질 수 있음)', BIOS_NOTE = '';
+  const hasBios = () => false;
+  const unit = (v, u) => /^\d+(\.\d+)?$/.test(String(v).trim()) ? String(v).trim() + u : v;
+  // 파워 정격 출력 + 12V 가용(감점·가점·비고의 '12V 가용률 91%(456W)', 99% 미만만)
+  function psuRated(it) {
+    const w = psuWatt(it); if (!w) return '';
+    const m = [it.minus, it.plus, it.note].filter(Boolean).join(' ').match(/12V\s*가용률?\s*(\d+(?:\.\d+)?)\s*%\s*\(\s*(\d+)\s*W\s*\)/i);
+    return `${w}W` + (m && Number(m[1]) < 99 ? ` (12V 가용: ${m[2]}W)` : '');
+  }
+  // 그래픽카드·메인보드 보증 기간: 기본 3년 + 가점 요소의 '보증 추가 1년' / '보증 1년 연장'
+  function warrantyGM(it) {
+    const m = String(it.plus || '').match(/보증\s*(?:추가\s*(\d+)\s*년|(\d+)\s*년\s*(?:연장|추가))/);
+    const add = m ? Number(m[1] || m[2]) : 0;
+    return add ? `${3 + add}년 (기본 3년 + 추가 ${add}년)` : '3년';
+  }
+  // 메인보드 후면 USB: 속도별 풀 스펙을 A·C로 나누고 뒤에 총 개수 (Thunderbolt는 C)
+  function rearUsb(full, a, c) {
+    const A = [], C = [];
+    String(full || '').split(/\s*,\s*/).filter(Boolean).forEach(p => {
+      const t = p.replace(/Typc-C/gi, 'Type-C');
+      (/Type-?C|Thunderbolt/i.test(t) ? C : A).push(t.replace(/\s*Type-?[AC]\s*/i, ' ').replace(/\s+/g, ' ').trim());
+    });
+    const sum = arr => arr.reduce((n, p) => n + (Number((p.match(/(\d+)\s*개/) || [])[1]) || 0), 0);
+    const line = (arr, tot) => { const n = /^\d+$/.test(String(tot).trim()) ? Number(tot) : sum(arr); return n ? `${arr.length ? arr.join(', ') + ' ' : ''}(총 ${n}개)` : '없음'; };
+    return [['후면 USB-A', line(A, a)], ['후면 USB-C', line(C, c)]];
+  }
+  const MODULAR = { 'X': '일체형', '△': '세미모듈러', 'O': '풀모듈러' };
+  // pairs: [시트 칸 이름, 값]
+  function polishSpecs(it, pairs) {
+    const cat = it.cat;
+    let out = pairs.map(([k, v]) => {
+      v = String(v ?? '').trim();
+      if (cat === '메인보드') {
+        if (k === '램 슬롯' || k === 'SATA') v = unit(v, '개');
+        else if (k === '램 용량') v = v && v !== '-' ? unit(v, 'GB') + BIOS_MARK : v;
+        else if (k === '램 속도') v = v && v !== '-' ? unit(v, 'MT/s') + BIOS_MARK : v;
+        else if (k === 'PCB') v = unit(v, '레이어');
+        else if (k === '보조전원') v = /^\d+(\+\d+)*$/.test(v) ? v + '핀' : v;
+      } else if (cat === '파워서플라이') {
+        if (k === '모듈러 여부') v = MODULAR[v] || v;
+        else if (k === '용량' || k === '@watt') return ['정격 출력', psuRated(it) || v];
+        else if (k === '정격 출력') return null;   // 위 '용량' 자리로 옮김
+      } else if (cat === '케이스') {
+        if (k === '확장') return ['드라이브 베이', v];
+        if (/(라디|팬)$/.test(k) && k !== '기본 제공 팬' && /^[xX]$/.test(v)) v = '미지원';   // 측면팬 X 등도 같이
+        if (/USB [AC]타입$/.test(k)) v = unit(v, '개');
+      } else if (cat === 'SSD') {
+        if (k === '보증 기간' && (!v || v === '-')) v = '불명';
+      }
+      return [k, v];
+    }).filter(Boolean);
+    if (cat === '메인보드') {
+      const i = out.findIndex(([k]) => k === '후면 USB 포트');
+      if (i >= 0) {
+        const g = l => (out.find(([k]) => k === l) || [])[1] || '';
+        const rep = rearUsb(out[i][1], g('후면 USB A타입'), g('후면 USB C타입'));
+        out = out.filter(([k]) => k !== '후면 USB A타입' && k !== '후면 USB C타입');
+        out.splice(out.findIndex(([k]) => k === '후면 USB 포트'), 1, ...rep);
+      }
+    }
+    if (cat === 'SSD' && !out.some(([k]) => k === '보증 기간')) {
+      const j = out.findIndex(([k]) => /TBW$/.test(k));
+      out.splice(j >= 0 ? j + 1 : out.length, 0, ['보증 기간', '불명']);
+    }
+    if (cat === '그래픽카드' || cat === '메인보드') out.push(['보증 기간', warrantyGM(it)]);
+    return out;
+  }
+  // full=true: 시트의 모든 스펙 항목 (용량·개수, 메인보드 규격은 맨 앞에 덧붙임)
+  function specPairsFor(it, r, full) {
+    r = r || {};
+    if (full) {
+      const head = [];
+      if (it.cat === 'RAM') head.push(['용량', ramCapText(it, r)]);
+      if ((it.cat === 'SSD' || it.cat === '케이스' || it.cat === 'CPU쿨러') && r.opt && it.cat !== 'SSD') head.push(['색상', r.opt]);
+      // 시트 원래 칸은 모두, 검색용 항목은 새 정보를 주는 것(SPEC_KEEP)만. 여러 값을 합친 칸은 나눈 항목(SPEC_SPLIT)으로 바꿔 보여 줌
+      const all = it.allSpecs || it.specs, der = it.derived || new Set(), val = h => String((all.find(([k]) => k === h) || [])[1] || '').trim();
+      const keep = new Set(SPEC_KEEP[it.cat] || []), split = SPEC_SPLIT[it.cat] || {};
+      let prev = '';
+      const body = [];
+      for (const [h, v] of all) {
+        if (der.has(h) && !keep.has(h)) continue;
+        if (split[h]) {
+          const parts = split[h].filter(k => der.has(k) && (it.cat !== 'CPU쿨러' || val(k)));   // 쿨러는 공랭·수랭에 해당 없는 칸은 뺌
+          if (parts.length && parts.some(val)) { parts.forEach(k => body.push([k, val(k)])); prev = h; continue; }
+        }
+        const label = /^[AC]$/.test(h) ? `${/전면/.test(prev) ? '전면' : '후면'} USB ${h}타입` : h;
+        if (!/^[AC]$/.test(h)) prev = h;
+        body.push([label, String(v || '').trim()]);
+      }
+      return head.concat(polishSpecs(it, body)).map(([k, v]) => [k, v || '-']);   // 빈칸도 '-'로 남겨서 어떤 항목이 비었는지 보이게
+    }
+    // 주요 항목도 시트 칸 순서대로 (용량처럼 시트에 없는 항목은 맨 앞, 파워 용량은 시트 '용량' 자리)
+    const order = (it.allSpecs || it.specs).map(([h]) => h), idx = h => h === '@ramcap' ? -1 : order.indexOf(h === '@watt' ? '용량' : h);
+    const keys = (SPEC_KEYS[it.cat] || []).filter(([h]) => h[0] === '@' || idx(h) >= 0)   // 그 제품에 없는 칸(공랭의 수랭 호스 등)은 뺌
+      .sort((a, b) => idx(a[0]) - idx(b[0]));
+    const label = new Map(keys.map(([h, l]) => [h, l || h]));
+    const raw = keys.map(([h]) => [h, h === '@ramcap' ? ramCapText(it, r) : h === '@watt' ? (it.name.match(/\d{3,4}\s*W/i) || [spec(it, '용량')])[0] : spec(it, h)]);
+    return polishSpecs(it, raw).map(([k, v]) => [label.get(k) && k !== '정격 출력' ? label.get(k) : k, String(v || '').trim() || '-']);
+  }
+
+  // ----- 부품 비교표 데이터 (스크립트 화면·이미지·공유 페이지 공용, 11/30) -----
+  // 결과: [{ label, txt: [...], differ, best: Set(열 번호) }]
+  function compareRows(items, onlyDiff) {
+    const wonF = p => Math.round(p).toLocaleString('ko-KR') + '원';
+    const minP = it => { const ps = it.prices.map(p => p.price).filter(p => p !== null); return ps.length ? Math.min(...ps) : null; };
+    const allOf = (it, h) => { const s = (it.allSpecs || it.specs).find(([k]) => k === h); return s ? s[1] : ''; };
+    const out = [];
+    const row = (label, vals, best, fmt) => {
+      const txt = vals.map((v, i) => (fmt ? fmt(v, i) : v == null || v === '' ? '-' : String(v)));
+      const differ = new Set(txt).size > 1;
+      if (onlyDiff && !differ) return;
+      const bestIdx = new Set();
+      if (best && differ) {
+        const sc = vals.map(best.score), nums = sc.filter(x => x != null && x >= 0);
+        if (nums.length > 1) { const tgt = best.dir === 'min' ? Math.min(...nums) : Math.max(...nums); sc.forEach((x, i) => { if (x === tgt) bestIdx.add(i); }); }
+      }
+      out.push({ label, txt, differ, best: bestIdx });
+    };
+    row('최저가', items.map(minP), { dir: 'min', score: v => (v == null ? null : Number(v)) }, (p, i) => (p == null ? '가격 없음' : wonF(p) + (items[i].prices.length > 1 ? '~' : '')));
+    if (items[0].cat !== '케이스') { row('성능 점수', items.map(it => it.perf), { dir: 'max', score: v => (v == null || v === '' ? null : parseFloat(v)) }); row('추천 점수', items.map(it => it.rec), { dir: 'max', score: v => (v == null || v === '' ? null : parseFloat(v)) }); }
+    row('이슈', items.map(it => it.issue || '없음')); row('가점 요소', items.map(it => it.plus || '없음')); row('감점 요소', items.map(it => it.minus || '없음'));
+    const heads = [];
+    items.forEach(it => { let at = 0; (it.allSpecs || it.specs).forEach(([h]) => { if (!h) return; const k = heads.indexOf(h); if (k < 0) heads.splice(at++, 0, h); else at = k + 1; }); });
+    heads.forEach(h => { const meta = FIELD_META[h]; row(h, items.map(it => allOf(it, h)), meta && meta.type === 'rank' ? { dir: 'max', score: v => rankOf(h, v) } : null); });
+    return out;
+  }
+  // ----- 부품 짧은 ID (링크 공유용): '분류|제품명'의 FNV-1a 해시 → base62 6글자 -----
+  function partId(key) {
+    let h = 0x811c9dc5, h2 = 0x01000193;
+    for (const ch of String(key)) { const c = ch.codePointAt(0); h = Math.imul(h ^ c, 0x01000193) >>> 0; h2 = Math.imul(h2 ^ c, 0x5bd1e995) >>> 0; }
+    const A = '0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ';
+    let n = (h % 916132832) * 1, s = '';   // 62^5 ≈ 9.16억 → 앞 5글자 + h2로 1글자
+    for (let i = 0; i < 5; i++) { s = A[n % 62] + s; n = Math.floor(n / 62); }
+    return s + A[h2 % 62];
+  }
+  return { compareRows, partId, specPairsFor, ramCapText, SPEC_KEYS, BIOS_MARK, SHEET_ID, SUMMARY_TAB, PARTS, GPU_CHIP_ORDER, gpuChipRank, pkgSticks, sticksFor, FIELD_META, rankOf, ramCapView, coolerSocketOk, m2Heatsinks, laneClass, chipRank, LANE_ORDER, askSpec, averageScores, checkBuild, psuCalc, psuTier, psuWatt, gpuPsuRec, PSU_W, mbForm, isPkg, ramPack, PKG_STICKS, cpuSocket, radFits, psuEps, psuPcie, fetchAll, buildDb, search, parseCsv, num, matchText, matchLine, parseLine, looksLikePart, wordsToText };
 })();
 
 // ===== 화면 =====
@@ -2041,6 +2209,8 @@ const PCC = (() => {
   const NOTES_SHEET_URL = 'https://docs.google.com/spreadsheets/d/' + PCC.SHEET_ID + '/edit#gid=1908038046';
   // 스크립트 패치노트: 1.0 배포부터 기록 (판올림할 때 맨 위에 ['버전', '추가|수정|삭제', '내용'] 추가)
   const SCRIPT_NOTES = [
+    ['1.0.6', '추가', '부품 비교표 이미지 저장·복사, 부품 상세 스펙·비교표 링크 공유 (만료 없음, 열 때마다 최신 데이터)'],
+    ['1.0.6', '수정', "상세 스펙: 바이오스 업데이트로 달라질 수 있는 값(램 용량·속도)을 맨 아래 ⓘ 대신 값 옆 괄호로 표시"],
     ['1.0.5', '수정', '수랭 호환성: 장착 불가 이유를 자리별로 구분 (크기 미지원·두께 초과·길이 초과), 1~2mm 초과는 가벼운 주의로 안내'],
     ['1.0.4', '수정', "일부 휴대폰 환경에서 링크로 공유·오류 제보 이미지가 'Unexpected end of JSON input'으로 실패하던 문제"],
     ['1.0.3', '수정', "호환성 검사: 케이스가 지원하는 BTF 규격 확인 (주의사항의 'M-ATX(BTF)는 미지원' 반영, 예: Phanteks EVOLV X2)"],
@@ -2397,13 +2567,7 @@ const PCC = (() => {
     return v;
   }
   // 램 용량 표기: 패키지는 "32GB 패키지(16GB×2)", 일반 램은 "16GB × 2개"
-  const ramCapText = (it, r) => {
-    if (PCC.isPkg(it)) {
-      const g = Number((String(r.opt || '').match(/(\d+)\s*GB/i) || [])[1] || 0);
-      return `${r.opt || ''} 패키지${g ? `(${g / PCC.sticksFor(it, r.opt)}GB×${PCC.sticksFor(it, r.opt)})` : ''}` + ((r.count || 1) > 1 ? ` × ${r.count}세트` : '');
-    }
-    return `${r.opt || ''} × ${r.count || 1}개`.trim();
-  };
+  const ramCapText = PCC.ramCapText;
   const ramQty = r => (r.count || 1) > 1 ? (PCC.isPkg(byKey.get(r.key)) ? ` × ${r.count}세트` : ' × ' + r.count) : '';
   // 흑금치 동일스펙 최저가의 기준 제품 (다나와 링크)
   function sameFromEl(p) {
@@ -3142,13 +3306,14 @@ const PCC = (() => {
       onerror: () => reject(new Error('네트워크 오류')), ontimeout: () => reject(new Error('시간 초과')) });
   });
   // 공유 링크 결과 창: 자동 복사 + 링크 칸(눌러서 전체 선택) + 복사·공유·열기 버튼 (휴대폰에서 안내 문구만으론 복사가 어려움)
-  function shareResult(url, copied, reusedTs) {
+  function shareResult(url, copied, reusedTs, opts = {}) {
     const old = root.querySelector('.notes-modal'); if (old) old.remove();
     const close = () => m.remove();
     const inp = el('input', { type: 'text', readonly: true, value: url, style: 'width:100%;height:32px;box-sizing:border-box;font-size:13px', onclick: e => e.target.select(), onfocus: e => e.target.select() });
     const leftMin = reusedTs ? Math.max(0, Math.round((reusedTs + SHARE_HOURS * 3600000 - Date.now()) / 60000)) : 0;
     const reused = reusedTs ? el('div', { class: 'hint', style: 'margin-bottom:6px', text: `견적이 바뀌지 않아 이전에 만든 링크를 다시 보여 줍니다 (남은 시간 ${Math.floor(leftMin / 60)}시간 ${leftMin % 60}분).` }) : null;
     const msg = el('div', { class: 'hint', text: copied ? '링크를 클립보드에 복사했습니다. 댓글에 붙여넣으세요.' : '아래 링크를 길게 눌러 복사하거나 "복사" 버튼을 누르세요.' });
+    const extra = opts.note ? el('div', { class: 'hint', style: 'margin-bottom:6px', text: opts.note }) : null;
     const doCopy = async () => {
       let ok = false;
       try { await navigator.clipboard.writeText(url); ok = true; } catch (e) {}
@@ -3158,8 +3323,8 @@ const PCC = (() => {
     };
     const m = el('div', { class: 'notes-modal', onclick: e => { if (e.target === m) close(); } },
       el('div', { class: 'notes-box' },
-        el('div', { class: 'notes-hd' }, el('b', { text: `견적 링크 (${SHARE_HOURS}시간 동안 열림)` }), el('button', { class: 'x', text: '×', title: '닫기', onclick: close })),
-        el('div', { class: 'notes-list' }, reused, msg, el('div', { style: 'margin-top:8px' }, inp)),
+        el('div', { class: 'notes-hd' }, el('b', { text: opts.title || `견적 링크 (${SHARE_HOURS}시간 동안 열림)` }), el('button', { class: 'x', text: '×', title: '닫기', onclick: close })),
+        el('div', { class: 'notes-list' }, reused, extra, msg, el('div', { style: 'margin-top:8px' }, inp)),
         el('div', { class: 'btnrow', style: 'justify-content:flex-end' },
           reusedTs ? el('button', { class: 'btn ghost sm', text: '새 링크 만들기', onclick: () => { close(); shareLink(true, shareLinkUi.what, shareLinkUi.specFull); } }) : null,
           navigator.share ? el('button', { class: 'btn ghost sm', text: '공유', onclick: () => navigator.share({ title: '완본체 견적', url }).catch(() => {}) }) : null,
@@ -3218,131 +3383,71 @@ const PCC = (() => {
     }
   }
 
+  // ----- 부품·비교표 링크 (서버 없이 링크에 부품 ID만, 만료 없음, 열 때마다 최신 데이터) -----
+  function partLink(it) {
+    const url = SHARE_PAGE + '?p=' + PCC.partId(keyOf(it));
+    shareResult(url, copyText(url), 0, { title: '부품 상세 스펙 링크', note: '이 링크는 만료되지 않고, 열 때마다 최신 가격·스펙을 보여 줍니다.' });
+  }
+  function compareLink(items) {
+    const url = SHARE_PAGE + '?c=' + items.map(it => PCC.partId(keyOf(it))).join(',');
+    shareResult(url, copyText(url), 0, { title: '부품 비교표 링크', note: '이 링크는 만료되지 않고, 열 때마다 최신 가격·스펙으로 비교표를 그립니다.' });
+  }
+  // 부품 비교표 이미지: 분류별 표 (첫 열 항목 이름, 나머지 열 제품), 가장 좋은 값 초록, 다른 항목 굵게
+  function compareCanvas(items, onlyDiff) {
+    const S = 2, pad = 24, keyW = 150, n = Math.max(...CAT_ORDER.map(c => items.filter(it => it.cat === c).length)), colW = n >= 5 ? 190 : n >= 3 ? 230 : 300;
+    const W = pad * 2 + keyW + colW * n;
+    const font = (w, sz) => `${w} ${sz * S}px 'Malgun Gothic','Apple SD Gothic Neo','Pretendard',sans-serif`;
+    const tmp = document.createElement('canvas').getContext('2d');
+    const wrap = (t, width, size, w = '') => { tmp.font = font(w, size); const out = []; let line = ''; for (const ch of String(t)) { if (tmp.measureText(line + ch).width / S > width && line) { out.push(line); line = ch; } else line += ch; } if (line) out.push(line); return out.length ? out : ['']; };
+    const groups = CAT_ORDER.map(cat => items.filter(it => it.cat === cat)).filter(g => g.length).map(g => {
+      const head = g.map(it => wrap(it.name, colW - 12, 13, 'bold'));
+      const rows = PCC.compareRows(g, onlyDiff && g.length > 1).map(r => ({ r, k: wrap(r.label, keyW - 10, 12, 'bold'), v: r.txt.map(t => wrap(t, colW - 12, 12)) }));
+      rows.forEach(x => { x.h = Math.max(x.k.length, ...x.v.map(v => v.length)) * 17 + 10; });
+      const hh = Math.max(...head.map(h => h.length)) * 19 + 16;
+      return { g, head, rows, hh, h: hh + rows.reduce((a, x) => a + x.h, 0) };
+    });
+    const H = 56 + 14 + groups.reduce((a, gr) => a + gr.h + 16, 0) + 30;
+    const c = document.createElement('canvas'); c.width = W * S; c.height = H * S;
+    const g = c.getContext('2d');
+    const T = (txt, x, y, o = {}) => { g.font = font(o.w || '', o.s || 12); g.fillStyle = o.c || '#1f2328'; g.textAlign = o.a || 'left'; g.fillText(txt, x * S, y * S); };
+    g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+    g.fillStyle = '#375623'; g.fillRect(0, 0, c.width, 56 * S);
+    T('부품 비교', pad, 36, { w: 'bold', s: 20, c: '#fff' }); T('완본체 부품리스트&계산기', W - pad, 35, { s: 12, c: '#dfe9d6', a: 'right' });
+    let y = 56 + 14;
+    for (const gr of groups) {
+      g.fillStyle = '#e7efe1'; g.fillRect(pad * S, y * S, (W - pad * 2) * S, gr.hh * S);
+      T(gr.g[0].cat, pad + 8, y + 22, { w: 'bold', s: 13, c: '#375623' });
+      gr.head.forEach((ls, i) => ls.forEach((l, k) => T(l, pad + keyW + i * colW + 6, y + 22 + k * 19, { w: 'bold', s: 13 })));
+      let yy = y + gr.hh;
+      gr.rows.forEach((x, ri) => {
+        if (ri % 2) { g.fillStyle = '#f6f8fa'; g.fillRect(pad * S, yy * S, (W - pad * 2) * S, x.h * S); }
+        x.r.best.forEach(i => { g.fillStyle = '#dafbe1'; g.fillRect((pad + keyW + i * colW) * S, yy * S, colW * S, x.h * S); });
+        x.k.forEach((l, k) => T(l, pad + 8, yy + 17 + k * 17, { w: 'bold', s: 12, c: '#57606a' }));
+        x.v.forEach((ls, i) => ls.forEach((l, k) => T(l, pad + keyW + i * colW + 6, yy + 17 + k * 17, { s: 12, w: x.r.differ ? 'bold' : '', c: x.r.best.has(i) ? '#1a7f37' : '#1f2328' })));
+        yy += x.h;
+      });
+      g.strokeStyle = '#d0d7de'; g.lineWidth = S; g.strokeRect(pad * S, y * S, (W - pad * 2) * S, gr.h * S);
+      y += gr.h + 16;
+    }
+    T(`초록: 가장 좋은 값 · 굵게: 제품마다 다른 항목 · 다나와 가격 갱신 ${(db.rules.priceDate || '').replace(/^.*?:\s*/, '')}`, pad, y + 12, { s: 11, c: '#8b949e' });
+    return c;
+  }
+  async function compareImage(items, how) {
+    const blob = await toBlob(compareCanvas(items, !!state.pcmpDiff));
+    const save = () => download(blob, `부품비교_${stamp()}.png`);
+    if (how === 'copy') {
+      try { await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]); showToast('비교표 이미지를 복사했습니다. 글쓰기 화면에 붙여넣으세요.', 2200); }
+      catch (e) { save(); showToast('이 사이트에서는 이미지 복사가 막혀 있어 파일로 저장했습니다.', 2500); }
+      return;
+    }
+    save(); showToast('비교표 이미지를 저장했습니다.', 1800);
+  }
+
   // ----- 견적 상세 스펙 (한눈에 보기) -----
   // 부품 종류별로 보여줄 시트 열 [열 이름, 표시 이름]
-  const SPEC_KEYS = {
-    'CPU': [['코어/스레드'], ['소비 전력 / 권장 전원부', '전력·권장 전원부'], ['최대 클럭'], ['L3 캐시']],
-    '메인보드': [['소켓'], ['칩셋'], ['규격'], ['전원부 성능', '전원부'], ['램 슬롯'], ['램 속도', '램 최대 속도'], ['M.2'], ['SATA'], ['PCIe 슬롯'], ['전면 USB 헤더'], ['유선랜 속도', '유선랜'], ['WIFI, 블루투스', '무선']],
-    'RAM': [['@ramcap', '용량'], ['세대'], ['클럭-CL', '클럭'], ['다이'], ['방열판과 RGB 유무', '방열판/RGB'], ['방열판 색상'], ['램 높이'], ['보증 기간']],
-    '그래픽카드': [['칩셋'], ['가로 길이', '길이'], ['두께'], ['전원 포트'], ['전원부'], ['소비 전력(최대 제한 전력)', '소비 전력'], ['쿨링팬']],
-    'SSD': [['용량'], ['컨트롤러'], ['낸드 정보', '낸드'], ['디램 스펙', '디램'], ['순차 읽기'], ['순차 쓰기'], ['보증 기간'], ['TBW']],
-    '파워서플라이': [['@watt', '용량'], ['80PLUS 인증'], ['모듈러 여부', '모듈러'], ['AS 기간'], ['CPU 보조전원'], ['PCIe 8핀 케이블', 'PCIe 8핀'], ['12V-2x6 케이블', '12V-2x6'], ['Cybenetics 인증']],
-    '케이스': [['타입'], ['사이즈', '크기(mm)'], ['최대 지원 보드 규격', '지원 보드'], ['기본 제공 팬'], ['공랭 쿨러 최대 높이', '쿨러 높이'], ['전면 라디'], ['상단 라디'], ['그래픽카드', '그래픽카드 길이'], ['전면 USB']],
-    'CPU쿨러': [['분류'], ['팬 사양'], ['수치', '높이 / 라디'], ['수랭 호스'], ['램 높이', '램 간섭 높이'], ['보증 기간']]
-  };
-  // 상세 스펙 '전체 항목': 남길 검색용 항목 / 여러 값을 합친 시트 칸 → 나눠서 보여 줄 항목 (11/27 결정)
-  const SPEC_KEEP = { 'CPU': ['소켓'], '메인보드': ['규격', 'x8/x8 지원'], 'RAM': ['클럭÷CL', '보증 기간'], '그래픽카드': ['슬롯 수'], 'SSD': ['TB당 TBW', '보증 기간'],
-    '파워서플라이': ['정격 출력'], '케이스': ['부피'], 'CPU쿨러': [] };
-  const SPEC_SPLIT = {
-    'CPU': { '코어/스레드': ['코어 수', '스레드 수'], '소비 전력 / 권장 전원부': ['소비 전력', '권장 전원부'] },
-    '메인보드': { '팬/RGB 헤더': ['팬헤더 수', 'ARGB 헤더 수', '12V RGB 헤더 수', '전용 커넥터 수'], 'WIFI, 블루투스': ['WIFI 규격', '블루투스 버전'] },
-    'RAM': { '클럭-CL': ['클럭', 'CL'], '방열판과 RGB 유무': ['방열판', 'RGB'] },
-    '그래픽카드': { '소비 전력(최대 제한 전력)': ['기본 전력', '최대 제한 전력'], '쿨링팬': ['팬 개수', '팬 크기'] },
-    'SSD': { '분류': ['인터페이스', '낸드 종류', '디램'] },
-    '파워서플라이': { 'Cybenetics 인증': ['사이베네틱스 효율', '사이베네틱스 소음'] },   // 12V-2x6은 '600W 1개'처럼 합친 채로 (11/27)
-    '케이스': { '사이즈': ['가로', '깊이', '높이'] },
-    'CPU쿨러': { '수치': ['쿨러 높이', '라디 길이', '라디 두께', '라디+팬 두께'] }
-  };
-  // ----- 상세 스펙 표시 다듬기 (11/27): 단위 붙이기, 기호 → 말, 합친 칸 정리 -----
-  const BIOS_MARK = ' ⓘ', BIOS_NOTE = 'ⓘ 바이오스 업데이트로 달라질 수 있음';
-  const hasBios = pairs => pairs.some(([, v]) => String(v).endsWith(BIOS_MARK));
-  const unit = (v, u) => /^\d+(\.\d+)?$/.test(String(v).trim()) ? String(v).trim() + u : v;
-  // 파워 정격 출력 + 12V 가용(감점·가점·비고의 '12V 가용률 91%(456W)', 99% 미만만)
-  function psuRated(it) {
-    const w = PCC.psuWatt(it); if (!w) return '';
-    const m = [it.minus, it.plus, it.note].filter(Boolean).join(' ').match(/12V\s*가용률?\s*(\d+(?:\.\d+)?)\s*%\s*\(\s*(\d+)\s*W\s*\)/i);
-    return `${w}W` + (m && Number(m[1]) < 99 ? ` (12V 가용: ${m[2]}W)` : '');
-  }
-  // 그래픽카드·메인보드 보증 기간: 기본 3년 + 가점 요소의 '보증 추가 1년' / '보증 1년 연장'
-  function warrantyGM(it) {
-    const m = String(it.plus || '').match(/보증\s*(?:추가\s*(\d+)\s*년|(\d+)\s*년\s*(?:연장|추가))/);
-    const add = m ? Number(m[1] || m[2]) : 0;
-    return add ? `${3 + add}년 (기본 3년 + 추가 ${add}년)` : '3년';
-  }
-  // 메인보드 후면 USB: 속도별 풀 스펙을 A·C로 나누고 뒤에 총 개수 (Thunderbolt는 C)
-  function rearUsb(full, a, c) {
-    const A = [], C = [];
-    String(full || '').split(/\s*,\s*/).filter(Boolean).forEach(p => {
-      const t = p.replace(/Typc-C/gi, 'Type-C');
-      (/Type-?C|Thunderbolt/i.test(t) ? C : A).push(t.replace(/\s*Type-?[AC]\s*/i, ' ').replace(/\s+/g, ' ').trim());
-    });
-    const sum = arr => arr.reduce((n, p) => n + (Number((p.match(/(\d+)\s*개/) || [])[1]) || 0), 0);
-    const line = (arr, tot) => { const n = /^\d+$/.test(String(tot).trim()) ? Number(tot) : sum(arr); return n ? `${arr.length ? arr.join(', ') + ' ' : ''}(총 ${n}개)` : '없음'; };
-    return [['후면 USB-A', line(A, a)], ['후면 USB-C', line(C, c)]];
-  }
-  const MODULAR = { 'X': '일체형', '△': '세미모듈러', 'O': '풀모듈러' };
-  // pairs: [시트 칸 이름, 값]
-  function polishSpecs(it, pairs) {
-    const cat = it.cat;
-    let out = pairs.map(([k, v]) => {
-      v = String(v ?? '').trim();
-      if (cat === '메인보드') {
-        if (k === '램 슬롯' || k === 'SATA') v = unit(v, '개');
-        else if (k === '램 용량') v = v && v !== '-' ? unit(v, 'GB') + BIOS_MARK : v;
-        else if (k === '램 속도') v = v && v !== '-' ? unit(v, 'MT/s') + BIOS_MARK : v;
-        else if (k === 'PCB') v = unit(v, '레이어');
-        else if (k === '보조전원') v = /^\d+(\+\d+)*$/.test(v) ? v + '핀' : v;
-      } else if (cat === '파워서플라이') {
-        if (k === '모듈러 여부') v = MODULAR[v] || v;
-        else if (k === '용량' || k === '@watt') return ['정격 출력', psuRated(it) || v];
-        else if (k === '정격 출력') return null;   // 위 '용량' 자리로 옮김
-      } else if (cat === '케이스') {
-        if (k === '확장') return ['드라이브 베이', v];
-        if (/(라디|팬)$/.test(k) && k !== '기본 제공 팬' && /^[xX]$/.test(v)) v = '미지원';   // 측면팬 X 등도 같이
-        if (/USB [AC]타입$/.test(k)) v = unit(v, '개');
-      } else if (cat === 'SSD') {
-        if (k === '보증 기간' && (!v || v === '-')) v = '불명';
-      }
-      return [k, v];
-    }).filter(Boolean);
-    if (cat === '메인보드') {
-      const i = out.findIndex(([k]) => k === '후면 USB 포트');
-      if (i >= 0) {
-        const g = l => (out.find(([k]) => k === l) || [])[1] || '';
-        const rep = rearUsb(out[i][1], g('후면 USB A타입'), g('후면 USB C타입'));
-        out = out.filter(([k]) => k !== '후면 USB A타입' && k !== '후면 USB C타입');
-        out.splice(out.findIndex(([k]) => k === '후면 USB 포트'), 1, ...rep);
-      }
-    }
-    if (cat === 'SSD' && !out.some(([k]) => k === '보증 기간')) {
-      const j = out.findIndex(([k]) => /TBW$/.test(k));
-      out.splice(j >= 0 ? j + 1 : out.length, 0, ['보증 기간', '불명']);
-    }
-    if (cat === '그래픽카드' || cat === '메인보드') out.push(['보증 기간', warrantyGM(it)]);
-    return out;
-  }
-  // full=true: 시트의 모든 스펙 항목 (용량·개수, 메인보드 규격은 맨 앞에 덧붙임)
-  function specPairs(r, full) {
-    const it = byKey.get(r.key);
-    if (full) {
-      const head = [];
-      if (it.cat === 'RAM') head.push(['용량', ramCapText(it, r)]);
-      if ((it.cat === 'SSD' || it.cat === '케이스' || it.cat === 'CPU쿨러') && r.opt && it.cat !== 'SSD') head.push(['색상', r.opt]);
-      // 시트 원래 칸은 모두, 검색용 항목은 새 정보를 주는 것(SPEC_KEEP)만. 여러 값을 합친 칸은 나눈 항목(SPEC_SPLIT)으로 바꿔 보여 줌
-      const all = it.allSpecs || it.specs, der = it.derived || new Set(), val = h => String((all.find(([k]) => k === h) || [])[1] || '').trim();
-      const keep = new Set(SPEC_KEEP[it.cat] || []), split = SPEC_SPLIT[it.cat] || {};
-      let prev = '';
-      const body = [];
-      for (const [h, v] of all) {
-        if (der.has(h) && !keep.has(h)) continue;
-        if (split[h]) {
-          const parts = split[h].filter(k => der.has(k) && (it.cat !== 'CPU쿨러' || val(k)));   // 쿨러는 공랭·수랭에 해당 없는 칸은 뺌
-          if (parts.length && parts.some(val)) { parts.forEach(k => body.push([k, val(k)])); prev = h; continue; }
-        }
-        const label = /^[AC]$/.test(h) ? `${/전면/.test(prev) ? '전면' : '후면'} USB ${h}타입` : h;
-        if (!/^[AC]$/.test(h)) prev = h;
-        body.push([label, String(v || '').trim()]);
-      }
-      return head.concat(polishSpecs(it, body)).map(([k, v]) => [k, v || '-']);   // 빈칸도 '-'로 남겨서 어떤 항목이 비었는지 보이게
-    }
-    // 주요 항목도 시트 칸 순서대로 (용량처럼 시트에 없는 항목은 맨 앞, 파워 용량은 시트 '용량' 자리)
-    const order = (it.allSpecs || it.specs).map(([h]) => h), idx = h => h === '@ramcap' ? -1 : order.indexOf(h === '@watt' ? '용량' : h);
-    const keys = (SPEC_KEYS[it.cat] || []).filter(([h]) => h[0] === '@' || idx(h) >= 0)   // 그 제품에 없는 칸(공랭의 수랭 호스 등)은 뺌
-      .sort((a, b) => idx(a[0]) - idx(b[0]));
-    const label = new Map(keys.map(([h, l]) => [h, l || h]));
-    const raw = keys.map(([h]) => [h, h === '@ramcap' ? ramCapText(it, r) : h === '@watt' ? (it.name.match(/\d{3,4}\s*W/i) || [spec(it, '용량')])[0] : spec(it, h)]);
-    return polishSpecs(it, raw).map(([k, v]) => [label.get(k) && k !== '정격 출력' ? label.get(k) : k, String(v || '').trim() || '-']);
-  }
+  // 상세 스펙 표 만들기는 core.js(PCC.specPairsFor)로 옮김 — 공유 페이지(v.html)도 같은 코드 사용
+  const { SPEC_KEYS, BIOS_MARK } = PCC; const BIOS_NOTE = '', hasBios = () => false;
+  const specPairs = (r, full) => PCC.specPairsFor(byKey.get(r.key), r, full);
   const specRows = () => build.rows.filter(r => byKey.get(r.key)).sort((a, b) => CAT_ORDER.indexOf(a.cat) - CAT_ORDER.indexOf(b.cat));
   const rowTitle = r => { const it = byKey.get(r.key); return it.name + (r.opt && r.cat !== 'SSD' && r.cat !== 'RAM' && !it.name.includes(r.opt) ? ' ' + r.opt : ''); };
 
@@ -4020,23 +4125,8 @@ const PCC = (() => {
       el('a', { href: '#', text: it.name, onclick: e => { e.preventDefault(); state.selected = it; render(); } }), ' ',
       el('button', { class: 'x', text: '×', title: '비교에서 빼기', onclick: () => { togglePartCmp(it); render(); } }),
       el('div', {}, el('button', { class: 'btn ghost sm', style: 'margin-top:4px', text: '견적에 담기', onclick: () => addQuiet(it) }))))));
-    const row = (label, vals, best, fmt) => {
-      const txt = vals.map((v, i) => (fmt ? fmt(v, i) : v == null || v === '' ? '-' : String(v)));
-      const differ = new Set(txt).size > 1;
-      if (onlyDiff && !differ) return;
-      let target = null;
-      if (best && differ) { const nums = vals.map(best.score).filter(x => x != null && x >= 0); if (nums.length > 1) target = best.dir === 'min' ? Math.min(...nums) : Math.max(...nums); }
-      t.append(el('tr', { class: differ ? 'drow' : '' }, el('th', { text: label }), ...vals.map((v, i) => el('td', { class: target != null && best.score(v) === target ? 'best' : '', text: txt[i] }))));
-    };
-    row('최저가', items.map(minPrice), { dir: 'min', score: v => (v == null ? null : Number(v)) }, (p, i) => (p == null ? '가격 없음' : won(p) + (items[i].prices.length > 1 ? '~' : '')));
-    if (items[0].cat !== '케이스') { row('성능 점수', items.map(it => it.perf), { dir: 'max', score: v => (v == null || v === '' ? null : parseFloat(v)) }); row('추천 점수', items.map(it => it.rec), { dir: 'max', score: v => (v == null || v === '' ? null : parseFloat(v)) }); }
-    row('이슈', items.map(it => it.issue || '없음')); row('가점 요소', items.map(it => it.plus || '없음')); row('감점 요소', items.map(it => it.minus || '없음'));
-    const heads = [];
-    items.forEach(it => { let at = 0; (it.allSpecs || it.specs).forEach(([h]) => { if (!h) return; const k = heads.indexOf(h); if (k < 0) heads.splice(at++, 0, h); else at = k + 1; }); });
-    heads.forEach(h => {
-      const meta = (PCC.FIELD_META || {})[h];
-      row(h, items.map(it => specAll(it, h)), meta && meta.type === 'rank' ? { dir: 'max', score: v => PCC.rankOf(h, v) } : null);
-    });
+    for (const r of PCC.compareRows(items, onlyDiff))   // 비교표 내용은 core.js 공용 (공유 페이지와 같음)
+      t.append(el('tr', { class: r.differ ? 'drow' : '' }, el('th', { text: r.label }), ...r.txt.map((v, i) => el('td', { class: r.best.has(i) ? 'best' : '', text: v }))));
     return t;
   }
   // 부품 비교 탭 검색창: 검색 → 후보 최대 8개 → 누르면 탭 이동 없이 비교에 담기 (이미 담은 분류를 먼저)
@@ -4068,6 +4158,9 @@ const PCC = (() => {
     controls.replaceChildren(partPicker(items), el('div', { class: 'btnrow', style: 'align-items:center' },
       items.length ? el('button', { class: 'btn ghost sm', text: '모두 빼기', onclick: () => { GM_setValue(PCMP_KEY, []); render(); } }) : null,
       items.length > 1 ? el('button', { class: 'btn sm', text: '비교표 복사', onclick: () => { const ts = [...body.querySelectorAll('table.cmp')]; copyText(ts.map(t => [...t.rows].map(r => [...r.cells].map(c => c.textContent.replace(/×$/, '').trim()).join('\t')).join('\n')).join('\n\n'), ts.map(t => t.outerHTML.replace(/<button[^>]*>×<\/button>/g, '')).join('<br>')); showToast('비교표를 복사했습니다.', 1800); } }) : null,
+      items.length > 1 ? el('button', { class: 'btn ghost sm', text: '이미지 저장', onclick: () => compareImage(items, 'save') }) : null,
+      items.length > 1 && window.ClipboardItem && navigator.clipboard && navigator.clipboard.write && !isTouch ? el('button', { class: 'btn ghost sm', text: '이미지 복사', onclick: () => compareImage(items, 'copy') }) : null,
+      items.length > 1 ? el('button', { class: 'btn ghost sm', text: '링크로 공유', title: '만료 없는 비교표 링크', onclick: () => compareLink(items) }) : null,
       items.length > 1 ? el('label', { class: 'hint' }, chk, ' 다른 항목만') : null,
       el('span', { class: 'hint', text: '초록색: 등급·점수·가격이 가장 좋은 값 · 굵은 줄: 제품마다 다른 항목' })));
     if (items.length < 2) {
@@ -4591,6 +4684,7 @@ const PCC = (() => {
         el('span', {}, el('button', { class: 'btn ghost sm', text: inPartCmp(it) ? '비교에서 빼기' : '비교에 담기', onclick: e => { togglePartCmp(it); e.target.textContent = inPartCmp(it) ? '비교에서 빼기' : '비교에 담기'; showToast(inPartCmp(it) ? `부품 비교에 담았습니다 (${loadPartCmp().length}개)` : '부품 비교에서 뺐습니다.', 1500); } }), ' ',
           el('button', { class: 'btn ghost sm', text: '스펙 이미지 저장', title: '이 부품의 전체 스펙을 이미지 파일로 저장', onclick: () => partSpecImage(it, 'save') }), ' ',
           (window.ClipboardItem && navigator.clipboard && navigator.clipboard.write && !isTouch) ? el('button', { class: 'btn ghost sm', text: '복사', title: '이 부품의 전체 스펙 이미지를 클립보드에 복사', onclick: () => partSpecImage(it, 'copy') }) : null, ' ',
+          el('button', { class: 'btn ghost sm', text: '링크로 공유', title: '만료 없는 부품 상세 스펙 링크', onclick: () => partLink(it) }), ' ',
           el('button', { class: 'btn sm', text: '견적에 담기', onclick: () => addToBuild(it) }))),
       el('div', {}, el('span', { class: 'cat', text: it.cat })), el('h2', { text: it.name }));
     d.append(el('div', { class: 'sec', text: '최저가' }));
