@@ -1032,7 +1032,17 @@ const PCC = (() => {
       const sup = FORM.filter(f => new RegExp('(^|[^-])' + f.replace('-', '\\-') + '(?![A-Z])', 'i').test(supTxt.replace(/\(BTF\)/gi, '')));
       const maxIdx = Math.max(-1, ...sup.map(f => FORM.indexOf(f)));
       if (maxIdx >= 0) FORM.indexOf(form) <= maxIdx ? add('ok', `메인보드 규격 장착 가능 (${form} → 케이스 최대 ${FORM[maxIdx]})`) : add('bad', '케이스가 메인보드 규격보다 작음', `메인보드 ${form}, 케이스 최대 ${supTxt}`);
-      if (isBtf(mb.name)) /BTF/i.test(supTxt) ? add('ok', '후면 커넥터(BTF) 메인보드 지원 케이스') : add('bad', 'BTF 메인보드를 지원하지 않는 케이스', `메인보드가 후면 커넥터(BTF) 방식인데 케이스 지원 규격은 "${supTxt}"입니다.`);
+      if (isBtf(mb.name)) {
+        // 'ATX(BTF)'처럼 적힌 BTF 지원 규격 이하만 장착 가능, 주의사항에 'M-ATX(BTF)는 미지원' 등이 있으면 그 규격은 불가
+        const btfForms = [...supTxt.matchAll(/([A-Z-]+)\s*\(BTF\)/gi)].map(m => m[1].toUpperCase()).filter(f => FORM.includes(f));
+        const btfMax = Math.max(-1, ...btfForms.map(f => FORM.indexOf(f)));
+        const note = spec(cs, '주의사항') || '';
+        const deny = form && new RegExp('(^|[^A-Z-])' + form.replace('-', '\\-') + '\\s*\\(BTF\\)[^,.]*(미지원|불가|안\\s*들어)', 'i').test(note);
+        if (!/BTF/i.test(supTxt)) add('bad', 'BTF 메인보드를 지원하지 않는 케이스', `메인보드가 후면 커넥터(BTF) 방식인데 케이스 지원 규격은 "${supTxt}"입니다.`);
+        else if (deny) add('bad', `이 케이스는 ${form}(BTF) 메인보드 미지원`, `케이스 지원 규격은 "${supTxt}"이고, 주의사항에 ${form}(BTF) 미지원으로 적혀 있습니다.`);
+        else if (btfMax >= 0 && form && FORM.indexOf(form) > btfMax) add('bad', 'BTF 메인보드 규격이 케이스 지원보다 큼', `메인보드 ${form}(BTF), 케이스 BTF 지원 ${btfForms.join(', ')}(BTF)`);
+        else add('ok', '후면 커넥터(BTF) 메인보드 지원 케이스');
+      }
     }
     // 케이스 ↔ 그래픽카드 길이
     if (cs && gpu) {
