@@ -172,7 +172,16 @@ def spec_fields(info):
     for t in toks:
         if t in ("non-LED", "RGB", "ARGB", "스펙트럼", "화이트", "레드", "블루", "그린", "오렌지", "퍼플", "핑크", "단색"):
             led = t; break
-    f["led"] = led or tget("LED색상")
+    led = led or tget("LED색상")
+    volt = kv.get("작동전압", "") + " " + " ".join(k for k, v in table.items() if v == "○")
+    # LED는 없음 / RGB / ARGB 세 가지로 (12/1 결정): 5V LED·이름에 ARGB → ARGB, 그 밖의 LED → RGB
+    title = info.get("title", "")
+    if re.search(r"A-?RGB|aRGB", title + " " + desc, re.I) or re.search(r"LED\s*5V", volt):
+        f["led"] = "ARGB"
+    elif not led or led.lower() in ("non-led", "없음"):
+        f["led"] = "ARGB" if re.search(r"A-?RGB", title, re.I) else ("RGB" if re.search(r"RGB", title) else "없음")
+    else:
+        f["led"] = "RGB"
     extra = []
     for w, label in (("PWM 지원", "PWM"), ("데이지체인", "데이지체인"), ("제로팬(0-dB기술)", "제로팬"), ("역방향", "리버스(역방향)"),
                      ("LCD", "LCD"), ("인디케이터", "인디케이터")):
@@ -251,6 +260,25 @@ def opt_rank(opt):
     o = opt or ""
     return (0 if ("블랙" in o or "black" in o.lower() or not re.search(r"화이트|white|레드|핑크|그레이|실버", o, re.I)) else 1,
             0 if (re.search(r"(^|\D)1(개|팩)", o) or not re.search(r"\d+(개|팩)", o)) else 1)
+
+
+ALIAS = json.loads((BASE / "fan_alias.json").read_text(encoding="utf-8")) if (BASE / "fan_alias.json").exists() else {"brands": {}, "words": {}}
+
+
+def make_alias(name):
+    """제품 별명: 회사 한국어 별명 + 발음 가능한 영단어의 한국어 발음 + 원래 이름 (시트 다른 탭과 같은 규칙)"""
+    toks = name.split()
+    out = []
+    if toks and toks[0] in ALIAS["brands"]:
+        out += ALIAS["brands"][toks[0]].split()
+    if len(toks) > 1 and toks[0] == "be" and toks[1].lower() == "quiet!":
+        toks = toks[1:]
+    for t in toks[1:]:
+        for wd in re.findall(r"[A-Za-z]+", t):
+            k = ALIAS["words"].get(wd)
+            if k and k not in out:
+                out.append(k)
+    return " ".join(out + [name]) if out else name
 
 
 def read_csv(path):
@@ -353,7 +381,7 @@ def main():
         if len(colors) > 1:
             notes.append("페이지 하단에서 색상 선택 가능")
         size_txt = f["size"] or "기타"
-        rows.append([size_txt, base, base, f["thick"], f["rpm"], f["cfm"], f["press"], f["noise"], f["bearing"], f["conn"], f["led"],
+        rows.append([size_txt, base, make_alias(base), f["thick"], f["rpm"], f["cfm"], f["press"], f["noise"], f["bearing"], f["conn"], f["led"],
                      ", ".join(f["extra"]) or "없음", f["warranty"], "없음", ", ".join(plus) or "없음", ", ".join(minus) or "없음",
                      "", "", PAGE_URL.format(g["code"]) if g.get("code") else "", price_txt, ", ".join(dict.fromkeys(notes))])
 
@@ -366,6 +394,12 @@ def main():
         grp = 0 if n == 120.0 else 1 if n == 140.0 else 2 if n else 3
         return (grp, n or 0, name_key(r[1]))
     rows.sort(key=size_key)
+    prev = None
+    for r in rows:   # 크기는 그룹 첫 줄에만 (다른 탭의 분류 칸처럼)
+        cur = r[0]
+        if cur == prev:
+            r[0] = ""
+        prev = cur
     with open(DATA / "FanList.csv", "w", encoding="utf-8", newline="") as fp:
         w = csv.writer(fp); w.writerow(HEAD); w.writerow(DESC); w.writerows(rows)
     log(f"FanList.csv {len(rows)}개 제품 저장")
