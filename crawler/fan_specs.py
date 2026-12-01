@@ -260,9 +260,21 @@ def score(f, th=None):
     if sleeve: minus.append("슬리브 베어링")
     if years is not None and years >= 5: plus.append(f"보증 {int(years)}년")
     if "데이지체인" in f["extra"]: plus.append("데이지체인")
-    rec = ""   # 추천 점수 기준은 아직 논의 전 (12/1)
+    # 추천(12/1): 0/2/4/6/8/10 단계. 기본 6
+    #  0: 수치 미공개 / 2: 감점 조건 2개 이상 / 4: 감점 조건 1개 (3핀·슬리브, 성능 4 이하, 시끄러움)
+    #  8: 3핀·슬리브 아님(필수) + [성능 7 이상 / 조용함 / 부가기능 2개 이상(PWM·리버스 제외)] 중 하나
+    #  10: 8점 조건 + 성능 8.5 이상
+    rec = ""
+    if size in SCORE_SIZES:
+        if perf == 4 and "수치 미공개" in minus:
+            rec = 0
+        else:
+            bad = sum([three_pin or sleeve, perf != "" and perf <= 4, "시끄러움" in minus])
+            feats = [e for e in f["extra"] if e not in ("PWM", "리버스(역방향)")]
+            good = not (three_pin or sleeve) and (perf != "" and perf >= 7 or "조용함" in plus or len(feats) >= 2)
+            rec = 2 if bad >= 2 else 4 if bad == 1 else (10 if good and perf >= 8.5 else 8 if good else 6)
     fmt = lambda v: ("" if v == "" else (str(int(v)) if float(v).is_integer() else f"{v:.1f}"))
-    return fmt(perf), rec, plus, minus, notes
+    return fmt(perf), fmt(rec), plus, minus, notes
 
 
 # ---------- 이름·옵션 묶기 ----------
@@ -433,6 +445,13 @@ def main():
             if not f.get(k):
                 f[k] = fill.get(k) or (FILL["brand_warranty"].get(brand, "") if k == "warranty" else "")
         f["size"] = (re.search(r"\d+(?:\.\d+)?", f["size"] or "") or [None])[0] or f["size"]
+        # 4핀(IDE=몰렉스 제외)은 PWM으로 봄 — 다나와 스펙에 PWM 표기가 빠진 제품이 많음 (12/1)
+        if f.get("conn") in ("4핀", "3-4핀") and "PWM" not in f["extra"]:
+            f["extra"] = ["PWM"] + f["extra"]
+        # LCD는 화면 크기까지: 리안리 FLEX 1.8", 그 외 1.6" (12/1)
+        f["extra"] = [('1.8" LCD' if "FLEX" in base.upper() else '1.6" LCD') if e == "LCD" else e for e in f["extra"]]
+        issue = ("베어링 드르륵 소음 불량 사례 다수 (TL 시리즈)"
+                 if re.match(r"리안리 UNI FAN TL\b", base) else "없음")
         perf, rec, plus, minus, n2 = score(f, TH)   # 채운 값으로 계산
         notes = n2 + notes
         for k in ("thick", "rpm", "cfm", "press", "noise", "bearing", "conn", "warranty", "led"):
@@ -441,7 +460,7 @@ def main():
         m = re.search(r"\d+(?:\.\d+)?", f["size"] or "")
         size_txt = (f"{float(m.group()):g}mm" if m else "기타")   # '120mm 이상', '120mm(120x122.1mm)' → 120mm
         rows.append([size_txt, base, make_alias(base), f["thick"], f["rpm"], f["cfm"], f["press"], f["noise"], f["bearing"], f["conn"], f["led"],
-                     ", ".join(f["extra"]) or "없음", f["warranty"], "없음", ", ".join(plus) or "없음", ", ".join(minus) or "없음",
+                     ", ".join(f["extra"]) or "없음", f["warranty"], issue, ", ".join(plus) or "없음", ", ".join(minus) or "없음",
                      perf, rec, PAGE_URL.format(g["code"]) if g.get("code") else "", ", ".join(dict.fromkeys(notes))])
         price_rows.extend([base, o, p] for o, p in opts)
 
