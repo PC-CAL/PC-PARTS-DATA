@@ -131,10 +131,25 @@
     } catch (e) { return fail('불러오지 못했습니다. 잠시 후 새로고침해 주세요.<br><span style="font-size:12px">' + esc(e && e.message || e) + '</span>'); }
   }
   // 견적 비교(?e=…): 링크에 담긴 견적들(부품 ID·개수·옵션)을 지금 가격으로 비교 (만료 없음)
-  if (qs.get('e')) {
+  if (qs.get('e') || qs.get('f') || qs.get('g')) {
     try {
-      var b64 = qs.get('e').replace(/-/g, '+').replace(/_/g, '/'); while (b64.length % 4) b64 += '=';
-      var E = JSON.parse(decodeURIComponent(escape(atob(b64))));
+      var unb = function (s) { s = s.replace(/-/g, '+').replace(/_/g, '/'); while (s.length % 4) s += '='; var bin = atob(s), a = new Uint8Array(bin.length); for (var i = 0; i < bin.length; i++) a[i] = bin.charCodeAt(i); return a; };
+      var E;
+      if (qs.get('e')) E = JSON.parse(new TextDecoder().decode(unb(qs.get('e'))));   // 예전 형식 (1.0.9~1.1.4)
+      else {
+        // 짧은 형식 (1.1.5~): ?f= deflate 압축, ?g= 압축 없음
+        var bytes = unb(qs.get('f') || qs.get('g'));
+        if (qs.get('f')) bytes = new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());
+        var un = function (t) { return String(t).replace(/%([0-9A-F]{2})/g, function (_, h) { return String.fromCharCode(parseInt(h, 16)); }); };
+        E = { e: new TextDecoder().decode(bytes).split('~').map(function (blk) {
+          var i = blk.indexOf(';'), head = blk.slice(0, i).split('|'), body = blk.slice(i + 1);
+          return { n: un(head[0]), a: Number(head[1]) || 0, s: Number(head[2]) || 0, d: Number(head[3]) || 0,
+            r: body ? body.split(',').map(function (t) {
+              var m = t.match(/^([0-9A-Za-z]{6})(?:\*(\d+))?(?::([^!]*))?(!)?$/) || [];
+              return [m[1], Number(m[2]) || 1, m[3] ? un(m[3]) : '', m[4] ? 'product' : 'same'];
+            }) : [] };
+        }) };
+      }
       var verE = await (await fetch(BASE + 'version.json?t=' + Date.now())).json();
       var rawE = await (await fetch(BASE + 'data.json?v=' + encodeURIComponent(verE.hash || verE.version))).json();
       var dbE = PCC.buildDb(rawE.tabs), byIdE = new Map();
