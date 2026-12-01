@@ -313,7 +313,9 @@ def score(f, th=None):
             if ap > 0 or (rp or 0) > 0: plus.append("높은 풍압")
             if (rn or 0) > 0: plus.append("조용함")
             if noise is None: minus.append("소음 불명")   # 소음 미공개는 시끄러움과 같게 봄 (12/1)
-            elif an < 0 or (rn or 0) < 0: minus.append("시끄러움")
+            elif (rn or 0) < 0: minus.append("시끄러움")
+            elif an < 0:   # 최대 소음만 높고 RPM 대비로는 평범 → 감점 대신 비고 (12/2)
+                notes.append("최대 소음 높음 (RPM 대비는 평범)")
             # 효율 세 항목이 모두 최상위면 제조사 스펙 과장 의심 (점수는 그대로)
             if (rc or 0) >= 1 and (rp or 0) >= 1 and (rn or 0) > 0:
                 notes.append("스펙 과장 의심 (실측 확인 필요)")
