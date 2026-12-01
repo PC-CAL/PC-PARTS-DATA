@@ -104,7 +104,7 @@
             '<div><span class="cat">' + esc(it.cat) + '</span></div><div class="pname">' + esc(it.name) + '</div>' +
             '<div class="tot"><span>최저가 <b>' + (minP(it) == null ? '가격 없음' : won(minP(it))) + '</b>' + (it.prices.length > 1 ? ' (옵션별 다름)' : '') + dl(it) + '</span>' +
             (it.cat !== '케이스' && it.perf ? '<span>성능 ' + pill(it.perf) + '</span><span>추천 ' + pill(it.rec) + '</span>' : '') + '</div>' +
-            '<div class="sp" style="margin-top:12px"><dl>' + [['이슈', it.issue || '없음'], ['가점 요소', it.plus || '없음'], ['감점 요소', it.minus || '없음']].concat(pairs).map(function (x) { return '<dt>' + esc(x[0]) + '</dt><dd>' + esc(x[1]) + '</dd>'; }).join('') + '</dl></div>' +
+            '<div class="sp" style="margin-top:12px"><dl>' + pairs.map(function (x) { return '<dt>' + esc(x[0]) + '</dt><dd>' + esc(x[1]) + '</dd>'; }).join('') + '</dl></div>' +
             '<div class="meta">다나와 가격 갱신 ' + esc(date0) + '</div>';
           box.querySelectorAll('.seg button').forEach(function (b) { b.onclick = function () { draw(b.dataset.f === '1'); }; });
         };

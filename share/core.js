@@ -1986,8 +1986,12 @@ const PCC = (() => {
     if (cat === '그래픽카드' || cat === '메인보드') out.push(['보증 기간', warrantyGM(it)]);
     return out;
   }
-  // full=true: 시트의 모든 스펙 항목 (용량·개수, 메인보드 규격은 맨 앞에 덧붙임)
+  // 상세 스펙 표: 맨 앞에 평가(이슈·가점·감점 요소)를 붙임 — 견적 상세 스펙(화면·텍스트·이미지·링크 공유), 비교 공유 모두 같은 표
   function specPairsFor(it, r, full) {
+    return [['이슈', it.issue || '없음'], ['가점 요소', it.plus || '없음'], ['감점 요소', it.minus || '없음']].concat(specPairsBody(it, r, full));
+  }
+  // full=true: 시트의 모든 스펙 항목 (용량·개수, 메인보드 규격은 맨 앞에 덧붙임)
+  function specPairsBody(it, r, full) {
     r = r || {};
     if (full) {
       const head = [];
@@ -2056,4 +2060,3 @@ const PCC = (() => {
   }
   return { compareRows, partId, specPairsFor, ramCapText, SPEC_KEYS, BIOS_MARK, SHEET_ID, SUMMARY_TAB, PARTS, GPU_CHIP_ORDER, gpuChipRank, pkgSticks, sticksFor, FIELD_META, rankOf, ramCapView, coolerSocketOk, m2Heatsinks, laneClass, chipRank, LANE_ORDER, askSpec, averageScores, checkBuild, psuCalc, psuTier, psuWatt, gpuPsuRec, PSU_W, mbForm, isPkg, ramPack, PKG_STICKS, cpuSocket, radFits, psuEps, psuPcie, fetchAll, buildDb, search, parseCsv, num, matchText, matchLine, parseLine, looksLikePart, wordsToText };
 })();
-

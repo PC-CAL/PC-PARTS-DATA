@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기
 // @namespace    https://docs.google.com/spreadsheets/d/1BzS5KSx11k-oaLxc37x33lahjWviZfCqObnbBw54D0I
-// @version      1.1.1
+// @version      1.1.2
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
 // @license      MIT
 // @match        *://*/*
@@ -2060,8 +2060,12 @@ const PCC = (() => {
     if (cat === '그래픽카드' || cat === '메인보드') out.push(['보증 기간', warrantyGM(it)]);
     return out;
   }
-  // full=true: 시트의 모든 스펙 항목 (용량·개수, 메인보드 규격은 맨 앞에 덧붙임)
+  // 상세 스펙 표: 맨 앞에 평가(이슈·가점·감점 요소)를 붙임 — 견적 상세 스펙(화면·텍스트·이미지·링크 공유), 비교 공유 모두 같은 표
   function specPairsFor(it, r, full) {
+    return [['이슈', it.issue || '없음'], ['가점 요소', it.plus || '없음'], ['감점 요소', it.minus || '없음']].concat(specPairsBody(it, r, full));
+  }
+  // full=true: 시트의 모든 스펙 항목 (용량·개수, 메인보드 규격은 맨 앞에 덧붙임)
+  function specPairsBody(it, r, full) {
     r = r || {};
     if (full) {
       const head = [];
@@ -2235,6 +2239,7 @@ const PCC = (() => {
       if (!notes.length || root.querySelector('.notes-modal')) return;
       const latest = Math.max(...notes.map(n => verKey(n.ver)));
       const seen = verKey(GM_getValue(NOTES_SEEN_KEY, ''));
+    ['1.1.2', '수정', '견적 상세 스펙(화면·텍스트·이미지 복사, 견적 링크 공유)에 이슈·가점 요소·감점 요소가 빠져 있던 문제: 각 부품 스펙 맨 앞에 표시'],
       if (latest <= seen) return;
       // 처음 쓰는 사람은 가장 최근 버전만, 그 뒤로는 마지막으로 본 버전 이후 전부
       const show = seen ? notes.filter(n => verKey(n.ver) > seen) : notes.filter(n => verKey(n.ver) === latest);
