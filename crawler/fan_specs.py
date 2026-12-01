@@ -456,6 +456,9 @@ def main():
         issue = ("베어링 드르륵 소음 불량 사례 다수 (TL 시리즈)"
                  if re.match(r"리안리 UNI FAN TL\b", base) else "없음")
         perf, rec, plus, minus, n2 = score(f, TH)   # 채운 값으로 계산
+        # 대체제 없는 제품(fan_fill.json rec10)은 감점 없이 8점이면 10점 (12/1)
+        if rec == "8" and any(re.search(p, base) for p in FILL.get("rec10", [])):
+            rec = "10"
         notes = n2 + notes
         for k in ("thick", "rpm", "cfm", "press", "noise", "bearing", "conn", "warranty", "led"):
             if not f.get(k):
