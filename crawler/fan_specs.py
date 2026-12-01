@@ -297,20 +297,26 @@ def score(f, th=None):
             notes.append("수치 미공개"); minus.append("수치 미공개")
             perf = 4   # 수치 미공개는 4점 고정 (12/1)
         else:
-            # 풍량·풍압 배점 2배 (±1/±2), 소음은 ±0.5 유지 (12/1)
-            # 풍량·풍압·소음 모두 같은 RPM대 대비로 판정 (12/2). RPM이 없으면 절대값으로
-            def rb(k, v, low_good=False):
-                res = rpm_res(f, k, t.get(k + "_fit"))
-                return band(k + "_res", res, low_good) if res is not None else band(k, v, low_good)
-            bc, bp = 2 * rb("cfm", cfm), 2 * rb("press", press)
-            bn = -0.5 if noise is None else rb("noise", noise, low_good=True)
-            perf = 5 + bc + bp + bn - (0.2 if three_pin else 0) - (0.1 if sleeve else 0)
+            # 혼합 공식 (12/2): 절대 풍량·풍압 ±0.5/±1 + RPM 대비 풍량·풍압·소음 각 ±0.5 + 최대 소음 시끄러운 30% −0.5
+            def res_band(k, low_good=False):
+                r = rpm_res(f, k, t.get(k + "_fit"))
+                return None if r is None else band(k + "_res", r, low_good)
+            h = lambda x: 0 if x is None else max(-0.5, min(0.5, x))
+            ac, ap = band("cfm", cfm), band("press", press)
+            rc, rp = res_band("cfm"), res_band("press")
+            rn = None if noise is None else res_band("noise", low_good=True)
+            an = 0 if noise is None else min(0, max(-0.5, band("noise", noise, low_good=True)))
+            perf = 5 + ac + ap + h(rc) + h(rp) + (-0.5 if noise is None else h(rn)) + an \
+                - (0.2 if three_pin else 0) - (0.1 if sleeve else 0)
             perf = max(1, min(10, round(perf, 1)))
-            if bc > 0: plus.append("높은 풍량")
-            if bp > 0: plus.append("높은 풍압")
-            if bn > 0: plus.append("조용함")
+            if ac > 0 or (rc or 0) > 0: plus.append("높은 풍량")
+            if ap > 0 or (rp or 0) > 0: plus.append("높은 풍압")
+            if (rn or 0) > 0: plus.append("조용함")
             if noise is None: minus.append("소음 불명")   # 소음 미공개는 시끄러움과 같게 봄 (12/1)
-            elif bn < 0: minus.append("시끄러움")
+            elif an < 0 or (rn or 0) < 0: minus.append("시끄러움")
+            # 효율 세 항목이 모두 최상위면 제조사 스펙 과장 의심 (점수는 그대로)
+            if (rc or 0) >= 1 and (rp or 0) >= 1 and (rn or 0) > 0:
+                notes.append("스펙 과장 의심 (실측 확인 필요)")
     if press is None: minus.append("풍압 불명")
     if three_pin: minus.append("3핀(DC)")
     if sleeve: minus.append("슬리브 베어링")
@@ -327,7 +333,7 @@ def score(f, th=None):
         else:
             bad = sum([three_pin or sleeve, perf != "" and perf <= 4, "시끄러움" in minus or "소음 불명" in minus])
             feats = [e for e in f["extra"] if e not in ("PWM", "리버스(역방향)")]
-            good = not (three_pin or sleeve) and (perf != "" and perf >= 7 or "조용함" in plus or len(feats) >= 2)
+            good = not (three_pin or sleeve) and (perf != "" and perf >= 7 or ("조용함" in plus and perf != "" and perf >= 6) or len(feats) >= 2)   # 조용함만으로는 성능 6 이상일 때 (12/2)
             rec = 2 if bad >= 2 else 4 if bad == 1 else (10 if good and perf >= 8.5 else 8 if good else 6)
     fmt = lambda v: ("" if v == "" else (str(int(v)) if float(v).is_integer() else f"{v:.1f}"))
     return fmt(perf), fmt(rec), plus, minus, notes
