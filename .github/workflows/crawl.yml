@@ -70,6 +70,10 @@ jobs:
           CATEGORIES: ${{ github.event.inputs.categories }}
         run: python crawler/crawl_actions.py
 
+      - name: 시스템팬 상세 스펙 (FanList.csv)
+        if: always()
+        run: python crawler/fan_specs.py || echo "팬 스펙 실패 (가격 크롤링에는 영향 없음)"
+
       - name: 가격 추이 기록 (history/prices.json)
         if: always()
         run: |

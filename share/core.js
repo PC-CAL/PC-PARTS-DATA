@@ -16,7 +16,8 @@ const PCC = (() => {
     { cat: 'SSD', nameCol: 1 },
     { cat: '파워서플라이', nameCol: 2 },
     { cat: '케이스', nameCol: 1 },
-    { cat: 'CPU쿨러', nameCol: 1 }
+    { cat: 'CPU쿨러', nameCol: 1 },
+    { cat: '시스템팬', nameCol: 1 }   // 1.1.6~: 크롤러가 스펙·점수·가격 옵션까지 만든 표 (탭이 아직 없으면 건너뜀)
   ];
 
   function parseCsv(text) {
@@ -146,6 +147,7 @@ const PCC = (() => {
 
     const items = [];
     for (const part of PARTS) {
+      if (raw[part.cat] == null) continue;   // 예전 데이터·시트에 아직 없는 탭
       const rows = parseCsv(raw[part.cat]);
       const header = (rows[0] || []).map(norm);
       const col = h => header.findIndex(x => x === h);
@@ -153,7 +155,7 @@ const PCC = (() => {
         link: header.findIndex(x => x.includes('다나와')),
         note: col('비고'), perf: col('성능'), rec: col('추천'),
         issue: col('이슈'), plus: header.findIndex(x => x.startsWith('가점')),
-        minus: header.findIndex(x => x.startsWith('감점')), warranty: col('보증 기간')
+        minus: header.findIndex(x => x.startsWith('감점')), warranty: col('보증 기간'), priceOpts: col('가격 옵션')
       };
       const special = new Set([part.nameCol, part.nameCol + 1, ...Object.values(cols)].filter(i => i >= 0));
       const specCols = header.map((h, i) => i).filter(i => header[i] && !special.has(i));
@@ -188,7 +190,10 @@ const PCC = (() => {
           for (const arr of [it.allSpecs, it.specs]) { const k = arr.findIndex(([h]) => /^WIFI/i.test(h)); arr.splice(k >= 0 ? k + 1 : arr.length, 0, ...wadd); }
           it.derived = new Set(['규격', '레인 공유 분류', 'x8/x8 지원', '무선랜·블루투스', 'WIFI 규격', '블루투스 버전']);
         }
-        it.prices = priceFor(it, price, rules, strip);
+        if (cols.priceOpts >= 0) {   // 시스템팬: '옵션=가격 | 옵션=가격' (크롤러가 채움)
+          it.prices = get(cols.priceOpts).split('|').map(s => s.trim()).filter(Boolean).map(s => { const i = s.lastIndexOf('='); return { opt: norm(s.slice(0, i)), price: num(s.slice(i + 1)) }; }).filter(o => o.opt);
+          if (!it.prices.length) it.prices = [{ opt: '', price: null }];
+        } else it.prices = priceFor(it, price, rules, strip);
         if (part.cat === 'RAM') it.kits = kits[strip('RAM', name)] || null;
         it.search = (it.alias + ' ' + it.name).toLowerCase();
         it.search += ' ' + toEnglish(it.name.toLowerCase());   // 라이젠7 → ryzen7 처럼 영문 표기로도 찾기
@@ -323,6 +328,7 @@ const PCC = (() => {
 
   // ===== 여러 줄 부품 목록 매칭 =====
   const CAT_HINTS = [
+    ['시스템팬', /시스템\s*(팬|쿨러)|케이스\s*팬|쿨링\s*팬|(^|\s)(fan|팬)(\s|$)/i],
     ['CPU쿨러', /(cpu\s*)?쿨러(?!\s*마스터)|cooler(?!\s*master)|수랭|공랭|aio/i],
     ['CPU', /^\s*(cpu|프로세서|씨피유)(?=[\s:：]|$)|라이젠|ryzen|코어\s*울트라|core\s*(ultra|i[3579])|i[3579]-\d{4,5}/i],
     ['메인보드', /메인\s*보드|마더\s*보드|m\/b|mainboard|motherboard|\b[abhxz]\d{3}[a-z]?m?\b/i],
@@ -363,7 +369,7 @@ const PCC = (() => {
     const lab = rawLine.match(LABEL);
     if (lab) {   // "파워 : …"처럼 앞에 부품 종류가 적혀 있으면 그걸 우선
       const l = lab[1].toLowerCase().replace(/\s+/g, '');
-      cat = /쿨러|cooler/.test(l) ? 'CPU쿨러' : /^(cpu|프로세서)$/.test(l) ? 'CPU' : /보드|m\/b|mainboard|motherboard/.test(l) ? '메인보드' : /^(ram|램|메모리|memory)$/.test(l) ? 'RAM'
+      cat = /시스템\s*(팬|쿨러)|케이스\s*팬|쿨링\s*팬|^팬$|^fans?$/.test(l) ? '시스템팬' : /쿨러|cooler/.test(l) ? 'CPU쿨러' : /^(cpu|프로세서)$/.test(l) ? 'CPU' : /보드|m\/b|mainboard|motherboard/.test(l) ? '메인보드' : /^(ram|램|메모리|memory)$/.test(l) ? 'RAM'
         : /그래픽|vga|gpu/.test(l) ? '그래픽카드' : /ssd|저장|하드|storage/.test(l) ? 'SSD' : /파워|psu|power/.test(l) ? '파워서플라이' : /케이스|case/.test(l) ? '케이스' : '';
     }
     if (!cat) for (const [c, re] of CAT_HINTS) { if (re.test(rawLine)) { cat = c; break; } }
@@ -551,7 +557,7 @@ const PCC = (() => {
     const lines = String(text || '').split(/\r?\n|;/).map(l => l.trim()).map(l => (l === '' ? '§' : l))
       .filter(l => l === '§' || (l.length >= 2 && !isSummary(l) && (meaningful(l) || /^-{3,}$/.test(l))));
     // "메모리", "저장장치" 같은 칸 제목만 있는 줄은 다음 제품의 분류 힌트로 씀
-    const HEAD = [['CPU쿨러', /^(cpu\s*)?쿨러$|^cooler$/i], ['CPU', /^(cpu|프로세서)$/i], ['메인보드', /^(메인\s*보드|마더\s*보드|m\/b)$/i], ['RAM', /^(ram|램|메모리)$/i],
+    const HEAD = [['시스템팬', /^(시스템\s*(팬|쿨러)|케이스\s*팬|쿨링\s*팬|팬|fans?)$/i], ['CPU쿨러', /^(cpu\s*)?쿨러$|^cooler$/i], ['CPU', /^(cpu|프로세서)$/i], ['메인보드', /^(메인\s*보드|마더\s*보드|m\/b)$/i], ['RAM', /^(ram|램|메모리)$/i],
       ['그래픽카드', /^(그래픽\s*카드|vga|gpu)$/i], ['SSD', /^(ssd|저장\s*장치|스토리지)$/i], ['파워서플라이', /^(파워(\s*서플라이)?|psu)$/i], ['케이스', /^(케이스|case)$/i]];
     const STOP = /^(서비스|기타|os|운영\s*체제|a\/s|조립비?|배송|사은품|-{3,})$/i;
     const isHead = l => !!headCat(l) || STOP.test(squash(l)) || SKIPHEAD.test(squash(l).replace(/\s*\[[^\]]*\]$/, ''));
@@ -559,7 +565,7 @@ const PCC = (() => {
     // "프로세서 [CPU]", "그래픽카드 [VGA]", "MAINBOARD" 같은 칸 제목: 단어가 모두 부품 종류 이름이면 제목으로 봄
     const HEADWORD = { 'cpu': 'CPU', '프로세서': 'CPU', '쿨러': 'CPU쿨러', 'cooler': 'CPU쿨러', '메인보드': '메인보드', 'm/b': '메인보드', 'mainboard': '메인보드', 'motherboard': '메인보드',
       '그래픽카드': '그래픽카드', 'vga': '그래픽카드', 'gpu': '그래픽카드', '메모리': 'RAM', 'ram': 'RAM', 'memory': 'RAM', '저장장치': 'SSD', 'ssd': 'SSD', 'storage': 'SSD',
-      '케이스': '케이스', 'case': '케이스', '파워': '파워서플라이', 'power': '파워서플라이', 'psu': '파워서플라이' };
+      '케이스': '케이스', 'case': '케이스', '파워': '파워서플라이', 'power': '파워서플라이', 'psu': '파워서플라이', '팬': '시스템팬', 'fan': '시스템팬', '시스템팬': '시스템팬', '쿨링팬': '시스템팬' };
     const headCat = l => {
       const h = HEAD.find(([, re]) => re.test(squash(l))); if (h) return h[0];
       const ws = squash(l).toLowerCase().replace(/[\[\]()]/g, ' ').split(/\s+/).filter(Boolean);
@@ -2065,4 +2071,3 @@ const PCC = (() => {
   }
   return { compareRows, partId, specPairsFor, ramCapText, SPEC_KEYS, BIOS_MARK, SHEET_ID, SUMMARY_TAB, PARTS, GPU_CHIP_ORDER, gpuChipRank, pkgSticks, sticksFor, FIELD_META, rankOf, ramCapView, coolerSocketOk, m2Heatsinks, laneClass, chipRank, LANE_ORDER, askSpec, averageScores, checkBuild, psuCalc, psuTier, psuWatt, gpuPsuRec, PSU_W, mbForm, isPkg, ramPack, PKG_STICKS, cpuSocket, radFits, psuEps, psuPcie, fetchAll, buildDb, search, parseCsv, num, matchText, matchLine, parseLine, looksLikePart, wordsToText };
 })();
-

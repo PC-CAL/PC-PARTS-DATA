@@ -1,0 +1,373 @@
+# -*- coding: utf-8 -*-
+"""
+시스템팬(쿨링팬) 상세 스펙 수집 + 시트용 '시스템팬' 표 만들기 (크롤링 뒤에 실행)
+
+입력
+- crawl_data/Fan.csv            : 크롤러가 만든 가격 (Name, Option, Price)
+- crawl_data/codes/Fan.json     : 줄마다 다나와 상품 코드
+- csv 브랜치의 FanSpecCache.csv : 지난번에 읽은 상품 스펙 (같은 상품은 다시 읽지 않음)
+
+출력 (워크플로가 csv 브랜치에 올림 → Apps Script가 '시스템팬' 탭으로 가져감)
+- crawl_data/FanSpecCache.csv : 상품 코드별 스펙 원문 (다음 실행 때 재사용)
+- crawl_data/FanList.csv      : '시스템팬' 탭 그대로 (1행 머리글, 2행 설명, 3행부터 제품)
+
+규칙
+- 같은 제품의 1개입·3팩·색상은 한 줄로 묶고 가격만 옵션으로 둠 ('가격 옵션' 칸: 옵션=가격|옵션=가격)
+- 성능 점수: 120/140mm만 (기본 5 + 풍량·풍압 가점, 3핀 DC −1, 슬리브 −1, 30dBA 초과 −0.5). 그 밖의 크기는 점수 없음
+- 추천 점수: 기본 6, 감점 1개 → 4, 2개↑ → 2, 감점 없고 가점 2개↑ → 8 (10은 시트 '시스템팬 수정' 탭에서 직접)
+"""
+import csv
+import io
+import json
+import re
+import sys
+import time
+import urllib.request
+from datetime import datetime, timedelta
+from pathlib import Path
+
+BASE = Path(__file__).resolve().parent
+DATA = BASE / "crawl_data"
+CACHE_URL = "https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/csv/FanSpecCache.csv"
+PAGE_URL = "https://prod.danawa.com/info/?pcode={}"
+REFRESH_DAYS = 45          # 이보다 오래된 스펙은 다시 읽음 (한 번에 최대 REFRESH_MAX개)
+REFRESH_MAX = 60
+FETCH_GAP = 0.8            # 상품 페이지 사이 간격(초)
+UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+      "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+
+
+def log(msg):
+    print(f"[팬 스펙 {time.strftime('%H:%M:%S')}] {msg}", flush=True)
+
+
+# ---------- 상품 페이지 읽기 ----------
+def http_get(url):
+    req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept-Language": "ko-KR,ko;q=0.9", "Accept": "text/html"})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        return r.read().decode("utf-8", "replace")
+
+
+_TAG = re.compile(r"<[^>]+>")
+
+
+def _clean(s):
+    s = _TAG.sub(" ", s)
+    for a, b in (("&amp;", "&"), ("&lt;", "<"), ("&gt;", ">"), ("&quot;", '"'), ("&#x27;", "'"), ("&#39;", "'"), ("&nbsp;", " ")):
+        s = s.replace(a, b)
+    return re.sub(r"\s+", " ", s).strip()
+
+
+def parse_page(html):
+    """다나와 상품 페이지 → {'title':…, 'desc':요약 스펙, 'table':{항목:값}}"""
+    title = _clean((re.search(r"<title>([^<]*)</title>", html) or [None, ""])[1]).replace(" : 다나와 가격비교", "")
+    desc = (re.search(r'<meta name="description" content="([^"]*)"', html) or [None, ""])[1]
+    desc = _clean(desc)
+    desc = desc.split("요약정보 : ", 1)[1] if "요약정보 : " in desc else ""
+    table = {}
+    for m in re.finditer(r"<th\b[^>]*>([\s\S]*?)</th>\s*<td\b[^>]*>([\s\S]*?)</td>", html):
+        k, v = _clean(m.group(1)), _clean(m.group(2))
+        if k and k not in table:
+            table[k] = v
+    return {"title": title, "desc": desc, "table": table}
+
+
+_driver = None
+
+
+def selenium_get(url):
+    """urllib이 막히면 크롬(헤드리스)으로 읽음"""
+    global _driver
+    if _driver is None:
+        from selenium import webdriver
+        opt = webdriver.ChromeOptions()
+        for a in ["--headless=new", "--no-sandbox", "--disable-gpu", "--disable-dev-shm-usage", "--lang=ko-KR"]:
+            opt.add_argument(a)
+        opt.page_load_strategy = "eager"
+        _driver = webdriver.Chrome(options=opt)
+        try:
+            ua = _driver.execute_script("return navigator.userAgent").replace("HeadlessChrome", "Chrome")
+            _driver.execute_cdp_cmd("Network.setUserAgentOverride", {"userAgent": ua, "acceptLanguage": "ko-KR,ko"})
+        except Exception:
+            pass
+        _driver.set_page_load_timeout(60)
+    _driver.get(url)
+    time.sleep(1.5)
+    return _driver.page_source
+
+
+_use_selenium = False
+
+
+def fetch_spec(code):
+    global _use_selenium
+    url = PAGE_URL.format(code)
+    for attempt in range(3):
+        try:
+            html = selenium_get(url) if _use_selenium else http_get(url)
+            info = parse_page(html)
+            if info["desc"] or info["table"]:
+                return info
+            if not _use_selenium:   # 내용이 비었으면 브라우저 방식으로 바꿔 다시
+                log("빈 페이지 → 브라우저 방식으로 전환"); _use_selenium = True; continue
+        except Exception as e:
+            log(f"{code} 읽기 실패({attempt + 1}/3): {e}")
+            if not _use_selenium and attempt == 1:
+                log("브라우저 방식으로 전환"); _use_selenium = True
+            time.sleep(3 * (attempt + 1))
+    return None
+
+
+# ---------- 스펙 정리 ----------
+def spec_fields(info):
+    """요약 스펙(desc) 위주로 읽고, 없는 값은 스펙 표(table)에서 보충"""
+    desc, table = info.get("desc", ""), info.get("table", {})
+    toks = [t.strip() for t in desc.split(" / ") if t.strip()]
+    kv = {}
+    flags = set()
+    for t in toks:
+        if ": " in t:
+            k, v = t.split(": ", 1); kv[k.strip()] = v.strip()
+        else:
+            flags.add(t)
+
+    def tget(*keys):
+        for k in keys:
+            if k in kv and kv[k]:
+                return kv[k]
+            for tk, tv in table.items():
+                if tk == k or tk.endswith(" " + k):
+                    if tv and tv != "○":
+                        return tv
+        return ""
+
+    def has(word):
+        if word in flags:
+            return True
+        return any((tk == word or tk.endswith(" " + word)) and tv == "○" for tk, tv in table.items())
+
+    f = {}
+    f["size"] = tget("팬 크기")
+    th = next((t for t in flags if re.fullmatch(r"\d+(?:\.\d+)?T", t)), "") or tget("팬 두께")
+    f["thick"] = th
+    f["rpm"] = next((t for t in flags if re.fullmatch(r"[\d,~\-\s]+RPM", t)), "") or tget("최대 팬속도")
+    f["cfm"] = tget("최대 풍량")
+    f["press"] = tget("풍압(정압)")
+    f["noise"] = tget("최대 팬소음")
+    f["bearing"] = tget("베어링")
+    conn = next((t for t in flags if re.fullmatch(r"[\d\-]+핀(?:\(IDE\))?", t)), "") or tget("팬 커넥터")
+    f["conn"] = conn
+    led = ""
+    for t in toks:
+        if t in ("non-LED", "RGB", "ARGB", "스펙트럼", "화이트", "레드", "블루", "그린", "오렌지", "퍼플", "핑크", "단색"):
+            led = t; break
+    f["led"] = led or tget("LED색상")
+    extra = []
+    for w, label in (("PWM 지원", "PWM"), ("데이지체인", "데이지체인"), ("제로팬(0-dB기술)", "제로팬"), ("역방향", "리버스(역방향)"),
+                     ("LCD", "LCD"), ("인디케이터", "인디케이터")):
+        if has(w):
+            extra.append(label)
+    if "역방향" in (kv.get("바람방향", "") + table.get("바람방향", "")) and "리버스(역방향)" not in extra:
+        extra.append("리버스(역방향)")
+    f["extra"] = extra
+    f["warranty"] = tget("A/S기간")
+    f["maker"] = re.sub(r"\s*\(.*$", "", table.get("제조회사", "")).strip()
+    f["count"] = tget("팬 개수")
+    return f
+
+
+def numv(s):
+    m = re.findall(r"\d+(?:\.\d+)?", str(s or "").replace(",", ""))
+    return max(float(x) for x in m) if m else None
+
+
+def score(f):
+    """→ 성능, 추천, 가점 목록, 감점 목록, 비고"""
+    size = numv(f["size"])
+    cfm, press, noise = numv(f["cfm"]), numv(f["press"]), numv(f["noise"])
+    years = numv(f["warranty"]) if "년" in f["warranty"] else (numv(f["warranty"]) / 12 if "개월" in f["warranty"] else None)
+    plus, minus, notes = [], [], []
+    three_pin = bool(re.fullmatch(r"3핀", f["conn"] or "")) and "PWM" not in f["extra"]
+    sleeve = "슬리브" in (f["bearing"] or "") or "sleeve" in (f["bearing"] or "").lower()
+    perf = ""
+    if size in (120.0, 140.0):
+        if cfm is None and press is None:
+            perf = 5; notes.append("수치 미공개"); minus.append("수치 미공개")
+        else:
+            perf = 5.0
+            c1, c2, p1, p2 = (60, 75, 2.0, 3.0) if size == 120 else (70, 90, 1.8, 2.5)
+            if cfm is not None: perf += 2 if cfm >= c2 else 1 if cfm >= c1 else 0
+            if press is not None: perf += 2 if press >= p2 else 1 if press >= p1 else 0
+            if three_pin: perf -= 1
+            if sleeve: perf -= 1
+            if noise is not None and noise > 30: perf -= 0.5
+            perf = max(1, min(10, perf))
+    if three_pin: minus.append("3핀(DC)")
+    if sleeve: minus.append("슬리브 베어링")
+    if noise is not None and noise > 30: minus.append("시끄러움")
+    if years is not None and years >= 5: plus.append(f"보증 {int(years)}년")
+    if "데이지체인" in f["extra"]: plus.append("데이지체인")
+    if noise is not None and noise <= 25: plus.append("조용함")
+    if perf != "" and perf >= 7: plus.append("높은 풍량·풍압")
+    if minus:
+        rec = 4 if len(minus) == 1 else 2
+    else:
+        rec = 8 if len(plus) >= 2 else 6
+    fmt = lambda v: ("" if v == "" else (str(int(v)) if float(v).is_integer() else f"{v:.1f}"))
+    return fmt(perf), str(rec), plus, minus, notes
+
+
+# ---------- 이름·옵션 묶기 ----------
+PACK_RE = re.compile(r"\s*\(([^()]*(?:팩|개입|\d+개|블랙|화이트|black|white)[^()]*)\)\s*$", re.I)
+
+
+def split_name(name):
+    """'ARCTIC P12 Pro PST (5팩, 블랙)' → ('ARCTIC P12 Pro PST', '5팩, 블랙')"""
+    name = re.sub(r"\s+", " ", name or "").strip()
+    m = PACK_RE.search(name)
+    if m:
+        return name[:m.start()].strip(), m.group(1).strip()
+    return name, ""
+
+
+def opt_rank(opt):
+    """링크로 쓸 옵션 고르기: 블랙·1개 우선"""
+    o = opt or ""
+    return (0 if ("블랙" in o or "black" in o.lower() or not re.search(r"화이트|white|레드|핑크|그레이|실버", o, re.I)) else 1,
+            0 if (re.search(r"(^|\D)1(개|팩)", o) or not re.search(r"\d+(개|팩)", o)) else 1)
+
+
+def read_csv(path):
+    with open(path, encoding="utf-8-sig", newline="") as fp:
+        return list(csv.DictReader(fp))
+
+
+def load_cache():
+    try:
+        text = http_get(CACHE_URL)
+    except Exception as e:
+        log(f"지난 스펙 캐시 없음({e}) → 처음부터 읽음"); return {}
+    out = {}
+    for r in csv.DictReader(io.StringIO(text)):
+        try:
+            out[r["Code"]] = {"date": r["Date"], "info": json.loads(r["Info"])}
+        except Exception:
+            pass
+    log(f"지난 스펙 캐시 {len(out)}개")
+    return out
+
+
+HEAD = ["크기", "제품명", "제품 별명", "팬 두께", "최대 RPM", "최대 풍량", "풍압", "최대 소음", "베어링", "커넥터", "LED",
+        "부가기능", "보증 기간", "이슈", "가점 요소", "감점 요소", "성능", "추천", "다나와 링크", "가격 옵션", "비고"]
+DESC = ["팬 크기", "제품 풀네임", "검색용 별명", "팬 두께", "최대 팬속도", "최대 풍량(CFM)", "풍압(mmH₂O)", "최대 소음(dBA)",
+        "베어링", "팬 커넥터", "LED", "PWM·데이지체인 등", "A/S 기간", "이슈", "가점 요소", "감점 요소",
+        "10점 만점 (120/140mm만, 자동)", "10점 만점 (자동, 10점은 수정 탭에서)", "다나와 링크", "옵션=가격 | 옵션=가격 (크롤링 자동)", "비고"]
+
+
+def main():
+    fan_csv, codes_json = DATA / "Fan.csv", DATA / "codes" / "Fan.json"
+    if not fan_csv.exists() or not codes_json.exists():
+        log("Fan.csv 또는 상품 코드가 없어 건너뜀 (이번 크롤링에서 시스템팬 실패)"); return 0
+    prices = read_csv(fan_csv)
+    codes = json.loads(codes_json.read_text(encoding="utf-8"))
+    code_of = {}
+    for c in codes:
+        code_of.setdefault((c.get("Name", "").strip(), c.get("Option", "").strip()), c.get("Code", ""))
+
+    # 제품별로 묶기
+    groups = {}
+    for r in prices:
+        raw_name, opt = (r.get("Name") or "").strip(), (r.get("Option") or "").strip()
+        base, from_name = split_name(raw_name)
+        opt_label = ", ".join(x for x in (from_name, opt) if x) or "기본"
+        try:
+            price = int(re.sub(r"\D", "", r.get("Price") or "") or 0)
+        except ValueError:
+            price = 0
+        if not base or price <= 0:
+            continue
+        g = groups.setdefault(base, {"opts": {}, "codes": []})
+        old = g["opts"].get(opt_label)
+        if old is None or price < old:
+            g["opts"][opt_label] = price
+        code = code_of.get((raw_name, opt), "")
+        if code:
+            g["codes"].append((opt_rank(opt_label), code))
+    log(f"가격 {len(prices)}행 → 제품 {len(groups)}개")
+
+    cache = load_cache()
+    today = datetime.now().strftime("%Y-%m-%d")
+    old_cut = (datetime.now() - timedelta(days=REFRESH_DAYS)).strftime("%Y-%m-%d")
+    need, refresh = [], []
+    for base, g in groups.items():
+        g["codes"].sort()
+        g["code"] = g["codes"][0][1] if g["codes"] else ""
+        c = g["code"]
+        if not c:
+            continue
+        if c not in cache:
+            need.append(c)
+        elif cache[c]["date"] < old_cut:
+            refresh.append(c)
+    refresh = sorted(refresh, key=lambda c: cache[c]["date"])[:REFRESH_MAX]
+    todo = need + refresh
+    log(f"새로 읽을 상품 {len(need)}개 + 오래된 스펙 다시 읽기 {len(refresh)}개")
+    ok = fail = 0
+    for i, c in enumerate(todo, 1):
+        info = fetch_spec(c)
+        if info:
+            cache[c] = {"date": today, "info": info}; ok += 1
+        else:
+            fail += 1
+        if i % 50 == 0:
+            log(f"{i}/{len(todo)} (성공 {ok}, 실패 {fail})")
+        time.sleep(FETCH_GAP)
+    log(f"스펙 읽기 끝: 성공 {ok}, 실패 {fail}")
+    if _driver is not None:
+        try: _driver.quit()
+        except Exception: pass
+
+    # 캐시 저장 (지금 목록에 있는 상품만)
+    used = {g["code"] for g in groups.values() if g.get("code")}
+    with open(DATA / "FanSpecCache.csv", "w", encoding="utf-8", newline="") as fp:
+        w = csv.writer(fp); w.writerow(["Code", "Date", "Info"])
+        for c in sorted(used):
+            if c in cache:
+                w.writerow([c, cache[c]["date"], json.dumps(cache[c]["info"], ensure_ascii=False)])
+
+    # 시트 표
+    rows = []
+    for base, g in groups.items():
+        info = cache.get(g.get("code", ""), {}).get("info")
+        f = spec_fields(info) if info else None
+        if f is None:
+            f = {k: "" for k in ("size", "thick", "rpm", "cfm", "press", "noise", "bearing", "conn", "led", "warranty", "maker", "count")}
+            f["extra"] = []
+        perf, rec, plus, minus, notes = score(f)
+        if not info:
+            notes.append("상세 스펙 못 읽음")
+        opts = sorted(g["opts"].items(), key=lambda kv: (opt_rank(kv[0]), kv[1]))
+        price_txt = " | ".join(f"{o.replace('|', '/').replace('=', ' ')}={p}" for o, p in opts)
+        colors = {c for o, _ in opts for c in re.findall(r"블랙|화이트|레드|핑크|그레이|실버|블루", o)}
+        if len(colors) > 1:
+            notes.append("페이지 하단에서 색상 선택 가능")
+        size_txt = f["size"] or "기타"
+        rows.append([size_txt, base, base, f["thick"], f["rpm"], f["cfm"], f["press"], f["noise"], f["bearing"], f["conn"], f["led"],
+                     ", ".join(f["extra"]) or "없음", f["warranty"], "없음", ", ".join(plus) or "없음", ", ".join(minus) or "없음",
+                     perf, rec, PAGE_URL.format(g["code"]) if g.get("code") else "", price_txt, ", ".join(dict.fromkeys(notes))])
+
+    def size_key(r):
+        n = numv(r[0])
+        return (0 if n in (120.0, 140.0) else 1, -(n or 0), r[1].lower())
+    rows.sort(key=size_key)
+    with open(DATA / "FanList.csv", "w", encoding="utf-8", newline="") as fp:
+        w = csv.writer(fp); w.writerow(HEAD); w.writerow(DESC); w.writerows(rows)
+    log(f"FanList.csv {len(rows)}개 제품 저장")
+    summ = BASE / "crawl_summary.txt"
+    if summ.exists():
+        summ.write_text(summ.read_text(encoding="utf-8") + f" · 팬 스펙 {len(rows)}개(새로 {ok}, 실패 {fail})", encoding="utf-8")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

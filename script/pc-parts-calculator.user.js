@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기
 // @namespace    https://docs.google.com/spreadsheets/d/1BzS5KSx11k-oaLxc37x33lahjWviZfCqObnbBw54D0I
-// @version      1.1.5
+// @version      1.1.6
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
 // @license      MIT
 // @match        *://*/*
@@ -90,7 +90,8 @@ const PCC = (() => {
     { cat: 'SSD', nameCol: 1 },
     { cat: '파워서플라이', nameCol: 2 },
     { cat: '케이스', nameCol: 1 },
-    { cat: 'CPU쿨러', nameCol: 1 }
+    { cat: 'CPU쿨러', nameCol: 1 },
+    { cat: '시스템팬', nameCol: 1 }   // 1.1.6~: 크롤러가 스펙·점수·가격 옵션까지 만든 표 (탭이 아직 없으면 건너뜀)
   ];
 
   function parseCsv(text) {
@@ -220,6 +221,7 @@ const PCC = (() => {
 
     const items = [];
     for (const part of PARTS) {
+      if (raw[part.cat] == null) continue;   // 예전 데이터·시트에 아직 없는 탭
       const rows = parseCsv(raw[part.cat]);
       const header = (rows[0] || []).map(norm);
       const col = h => header.findIndex(x => x === h);
@@ -227,7 +229,7 @@ const PCC = (() => {
         link: header.findIndex(x => x.includes('다나와')),
         note: col('비고'), perf: col('성능'), rec: col('추천'),
         issue: col('이슈'), plus: header.findIndex(x => x.startsWith('가점')),
-        minus: header.findIndex(x => x.startsWith('감점')), warranty: col('보증 기간')
+        minus: header.findIndex(x => x.startsWith('감점')), warranty: col('보증 기간'), priceOpts: col('가격 옵션')
       };
       const special = new Set([part.nameCol, part.nameCol + 1, ...Object.values(cols)].filter(i => i >= 0));
       const specCols = header.map((h, i) => i).filter(i => header[i] && !special.has(i));
@@ -262,7 +264,10 @@ const PCC = (() => {
           for (const arr of [it.allSpecs, it.specs]) { const k = arr.findIndex(([h]) => /^WIFI/i.test(h)); arr.splice(k >= 0 ? k + 1 : arr.length, 0, ...wadd); }
           it.derived = new Set(['규격', '레인 공유 분류', 'x8/x8 지원', '무선랜·블루투스', 'WIFI 규격', '블루투스 버전']);
         }
-        it.prices = priceFor(it, price, rules, strip);
+        if (cols.priceOpts >= 0) {   // 시스템팬: '옵션=가격 | 옵션=가격' (크롤러가 채움)
+          it.prices = get(cols.priceOpts).split('|').map(s => s.trim()).filter(Boolean).map(s => { const i = s.lastIndexOf('='); return { opt: norm(s.slice(0, i)), price: num(s.slice(i + 1)) }; }).filter(o => o.opt);
+          if (!it.prices.length) it.prices = [{ opt: '', price: null }];
+        } else it.prices = priceFor(it, price, rules, strip);
         if (part.cat === 'RAM') it.kits = kits[strip('RAM', name)] || null;
         it.search = (it.alias + ' ' + it.name).toLowerCase();
         it.search += ' ' + toEnglish(it.name.toLowerCase());   // 라이젠7 → ryzen7 처럼 영문 표기로도 찾기
@@ -397,6 +402,7 @@ const PCC = (() => {
 
   // ===== 여러 줄 부품 목록 매칭 =====
   const CAT_HINTS = [
+    ['시스템팬', /시스템\s*(팬|쿨러)|케이스\s*팬|쿨링\s*팬|(^|\s)(fan|팬)(\s|$)/i],
     ['CPU쿨러', /(cpu\s*)?쿨러(?!\s*마스터)|cooler(?!\s*master)|수랭|공랭|aio/i],
     ['CPU', /^\s*(cpu|프로세서|씨피유)(?=[\s:：]|$)|라이젠|ryzen|코어\s*울트라|core\s*(ultra|i[3579])|i[3579]-\d{4,5}/i],
     ['메인보드', /메인\s*보드|마더\s*보드|m\/b|mainboard|motherboard|\b[abhxz]\d{3}[a-z]?m?\b/i],
@@ -437,7 +443,7 @@ const PCC = (() => {
     const lab = rawLine.match(LABEL);
     if (lab) {   // "파워 : …"처럼 앞에 부품 종류가 적혀 있으면 그걸 우선
       const l = lab[1].toLowerCase().replace(/\s+/g, '');
-      cat = /쿨러|cooler/.test(l) ? 'CPU쿨러' : /^(cpu|프로세서)$/.test(l) ? 'CPU' : /보드|m\/b|mainboard|motherboard/.test(l) ? '메인보드' : /^(ram|램|메모리|memory)$/.test(l) ? 'RAM'
+      cat = /시스템\s*(팬|쿨러)|케이스\s*팬|쿨링\s*팬|^팬$|^fans?$/.test(l) ? '시스템팬' : /쿨러|cooler/.test(l) ? 'CPU쿨러' : /^(cpu|프로세서)$/.test(l) ? 'CPU' : /보드|m\/b|mainboard|motherboard/.test(l) ? '메인보드' : /^(ram|램|메모리|memory)$/.test(l) ? 'RAM'
         : /그래픽|vga|gpu/.test(l) ? '그래픽카드' : /ssd|저장|하드|storage/.test(l) ? 'SSD' : /파워|psu|power/.test(l) ? '파워서플라이' : /케이스|case/.test(l) ? '케이스' : '';
     }
     if (!cat) for (const [c, re] of CAT_HINTS) { if (re.test(rawLine)) { cat = c; break; } }
@@ -625,7 +631,7 @@ const PCC = (() => {
     const lines = String(text || '').split(/\r?\n|;/).map(l => l.trim()).map(l => (l === '' ? '§' : l))
       .filter(l => l === '§' || (l.length >= 2 && !isSummary(l) && (meaningful(l) || /^-{3,}$/.test(l))));
     // "메모리", "저장장치" 같은 칸 제목만 있는 줄은 다음 제품의 분류 힌트로 씀
-    const HEAD = [['CPU쿨러', /^(cpu\s*)?쿨러$|^cooler$/i], ['CPU', /^(cpu|프로세서)$/i], ['메인보드', /^(메인\s*보드|마더\s*보드|m\/b)$/i], ['RAM', /^(ram|램|메모리)$/i],
+    const HEAD = [['시스템팬', /^(시스템\s*(팬|쿨러)|케이스\s*팬|쿨링\s*팬|팬|fans?)$/i], ['CPU쿨러', /^(cpu\s*)?쿨러$|^cooler$/i], ['CPU', /^(cpu|프로세서)$/i], ['메인보드', /^(메인\s*보드|마더\s*보드|m\/b)$/i], ['RAM', /^(ram|램|메모리)$/i],
       ['그래픽카드', /^(그래픽\s*카드|vga|gpu)$/i], ['SSD', /^(ssd|저장\s*장치|스토리지)$/i], ['파워서플라이', /^(파워(\s*서플라이)?|psu)$/i], ['케이스', /^(케이스|case)$/i]];
     const STOP = /^(서비스|기타|os|운영\s*체제|a\/s|조립비?|배송|사은품|-{3,})$/i;
     const isHead = l => !!headCat(l) || STOP.test(squash(l)) || SKIPHEAD.test(squash(l).replace(/\s*\[[^\]]*\]$/, ''));
@@ -633,7 +639,7 @@ const PCC = (() => {
     // "프로세서 [CPU]", "그래픽카드 [VGA]", "MAINBOARD" 같은 칸 제목: 단어가 모두 부품 종류 이름이면 제목으로 봄
     const HEADWORD = { 'cpu': 'CPU', '프로세서': 'CPU', '쿨러': 'CPU쿨러', 'cooler': 'CPU쿨러', '메인보드': '메인보드', 'm/b': '메인보드', 'mainboard': '메인보드', 'motherboard': '메인보드',
       '그래픽카드': '그래픽카드', 'vga': '그래픽카드', 'gpu': '그래픽카드', '메모리': 'RAM', 'ram': 'RAM', 'memory': 'RAM', '저장장치': 'SSD', 'ssd': 'SSD', 'storage': 'SSD',
-      '케이스': '케이스', 'case': '케이스', '파워': '파워서플라이', 'power': '파워서플라이', 'psu': '파워서플라이' };
+      '케이스': '케이스', 'case': '케이스', '파워': '파워서플라이', 'power': '파워서플라이', 'psu': '파워서플라이', '팬': '시스템팬', 'fan': '시스템팬', '시스템팬': '시스템팬', '쿨링팬': '시스템팬' };
     const headCat = l => {
       const h = HEAD.find(([, re]) => re.test(squash(l))); if (h) return h[0];
       const ws = squash(l).toLowerCase().replace(/[\[\]()]/g, ' ').split(/\s+/).filter(Boolean);
@@ -2146,7 +2152,7 @@ const PCC = (() => {
   const CACHE_KEY = 'pcc_cache_v1', PARTIAL_KEY = 'pcc_partial_v1', BUILD_KEY = 'pcc_build_v1';
   const FAB_KEY = 'pcc_show_fab', KEY_KEY = 'pcc_shortcut';
   const CACHE_HOURS = 6;
-  const CATS = ['전체', 'CPU', '메인보드', 'RAM', '그래픽카드', 'SSD', '파워서플라이', '케이스', 'CPU쿨러'];
+  const CATS = ['전체', 'CPU', '메인보드', 'RAM', '그래픽카드', 'SSD', '파워서플라이', '케이스', 'CPU쿨러', '시스템팬'];
   const CAT_ORDER = CATS.slice(1);
 
   const fetchText = (url, timeout = 30000) => new Promise((resolve, reject) => {
@@ -2257,6 +2263,7 @@ const PCC = (() => {
   const NOTES_SHEET_URL = 'https://docs.google.com/spreadsheets/d/' + PCC.SHEET_ID + '/edit#gid=1908038046';
   // 스크립트 패치노트: 1.0 배포부터 기록 (판올림할 때 맨 위에 ['버전', '추가|수정|삭제', '내용'] 추가)
   const SCRIPT_NOTES = [
+    ['1.1.6', '추가', '시스템팬 분류: 검색·계산기·부품 비교에서 시스템팬 사용 (여러 제품·개수 담기, 1개입·3팩 등 가격 옵션). 데이터는 크롤러가 다나와 스펙까지 자동 수집'],
     ['1.1.5', '수정', '링크 압축 (견적 링크·견적 비교 링크 길이 단축, 예전 링크도 그대로 열림)'],
     ['1.1.4', '수정', '저장한 견적 비교의 상세 스펙 비교(이미지·링크): 램·SSD 최저가를 모든 용량 중 최저가가 아니라 견적에 담았던 용량 가격으로 비교 (용량은 제품 이름 옆에 표시, 같은 제품도 용량이 다르면 따로 비교)'],
     ['1.1.3', '수정', '부품 비교 레인 공유: "M.2 ○번 사용 시 M.2 ○번 x2"처럼 M.2끼리 영향을 주는 경우를 "저장장치끼리 공유"로 분류 (서브 슬롯 공유로 잘못 나오던 문제)'],
@@ -2627,7 +2634,7 @@ const PCC = (() => {
     if (!p) return null;
     let v = p.price;
     if (it.cat === 'RAM') { if (row.ramMode === 'same' && p.sameSpec != null) v = p.sameSpec; if (v != null) v *= (row.count || 1); }
-    if (it.cat === '그래픽카드' && v != null) v *= (row.count || 1);   // 듀얼 그래픽카드
+    if ((it.cat === '그래픽카드' || it.cat === '시스템팬') && v != null) v *= (row.count || 1);   // 듀얼 그래픽카드, 시스템팬 여러 개
     return v;
   }
   // 램 용량 표기: 패키지는 "32GB 패키지(16GB×2)", 일반 램은 "16GB × 2개"
@@ -2740,7 +2747,7 @@ const PCC = (() => {
   }
   // 화면은 그대로 두고 견적에만 담기 (부품 비교·파워 계산 탭용)
   function addQuiet(it) {
-    const one = !['RAM', 'SSD'].includes(it.cat);   // CPU·보드·그래픽카드·파워·케이스·쿨러는 한 개만: 같은 종류가 있으면 바꿈
+    const one = !['RAM', 'SSD', '시스템팬'].includes(it.cat);   // CPU·보드·그래픽카드·파워·케이스·쿨러는 한 개만: 같은 종류가 있으면 바꿈
     const k = one ? build.rows.findIndex(r => r.cat === it.cat) : -1;
     const row = makeRow(it);
     if (k >= 0) build.rows[k] = row; else build.rows.push(row);
@@ -3062,7 +3069,7 @@ const PCC = (() => {
       const parts = [it.name];
       if (opt && !it.name.includes(opt)) parts.push(opt);
       if (it.cat === 'RAM' && (r.count || 1) > 1) parts.push(PCC.isPkg(it) ? `× ${r.count}세트` : '× ' + r.count);   // 패키지는 이름에 '패키지'가 이미 있음
-      if (it.cat === '그래픽카드' && (r.count || 1) > 1) parts.push('× ' + r.count);
+      if ((it.cat === '그래픽카드' || it.cat === '시스템팬') && (r.count || 1) > 1) parts.push('× ' + r.count);
       const p = rowPrice(r);
       const clean = s => (/^(없음|x|-|해당\s*없음|불명|\s*)$/i.test(String(s || '').trim()) ? '' : String(s).trim());
       return { cat: it.cat, name: parts.join(' ') + (r.custom != null ? ' (가격 직접 입력)' : ''), price: p, perf: it.perf, rec: it.rec,
@@ -4645,6 +4652,11 @@ const PCC = (() => {
         sub.append(cs);
       }
     }
+    if (it.cat === '시스템팬') {   // 시스템팬 개수 (옵션이 3팩이면 3팩 × 개수)
+      const cs = el('select', { title: '시스템팬 개수 (고른 옵션 단위)' }, Array.from({ length: 10 }, (_, i) => i + 1).map(n => el('option', { value: n, selected: n === (row.count || 1), text: n + '개' })));
+      cs.addEventListener('change', () => { row.count = Number(cs.value); saveBuild(); render(); });
+      sub.append(cs);
+    }
     if (it.cat === 'RAM') {
       const pk = PCC.isPkg(it);
       const cs = el('select', { title: pk ? '세트 수 (패키지 한 세트 = 램 ' + PCC.PKG_STICKS + '개)' : '개수' }, (pk ? [1, 2] : [1, 2, 4]).map(n => el('option', { value: n, selected: n === row.count, text: n + (pk ? '세트' : '개') })));
@@ -4710,7 +4722,7 @@ const PCC = (() => {
   // '파워 계산' 탭: 계산기 탭의 견적으로 계산
   // 파워 계산 탭에서 부품 바로 담기: 검색 → 결과 누르면 견적에 담음 (계산기 견적과 같은 견적)
   function powerPicker() {
-    const PCATS = ['전체', 'CPU', '그래픽카드', '메인보드', 'CPU쿨러', '케이스', '파워서플라이', 'RAM', 'SSD'];
+    const PCATS = ['전체', 'CPU', '그래픽카드', '메인보드', 'CPU쿨러', '케이스', '파워서플라이', 'RAM', 'SSD', '시스템팬'];
     state.pwCat = state.pwCat || '전체';
     const sel = el('select', { style: 'height:28px' }, PCATS.map(c => el('option', { value: c, selected: c === state.pwCat, text: c })));
     const inp = el('input', { type: 'search', placeholder: '부품 이름 (예: 9800X3D, 5070)', value: state.pwQ || '', style: 'flex:1;min-width:120px;height:28px;box-sizing:border-box' });
