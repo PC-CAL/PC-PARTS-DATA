@@ -232,6 +232,11 @@ def score(f):
 PACK_RE = re.compile(r"\s*\(([^()]*(?:팩|개입|\d+개|블랙|화이트|black|white)[^()]*)\)\s*$", re.I)
 
 
+# 유통사만 다른 같은 제품은 한 줄로 (옵션별 최저가). 해외구매·벌크는 제외 (12/1 결정)
+DIST_RE = re.compile(r"\s+(서린|3RSYS|데이븐|마이크로닉스|브라보텍|대원씨티에스|인텍앤컴퍼니|피씨디렉트|아이보라|STCOM|제이씨현|웨이코스|코잇)$")
+EXCLUDE_RE = re.compile(r"해외구매|벌크")
+
+
 def split_name(name):
     """'ARCTIC P12 Pro PST (5팩, 블랙)' → ('ARCTIC P12 Pro PST', '5팩, 블랙')"""
     name = re.sub(r"\s+", " ", name or "").strip()
@@ -296,7 +301,10 @@ def main():
     groups = {}
     for r in prices:
         raw_name, opt = (r.get("Name") or "").strip(), (r.get("Option") or "").strip()
+        if EXCLUDE_RE.search(raw_name) or EXCLUDE_RE.search(opt):
+            continue
         base, from_name = split_name(raw_name)
+        base = DIST_RE.sub("", base).strip()
         opt_label = ", ".join(x for x in (from_name, opt) if x) or "기본"
         try:
             price = int(re.sub(r"\D", "", r.get("Price") or "") or 0)
@@ -349,9 +357,14 @@ def main():
                      ", ".join(f["extra"]) or "없음", f["warranty"], "없음", ", ".join(plus) or "없음", ", ".join(minus) or "없음",
                      perf, rec, PAGE_URL.format(g["code"]) if g.get("code") else "", price_txt, ", ".join(dict.fromkeys(notes))])
 
+    # 정렬: 크기(120 → 140 → 나머지 작은 크기부터, 크기 모름은 맨 뒤), 같은 크기 안에서는 이름 숫자 → 영문 → 한글 순
+    def name_key(t):
+        return [(0 if ch.isdigit() else 1 if ch.isascii() else 2, ch.lower()) for ch in t]
+
     def size_key(r):
         n = numv(r[0])
-        return (0 if n in (120.0, 140.0) else 1, -(n or 0), r[1].lower())
+        grp = 0 if n == 120.0 else 1 if n == 140.0 else 2 if n else 3
+        return (grp, n or 0, name_key(r[1]))
     rows.sort(key=size_key)
     with open(DATA / "FanList.csv", "w", encoding="utf-8", newline="") as fp:
         w = csv.writer(fp); w.writerow(HEAD); w.writerow(DESC); w.writerows(rows)
