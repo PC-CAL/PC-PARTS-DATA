@@ -449,7 +449,10 @@ def main():
         if f.get("conn") in ("4핀", "3-4핀") and "PWM" not in f["extra"]:
             f["extra"] = ["PWM"] + f["extra"]
         # LCD는 화면 크기까지: 리안리 FLEX 1.8", 그 외 1.6" (12/1)
-        f["extra"] = [('1.8" LCD' if "FLEX" in base.upper() else '1.6" LCD') if e == "LCD" else e for e in f["extra"]]
+        if re.search(r"\bLCD\b", base, re.I) and "LCD" not in f["extra"]:
+            f["extra"].append("LCD")
+        lcd = ('1.8" LCD' if "FLEX" in base.upper() else '1.6" LCD') if base.startswith("리안리") else "LCD"
+        f["extra"] = [lcd if e == "LCD" else e for e in f["extra"]]
         issue = ("베어링 드르륵 소음 불량 사례 다수 (TL 시리즈)"
                  if re.match(r"리안리 UNI FAN TL\b", base) else "없음")
         perf, rec, plus, minus, n2 = score(f, TH)   # 채운 값으로 계산
