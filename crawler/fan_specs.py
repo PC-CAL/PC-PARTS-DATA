@@ -311,11 +311,11 @@ def score(f, th=None):
             perf = max(1, min(10, round(perf, 1)))
             if ac > 0 or (rc or 0) > 0: plus.append("높은 풍량")
             if ap > 0 or (rp or 0) > 0: plus.append("높은 풍압")
-            if (rn or 0) > 0: plus.append("조용함")
+            if (rn or 0) > 0: plus.append("RPM 대비 조용함" if an < 0 else "조용함")   # 최대 소음이 높으면 구분 (12/2)
             if noise is None: minus.append("소음 불명")   # 소음 미공개는 시끄러움과 같게 봄 (12/1)
             elif (rn or 0) < 0: minus.append("시끄러움")
             elif an < 0:   # 최대 소음만 높고 RPM 대비로는 평범 → 감점 대신 비고 (12/2)
-                notes.append("최대 소음 높음 (RPM 대비는 평범)")
+                notes.append("최대 소음 높음" + (" (RPM 대비는 조용)" if (rn or 0) > 0 else " (RPM 대비는 평범)"))
             # 효율 세 항목이 모두 최상위면 제조사 스펙 과장 의심 (점수는 그대로)
             if (rc or 0) >= 1 and (rp or 0) >= 1 and (rn or 0) > 0:
                 notes.append("스펙 과장 의심 (실측 확인 필요)")
@@ -337,7 +337,7 @@ def score(f, th=None):
         else:
             bad = sum([three_pin or sleeve, perf != "" and perf <= 4, "시끄러움" in minus or "소음 불명" in minus])
             feats = [e for e in f["extra"] if e not in ("PWM", "리버스(역방향)")]
-            good = not (three_pin or sleeve) and (perf != "" and perf >= 7 or ("조용함" in plus and perf != "" and perf >= 6) or len(feats) >= 2)   # 조용함만으로는 성능 6 이상일 때 (12/2)
+            good = not (three_pin or sleeve) and (perf != "" and perf >= 7 or (any("조용함" in x for x in plus) and perf != "" and perf >= 6) or len(feats) >= 2)   # 조용함만으로는 성능 6 이상일 때 (12/2)
             rec = 2 if bad >= 2 else 4 if bad == 1 else (10 if good and perf >= 8.5 else 8 if good else 6)
     fmt = lambda v: ("" if v == "" else (str(int(v)) if float(v).is_integer() else f"{v:.1f}"))
     return fmt(perf), fmt(rec), plus, minus, notes
