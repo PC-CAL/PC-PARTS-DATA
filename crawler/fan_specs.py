@@ -324,6 +324,8 @@ def score(f, th=None):
     if sleeve: minus.append("슬리브 베어링")
     if years is not None and years >= 5: plus.append(f"보증 {int(years)}년")
     if "데이지체인" in f["extra"]: plus.append("데이지체인")
+    lcd = next((e for e in f["extra"] if "LCD" in e), None)
+    if lcd: plus.append(lcd)   # LCD 팬은 가점 요소에 화면 크기째로 (12/2)
     # 추천(12/1): 0/2/4/6/8/10 단계. 기본 6
     #  0: 수치 미공개 / 2: 감점 조건 2개 이상 / 4: 감점 조건 1개 (3핀·슬리브, 성능 4 이하, 시끄러움)
     #  8: 3핀·슬리브 아님(필수) + [성능 7 이상 / 조용함 / 부가기능 2개 이상(PWM·리버스 제외)] 중 하나
