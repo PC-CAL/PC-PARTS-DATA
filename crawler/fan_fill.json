@@ -4,7 +4,15 @@
   "NOCTUA": "6년 (제조사 보증)",
   "ARCTIC": "6년 (제조사 보증)"
  },
- "products": {},
+ "products": {
+  "NOCTUA NF-A14 ULN": {
+   "rpm": "800RPM",
+   "cfm": "46.97CFM",
+   "press": "0.69mmH₂O",
+   "noise": "11.9dBA",
+   "conn": "3핀"
+  }
+ },
  "rec10": [
   "^리안리 UNI FAN TL\\b",
   "^NOCTUA "

@@ -407,13 +407,24 @@ def main():
     log(f"스펙 있음 {len(groups) - missing}개 / 없음 {missing}개 (없는 제품은 PC에서 --fetch로 수집)")
 
 
+    def fill_for(base):
+        """웹 보충값. 없으면 색만 다른 녹투아 chromax 제품은 원래 모델 스펙을 그대로 씀 (12/1)"""
+        if base in FILL.get("products", {}):
+            return FILL["products"][base]
+        if "chromax" in base.lower():
+            sib = re.sub(r"\s*chromax[\w.]*", "", base, flags=re.I).strip()
+            info = cache.get(groups.get(sib, {}).get("code", ""), {}).get("info")
+            if info:
+                return {k: v for k, v in spec_fields(info).items() if v}
+        return {}
+
     # 성능 점수용 분포 (웹 보충값 포함, 크기별)
     pre = []
     for base, g in groups.items():
         info = cache.get(g.get("code", ""), {}).get("info")
         if info:
             ff = spec_fields(info)
-            fill = FILL["products"].get(base, {})
+            fill = fill_for(base)
             for k in ("cfm", "press", "noise"):
                 if not ff.get(k): ff[k] = fill.get(k, "")
             ff["size"] = (re.search(r"\d+(?:\.\d+)?", ff["size"] or "") or [None])[0] or ""
@@ -439,7 +450,7 @@ def main():
         if len(colors) > 1:
             notes.append("페이지 하단에서 색상 선택 가능")
         # 웹에서 찾은 값(fan_fill.json)으로 빈 칸 채우기 → 그래도 없으면 '불명'
-        fill = FILL["products"].get(base, {})
+        fill = fill_for(base)
         brand = base.split()[0] if base else ""
         for k in ("thick", "rpm", "cfm", "press", "noise", "bearing", "conn", "warranty"):
             if not f.get(k):
@@ -458,6 +469,10 @@ def main():
         perf, rec, plus, minus, n2 = score(f, TH)   # 채운 값으로 계산
         # 대체제 없는 제품(fan_fill.json rec10)은 감점 없이 8점이면 10점 (12/1)
         if rec == "8" and any(re.search(p, base) for p in FILL.get("rec10", [])):
+            rec = "10"
+        # 리안리 TL Wireless·FLEX(비LCD 포함)는 고RPM이라 시끄러움이 잡혀도 감점 대신 10점 (단종된 일반 TL은 제외)
+        if re.match(r"리안리 UNI FAN TL\b.*(Wireless|FLEX)", base) and "시끄러움" in minus and rec == "4" \
+                and "3핀(DC)" not in minus and "슬리브 베어링" not in minus and perf and float(perf) > 4:
             rec = "10"
         notes = n2 + notes
         for k in ("thick", "rpm", "cfm", "press", "noise", "bearing", "conn", "warranty", "led"):
