@@ -288,6 +288,7 @@ const PCC = (() => {
         return cap ? [{ opt: cap, price: all[cap] !== undefined ? all[cap] : null }] : list(all);
       }
       case '케이스': return list(P[it.name]);
+      case '시스템팬': return list(P[it.name]);   // 확장 데이터 '시스템팬' 줄 (시스템팬 CSV 탭)
       case 'CPU쿨러': return list(P[strip('CPU쿨러', it.name)] || P[it.name]);
       case 'RAM': {
         const base = strip('RAM', it.name);
@@ -2071,4 +2072,3 @@ const PCC = (() => {
   }
   return { compareRows, partId, specPairsFor, ramCapText, SPEC_KEYS, BIOS_MARK, SHEET_ID, SUMMARY_TAB, PARTS, GPU_CHIP_ORDER, gpuChipRank, pkgSticks, sticksFor, FIELD_META, rankOf, ramCapView, coolerSocketOk, m2Heatsinks, laneClass, chipRank, LANE_ORDER, askSpec, averageScores, checkBuild, psuCalc, psuTier, psuWatt, gpuPsuRec, PSU_W, mbForm, isPkg, ramPack, PKG_STICKS, cpuSocket, radFits, psuEps, psuPcie, fetchAll, buildDb, search, parseCsv, num, matchText, matchLine, parseLine, looksLikePart, wordsToText };
 })();
-

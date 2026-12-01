@@ -314,10 +314,10 @@ def load_cache():
 
 
 HEAD = ["크기", "제품명", "제품 별명", "팬 두께", "최대 RPM", "최대 풍량", "풍압", "최대 소음", "베어링", "커넥터", "LED",
-        "부가기능", "보증 기간", "이슈", "가점 요소", "감점 요소", "성능", "추천", "다나와 링크", "비고", "가격 옵션"]
+        "부가기능", "보증 기간", "이슈", "가점 요소", "감점 요소", "성능", "추천", "다나와 링크", "비고"]
 DESC = ["팬 크기", "제품 풀네임", "검색용 별명", "팬 두께", "최대 팬속도", "최대 풍량(CFM)", "풍압(mmH₂O)", "최대 소음(dBA)",
         "베어링", "팬 커넥터", "LED", "PWM·데이지체인 등", "A/S 기간", "이슈", "가점 요소", "감점 요소",
-        "10점 만점 (기준 논의 중)", "10점 만점 (기준 논의 중)", "다나와 링크", "비고", "옵션=가격 | 옵션=가격 (크롤링 자동, 숨김 열 · 스크립트 가격용)"]
+        "10점 만점 (기준 논의 중)", "10점 만점 (기준 논의 중)", "다나와 링크", "비고"]
 
 
 def main():
@@ -371,6 +371,7 @@ def main():
 
     # 시트 표
     rows = []
+    price_rows = []   # '시스템팬 CSV' 탭용: 제품명(유통사 뗀 이름) | 옵션 | 가격 → 확장 데이터 최저가 표로 들어감
     for base, g in groups.items():
         info = cache.get(g.get("code", ""), {}).get("info")
         f = spec_fields(info) if info else None
@@ -400,7 +401,8 @@ def main():
         size_txt = (f"{float(m.group()):g}mm" if m else "기타")   # '120mm 이상', '120mm(120x122.1mm)' → 120mm
         rows.append([size_txt, base, make_alias(base), f["thick"], f["rpm"], f["cfm"], f["press"], f["noise"], f["bearing"], f["conn"], f["led"],
                      ", ".join(f["extra"]) or "없음", f["warranty"], "없음", ", ".join(plus) or "없음", ", ".join(minus) or "없음",
-                     "", "", PAGE_URL.format(g["code"]) if g.get("code") else "", ", ".join(dict.fromkeys(notes)), price_txt])
+                     "", "", PAGE_URL.format(g["code"]) if g.get("code") else "", ", ".join(dict.fromkeys(notes))])
+        price_rows.extend([base, o, p] for o, p in opts)
 
     # 정렬: 크기(120 → 140 → 나머지 작은 크기부터, 크기 모름은 맨 뒤), 같은 크기 안에서는 이름 숫자 → 영문 → 한글 순
     def name_key(t):
@@ -420,6 +422,9 @@ def main():
     with open(DATA / "FanList.csv", "w", encoding="utf-8", newline="") as fp:
         w = csv.writer(fp); w.writerow(HEAD); w.writerow(DESC); w.writerows(rows)
     log(f"FanList.csv {len(rows)}개 제품 저장")
+    with open(DATA / "FanPrice.csv", "w", encoding="utf-8", newline="") as fp:
+        w = csv.writer(fp); w.writerow(["Name", "Option", "Price"]); w.writerows(price_rows)
+    log(f"FanPrice.csv {len(price_rows)}행 저장")
     summ = BASE / "crawl_summary.txt"
     if summ.exists():
         summ.write_text(summ.read_text(encoding="utf-8") + f" · 시스템팬 {len(rows)}개(스펙 없음 {missing})", encoding="utf-8")

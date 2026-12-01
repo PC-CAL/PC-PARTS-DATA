@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기
 // @namespace    https://docs.google.com/spreadsheets/d/1BzS5KSx11k-oaLxc37x33lahjWviZfCqObnbBw54D0I
-// @version      1.1.6
+// @version      1.1.7
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
 // @license      MIT
 // @match        *://*/*
@@ -362,6 +362,7 @@ const PCC = (() => {
         return cap ? [{ opt: cap, price: all[cap] !== undefined ? all[cap] : null }] : list(all);
       }
       case '케이스': return list(P[it.name]);
+      case '시스템팬': return list(P[it.name]);   // 확장 데이터 '시스템팬' 줄 (시스템팬 CSV 탭)
       case 'CPU쿨러': return list(P[strip('CPU쿨러', it.name)] || P[it.name]);
       case 'RAM': {
         const base = strip('RAM', it.name);
@@ -2263,6 +2264,7 @@ const PCC = (() => {
   const NOTES_SHEET_URL = 'https://docs.google.com/spreadsheets/d/' + PCC.SHEET_ID + '/edit#gid=1908038046';
   // 스크립트 패치노트: 1.0 배포부터 기록 (판올림할 때 맨 위에 ['버전', '추가|수정|삭제', '내용'] 추가)
   const SCRIPT_NOTES = [
+    ['1.1.7', '수정', '시스템팬 가격을 다른 부품처럼 확장 데이터(시스템팬 CSV 탭)에서 읽음. 옵션 기본값은 블랙 낱개'],
     ['1.1.6', '추가', '시스템팬 분류: 검색·계산기·부품 비교에서 시스템팬 사용 (여러 제품·개수 담기, 1개입·3팩 등 가격 옵션). 데이터는 크롤러가 다나와 스펙까지 자동 수집'],
     ['1.1.5', '수정', '링크 압축 (견적 링크·견적 비교 링크 길이 단축, 예전 링크도 그대로 열림)'],
     ['1.1.4', '수정', '저장한 견적 비교의 상세 스펙 비교(이미지·링크): 램·SSD 최저가를 모든 용량 중 최저가가 아니라 견적에 담았던 용량 가격으로 비교 (용량은 제품 이름 옆에 표시, 같은 제품도 용량이 다르면 따로 비교)'],
@@ -2615,13 +2617,14 @@ const PCC = (() => {
     const ps = it.prices;
     if (it.cat === 'SSD') return ps[0] ? ps[0].opt : '';
     if (cap && (it.cat === 'RAM')) return cap;                       // 품절이어도 요청한 용량 유지
-    if (color && (it.cat === '케이스' || it.cat === 'CPU쿨러')) {
+    if (color && (it.cat === '케이스' || it.cat === 'CPU쿨러' || it.cat === '시스템팬')) {
       const m = ps.find(p => p.opt.includes(color)); return m ? m.opt : color;   // 없으면 요청한 색상 유지
     }
     if (!ps.length) return '';
     // 색상이 안 적혀 있으면 블랙(기본 색) 쪽을 먼저 고름
-    if (!color && (it.cat === '케이스' || it.cat === 'CPU쿨러')) {
-      const blk = ps.find(p => /블랙|black/i.test(p.opt) && p.price !== null) || ps.find(p => /블랙|black/i.test(p.opt));
+    if (!color && (it.cat === '케이스' || it.cat === 'CPU쿨러' || it.cat === '시스템팬')) {
+      const single = p => it.cat !== '시스템팬' || !/(^|\D)([2-9]|\d{2,})\s*(개|팩)/.test(p.opt);   // 시스템팬은 낱개(1개) 옵션 먼저
+      const blk = ps.find(p => /블랙|black/i.test(p.opt) && p.price !== null && single(p)) || ps.find(p => /블랙|black/i.test(p.opt) && p.price !== null) || ps.find(p => /블랙|black/i.test(p.opt));
       if (blk) return blk.opt;
     }
     const priced = ps.filter(p => p.price !== null);
