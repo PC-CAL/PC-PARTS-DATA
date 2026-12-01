@@ -38,11 +38,13 @@
   },
   "ARCTIC BioniX P12 A-RGB": {
    "noise": "40dBA",
-   "note": "소음: Cybenetics 실측"
+   "note": "소음·풍압: Cybenetics 실측",
+   "press": "7.12mmH₂O"
   },
   "ARCTIC BioniX P14 A-RGB": {
    "noise": "39.5dBA",
-   "note": "소음: Cybenetics 실측"
+   "note": "소음·풍압: Cybenetics 실측",
+   "press": "5.73mmH₂O"
   },
   "ARCTIC P12 Slim PWM PST": {
    "noise": "29.5dBA",
