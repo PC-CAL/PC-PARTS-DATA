@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기
 // @namespace    https://docs.google.com/spreadsheets/d/1BzS5KSx11k-oaLxc37x33lahjWviZfCqObnbBw54D0I
-// @version      1.1.3
+// @version      1.1.4
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
 // @license      MIT
 // @match        *://*/*
@@ -2102,9 +2102,11 @@ const PCC = (() => {
 
   // ----- 부품 비교표 데이터 (스크립트 화면·이미지·공유 페이지 공용, 11/30) -----
   // 결과: [{ label, txt: [...], differ, best: Set(열 번호) }]
-  function compareRows(items, onlyDiff) {
+  // opts[i]: 견적에 담았던 옵션(램·SSD 용량 등). 있으면 그 옵션 가격으로, 없으면 모든 옵션 중 최저가로 비교
+  function compareRows(items, onlyDiff, opts) {
     const wonF = p => Math.round(p).toLocaleString('ko-KR') + '원';
-    const minP = it => { const ps = it.prices.map(p => p.price).filter(p => p !== null); return ps.length ? Math.min(...ps) : null; };
+    const optOf = i => (opts && opts[i] && items[i].prices.some(p => p.opt === opts[i])) ? opts[i] : '';
+    const minP = (it, i) => { const o = optOf(i); if (o) { const p = it.prices.find(x => x.opt === o); return p ? p.price : null; } const ps = it.prices.map(p => p.price).filter(p => p !== null); return ps.length ? Math.min(...ps) : null; };
     const allOf = (it, h) => { const s = (it.allSpecs || it.specs).find(([k]) => k === h); return s ? s[1] : ''; };
     const out = [];
     const row = (label, vals, best, fmt) => {
@@ -2118,7 +2120,7 @@ const PCC = (() => {
       }
       out.push({ label, txt, differ, best: bestIdx });
     };
-    row('최저가', items.map(minP), { dir: 'min', score: v => (v == null ? null : Number(v)) }, (p, i) => (p == null ? '가격 없음' : wonF(p) + (items[i].prices.length > 1 ? '~' : '')));
+    row('최저가', items.map(minP), { dir: 'min', score: v => (v == null ? null : Number(v)) }, (p, i) => (p == null ? '가격 없음' : wonF(p) + (optOf(i) ? ` (${optOf(i)})` : items[i].prices.length > 1 ? '~' : '')));
     if (items[0].cat !== '케이스') { row('성능 점수', items.map(it => it.perf), { dir: 'max', score: v => (v == null || v === '' ? null : parseFloat(v)) }); row('추천 점수', items.map(it => it.rec), { dir: 'max', score: v => (v == null || v === '' ? null : parseFloat(v)) }); }
     row('이슈', items.map(it => it.issue || '없음')); row('가점 요소', items.map(it => it.plus || '없음')); row('감점 요소', items.map(it => it.minus || '없음'));
     const heads = [];
@@ -2255,6 +2257,7 @@ const PCC = (() => {
   const NOTES_SHEET_URL = 'https://docs.google.com/spreadsheets/d/' + PCC.SHEET_ID + '/edit#gid=1908038046';
   // 스크립트 패치노트: 1.0 배포부터 기록 (판올림할 때 맨 위에 ['버전', '추가|수정|삭제', '내용'] 추가)
   const SCRIPT_NOTES = [
+    ['1.1.4', '수정', '저장한 견적 비교의 상세 스펙 비교(이미지·링크): 램·SSD 최저가를 모든 용량 중 최저가가 아니라 견적에 담았던 용량 가격으로 비교 (용량은 제품 이름 옆에 표시, 같은 제품도 용량이 다르면 따로 비교)'],
     ['1.1.3', '수정', '부품 비교 레인 공유: "M.2 ○번 사용 시 M.2 ○번 x2"처럼 M.2끼리 영향을 주는 경우를 "저장장치끼리 공유"로 분류 (서브 슬롯 공유로 잘못 나오던 문제)'],
     ['1.1.2', '수정', '견적 상세 스펙(화면·텍스트·이미지 복사, 견적 링크 공유)에 이슈·가점 요소·감점 요소가 빠져 있던 문제: 각 부품 스펙 맨 앞에 표시'],
     ['1.1.1', '수정', '데이터 받기 안정화: GitHub 데이터 받기 제한 시간 90초·최대 3번 시도, 실패해도 저장된 데이터가 있으면 구글 시트로 넘어가지 않고 그대로 표시(○시간 전 데이터 안내) → "구글이 요청을 제한해서 대기 중"이 거의 안 뜸'],
@@ -3434,20 +3437,22 @@ const PCC = (() => {
     const url = SHARE_PAGE + '?p=' + PCC.partId(keyOf(it));
     shareResult(url, copyText(url), 0, { title: '부품 상세 스펙 링크', note: '이 링크는 만료되지 않고, 열 때마다 최신 가격·스펙을 보여 줍니다.' });
   }
-  function compareLink(items) {
-    const url = SHARE_PAGE + '?c=' + items.map(it => PCC.partId(keyOf(it))).join(',');
+  function compareLink(items, opts = items.opts) {
+    // 옵션(램·SSD 용량)이 있으면 'ID~옵션'으로 담아서 공유 페이지도 그 용량 가격으로 비교
+    const url = SHARE_PAGE + '?c=' + items.map((it, i) => PCC.partId(keyOf(it)) + ((opts || [])[i] ? '~' + encodeURIComponent(opts[i]) : '')).join(',');
     shareResult(url, copyText(url), 0, { title: '부품 비교표 링크', note: '이 링크는 만료되지 않고, 열 때마다 최신 가격·스펙으로 비교표를 그립니다.' });
   }
   // 부품 비교표 이미지: 분류별 표 (첫 열 항목 이름, 나머지 열 제품), 가장 좋은 값 초록, 다른 항목 굵게
-  function compareCanvas(items, onlyDiff) {
+  function compareCanvas(items, onlyDiff, opts = items.opts) {
     const S = 2, pad = 24, keyW = 150, n = Math.max(...CAT_ORDER.map(c => items.filter(it => it.cat === c).length)), colW = n >= 5 ? 190 : n >= 3 ? 230 : 300;
     const W = pad * 2 + keyW + colW * n;
     const font = (w, sz) => `${w} ${sz * S}px 'Malgun Gothic','Apple SD Gothic Neo','Pretendard',sans-serif`;
     const tmp = document.createElement('canvas').getContext('2d');
     const wrap = (t, width, size, w = '') => { tmp.font = font(w, size); const out = []; let line = ''; for (const ch of String(t)) { if (tmp.measureText(line + ch).width / S > width && line) { out.push(line); line = ch; } else line += ch; } if (line) out.push(line); return out.length ? out : ['']; };
-    const groups = CAT_ORDER.map(cat => items.filter(it => it.cat === cat)).filter(g => g.length).map(g => {
-      const head = g.map(it => wrap(it.name, colW - 12, 13, 'bold'));
-      const rows = PCC.compareRows(g, onlyDiff && g.length > 1).map(r => ({ r, k: wrap(r.label, keyW - 10, 12, 'bold'), v: r.txt.map(t => wrap(t, colW - 12, 12)) }));
+    const groups = CAT_ORDER.map(cat => items.map((it, i) => ({ it, o: (opts || [])[i] || '' })).filter(x => x.it.cat === cat)).filter(g => g.length).map(gx => {
+      const g = gx.map(x => x.it), go = gx.map(x => x.o);
+      const head = gx.map(x => wrap(x.it.name + (x.o && !x.it.name.includes(x.o) ? ' ' + x.o : ''), colW - 12, 13, 'bold'));
+      const rows = PCC.compareRows(g, onlyDiff && g.length > 1, go).map(r => ({ r, k: wrap(r.label, keyW - 10, 12, 'bold'), v: r.txt.map(t => wrap(t, colW - 12, 12)) }));
       rows.forEach(x => { x.h = Math.max(x.k.length, ...x.v.map(v => v.length)) * 17 + 10; });
       const hh = Math.max(...head.map(h => h.length)) * 19 + 16;
       return { g, head, rows, hh, h: hh + rows.reduce((a, x) => a + x.h, 0) };
@@ -4458,7 +4463,9 @@ const PCC = (() => {
     return c;
   }
   // 상세 스펙 비교에 쓸 부품: 견적들에 들어 있는 부품 (같은 부품은 한 번만)
-  const estSpecItems = stats => { const seen = new Set(), out = []; for (const cat of CAT_ORDER) stats.forEach(st => st.rows.filter(r => r.cat === cat).forEach(r => { if (!seen.has(r.key)) { seen.add(r.key); out.push(byKey.get(r.key)); } })); return out; };
+  // 램·SSD는 견적에 담았던 용량(옵션)도 함께 기억 → 최저가를 그 용량 기준으로 비교 (같은 제품이라도 용량이 다르면 따로)
+  const capCat = cat => cat === 'RAM' || cat === 'SSD';
+  const estSpecItems = stats => { const seen = new Set(), out = [], opts = []; for (const cat of CAT_ORDER) stats.forEach(st => st.rows.filter(r => r.cat === cat).forEach(r => { const o = capCat(cat) ? (r.opt || '') : '', k = r.key + '|' + o; if (!seen.has(k) && byKey.get(r.key)) { seen.add(k); out.push(byKey.get(r.key)); opts.push(o); } })); out.opts = opts; return out; };
   async function canvasOut(c, how, name, label) {
     const blob = await toBlob(c), save = () => download(blob, `${name}_${stamp()}.png`);
     if (how === 'copy') {

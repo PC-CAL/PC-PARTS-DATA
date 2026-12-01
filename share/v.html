@@ -110,7 +110,8 @@
         };
         draw(false); return;
       }
-      var ids = qs.get('c').split(',').slice(0, 12), items = ids.map(function (k) { return byId.get(k); }).filter(Boolean);
+      // 'ID~옵션': 견적에 담았던 램·SSD 용량 → 최저가를 그 용량 기준으로
+      var ids = qs.get('c').split(',').slice(0, 12), picked = ids.map(function (k) { var a = k.split('~'); return { it: byId.get(a[0]), o: a[1] ? decodeURIComponent(a[1]) : '' }; }).filter(function (x) { return x.it; }), items = picked.map(function (x) { return x.it; });
       if (!items.length) return fail('비교할 부품을 찾지 못했습니다. 시트에서 제품 이름이 바뀌었거나 삭제됐을 수 있어요.');
       document.getElementById('ttl').textContent = '부품 비교'; document.title = '부품 비교 · 완본체 부품 계산기';
       document.getElementById('sub').textContent = '완본체 부품 계산기 · 가격은 지금 다나와 최저가 기준';
@@ -118,9 +119,10 @@
       var drawC = function (only) {
         var h = '<div class="seg"><button data-o="0" class="' + (only ? '' : 'on') + '">모든 항목</button><button data-o="1" class="' + (only ? 'on' : '') + '">다른 항목만</button></div>';
         cats.forEach(function (cat) {
-          var g = items.filter(function (x) { return x.cat === cat; }); if (!g.length) return;
-          h += '<table class="cmp" style="margin-bottom:16px"><tr><th>' + esc(cat) + '</th>' + g.map(function (x) { return '<th>' + esc(x.name) + '</th>'; }).join('') + '</tr>' +
-            PCC.compareRows(g, only && g.length > 1).map(function (r) { return '<tr class="' + (r.differ ? 'drow' : '') + '"><th>' + esc(r.label) + '</th>' + r.txt.map(function (t, i) { return '<td class="' + (r.best.has(i) ? 'best' : '') + '">' + esc(t) + '</td>'; }).join('') + '</tr>'; }).join('') + '</table>';
+          var gx = picked.filter(function (x) { return x.it.cat === cat; }); if (!gx.length) return;
+          var g = gx.map(function (x) { return x.it; }), go = gx.map(function (x) { return x.o; });
+          h += '<table class="cmp" style="margin-bottom:16px"><tr><th>' + esc(cat) + '</th>' + gx.map(function (x) { return '<th>' + esc(x.it.name + (x.o && x.it.name.indexOf(x.o) < 0 ? ' ' + x.o : '')) + '</th>'; }).join('') + '</tr>' +
+            PCC.compareRows(g, only && g.length > 1, go).map(function (r) { return '<tr class="' + (r.differ ? 'drow' : '') + '"><th>' + esc(r.label) + '</th>' + r.txt.map(function (t, i) { return '<td class="' + (r.best.has(i) ? 'best' : '') + '">' + esc(t) + '</td>'; }).join('') + '</tr>'; }).join('') + '</table>';
         });
         box.innerHTML = h + '<div class="meta">초록: 가장 좋은 값 · 굵게: 제품마다 다른 항목 · 다나와 가격 갱신 ' + esc(date0) + (items.length < ids.length ? ' · 찾지 못한 부품 ' + (ids.length - items.length) + '개' : '') + '</div>';
         box.querySelectorAll('.seg button').forEach(function (b) { b.onclick = function () { drawC(b.dataset.o === '1'); }; });
