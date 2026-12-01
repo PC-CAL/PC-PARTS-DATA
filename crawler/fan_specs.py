@@ -284,7 +284,7 @@ HEAD = ["크기", "제품명", "제품 별명", "팬 두께", "최대 RPM", "최
         "부가기능", "보증 기간", "이슈", "가점 요소", "감점 요소", "성능", "추천", "다나와 링크", "가격 옵션", "비고"]
 DESC = ["팬 크기", "제품 풀네임", "검색용 별명", "팬 두께", "최대 팬속도", "최대 풍량(CFM)", "풍압(mmH₂O)", "최대 소음(dBA)",
         "베어링", "팬 커넥터", "LED", "PWM·데이지체인 등", "A/S 기간", "이슈", "가점 요소", "감점 요소",
-        "10점 만점 (120/140mm만, 자동)", "10점 만점 (자동, 10점은 수정 탭에서)", "다나와 링크", "옵션=가격 | 옵션=가격 (크롤링 자동)", "비고"]
+        "10점 만점 (기준 논의 중)", "10점 만점 (기준 논의 중)", "다나와 링크", "옵션=가격 | 옵션=가격 (크롤링 자동)", "비고"]
 
 
 def main():
@@ -355,7 +355,7 @@ def main():
         size_txt = f["size"] or "기타"
         rows.append([size_txt, base, base, f["thick"], f["rpm"], f["cfm"], f["press"], f["noise"], f["bearing"], f["conn"], f["led"],
                      ", ".join(f["extra"]) or "없음", f["warranty"], "없음", ", ".join(plus) or "없음", ", ".join(minus) or "없음",
-                     perf, rec, PAGE_URL.format(g["code"]) if g.get("code") else "", price_txt, ", ".join(dict.fromkeys(notes))])
+                     "", "", PAGE_URL.format(g["code"]) if g.get("code") else "", price_txt, ", ".join(dict.fromkeys(notes))])
 
     # 정렬: 크기(120 → 140 → 나머지 작은 크기부터, 크기 모름은 맨 뒤), 같은 크기 안에서는 이름 숫자 → 영문 → 한글 순
     def name_key(t):
