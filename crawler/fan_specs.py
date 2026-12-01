@@ -245,8 +245,10 @@ def score(f, th=None):
     if size in SCORE_SIZES:
         if cfm is None and press is None:
             notes.append("수치 미공개"); minus.append("수치 미공개")
+            perf = 4   # 수치 미공개는 4점 고정 (12/1)
         else:
-            bc, bp, bn = band("cfm", cfm), band("press", press), band("noise", noise, low_good=True)
+            # 풍량·풍압 배점 2배 (±1/±2), 소음은 ±0.5 유지 (12/1)
+            bc, bp, bn = 2 * band("cfm", cfm), 2 * band("press", press), band("noise", noise, low_good=True)
             perf = 5 + bc + bp + bn - (0.2 if three_pin else 0) - (0.1 if sleeve else 0)
             perf = max(1, min(10, round(perf, 1)))
             if bc > 0: plus.append("높은 풍량")
