@@ -225,9 +225,14 @@ def name_size(base):
     return m.group(1) if m else ""
 
 
-def noise_fit(fs):
-    """소음(dBA) ≈ a + b·log10(최대 RPM) 회귀. 같은 RPM대 대비 얼마나 조용한지 보려고 씀 (12/1)"""
-    pts = [(math.log10(numv(f["rpm"])), numv(f["noise"])) for f in fs if numv(f["rpm"]) and numv(f["noise"])]
+LOGY = {"cfm": True, "press": True, "noise": False}   # 풍량·풍압은 비율(log), 소음은 dB 그대로
+
+
+def rpm_fit(fs, k):
+    """값 ≈ a + b·log10(최대 RPM) 회귀 (풍량·풍압은 log값). 같은 RPM대 대비로 판정하려고 씀 (12/1)"""
+    ty = (lambda y: math.log10(y)) if LOGY[k] else (lambda y: y)
+    pts = [(math.log10(numv(f["rpm"])), ty(numv(f[k]))) for f in fs
+           if numv(f["rpm"]) and numv(f[k]) and numv(f[k]) > 0]
     if len(pts) < 20:
         return None
     mx = sum(x for x, _ in pts) / len(pts); my = sum(y for _, y in pts) / len(pts)
@@ -235,9 +240,12 @@ def noise_fit(fs):
     return my - b * mx, b
 
 
-def noise_res(f, fit):
-    r, n = numv(f["rpm"]), numv(f["noise"])
-    return None if not (fit and r and n is not None) else n - (fit[0] + fit[1] * math.log10(r))
+def rpm_res(f, k, fit):
+    r, v = numv(f["rpm"]), numv(f[k])
+    if not (fit and r and v is not None and v > 0):
+        return None
+    y = math.log10(v) if LOGY[k] else v
+    return y - (fit[0] + fit[1] * math.log10(r))
 
 
 def thresholds(fs):
@@ -251,12 +259,13 @@ def thresholds(fs):
                 q = lambda r: v[min(len(v) - 1, int(len(v) * r))]
                 t[k] = (q(0.1), q(0.3), q(0.7), q(0.9))
         same = [f for f in fs if numv(f["size"]) == size]
-        fit = noise_fit(same)
-        v = sorted(x for x in (noise_res(f, fit) for f in same) if x is not None)
-        if fit and len(v) >= 20:
-            q = lambda r: v[min(len(v) - 1, int(len(v) * r))]
-            t["nfit"] = fit
-            t["nres"] = (q(0.1), q(0.3), q(0.7), q(0.9))
+        for k in ("cfm", "press", "noise"):
+            fit = rpm_fit(same, k)
+            v = sorted(x for x in (rpm_res(f, k, fit) for f in same) if x is not None)
+            if fit and len(v) >= 20:
+                q = lambda r: v[min(len(v) - 1, int(len(v) * r))]
+                t[k + "_fit"] = fit
+                t[k + "_res"] = (q(0.1), q(0.3), q(0.7), q(0.9))
         out[size] = t
     return out
 
@@ -289,9 +298,12 @@ def score(f, th=None):
             perf = 4   # 수치 미공개는 4점 고정 (12/1)
         else:
             # 풍량·풍압 배점 2배 (±1/±2), 소음은 ±0.5 유지 (12/1)
-            bc, bp, bn = 2 * band("cfm", cfm), 2 * band("press", press), (-0.5 if noise is None else
-                band("nres", noise_res(f, t.get("nfit")), low_good=True) if noise_res(f, t.get("nfit")) is not None
-                else band("noise", noise, low_good=True))   # 소음은 같은 RPM대 대비로 판정 (12/1)
+            # 풍량·풍압·소음 모두 같은 RPM대 대비로 판정 (12/2). RPM이 없으면 절대값으로
+            def rb(k, v, low_good=False):
+                res = rpm_res(f, k, t.get(k + "_fit"))
+                return band(k + "_res", res, low_good) if res is not None else band(k, v, low_good)
+            bc, bp = 2 * rb("cfm", cfm), 2 * rb("press", press)
+            bn = -0.5 if noise is None else rb("noise", noise, low_good=True)
             perf = 5 + bc + bp + bn - (0.2 if three_pin else 0) - (0.1 if sleeve else 0)
             perf = max(1, min(10, round(perf, 1)))
             if bc > 0: plus.append("높은 풍량")
