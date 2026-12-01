@@ -204,7 +204,7 @@
     } catch (e) { return fail('견적 비교를 불러오지 못했습니다. 링크가 잘렸는지 확인해 주세요.<br><span style="font-size:12px">' + esc(e && e.message || e) + '</span>'); }
   }
   // ?d=… : 서버 없이 링크에 담긴 견적 (1.1.0~, 만료 없음) / ?s=… : 예전 서버 저장 링크 (12시간)
-  var dq = qs.get('d') || '', id = qs.get('s') || '';
+  var dq = qs.get('d') || qs.get('z') || '', id = qs.get('s') || '';   // ?z= : ?d=를 deflate 압축한 짧은 링크
   if (!dq && !/^[A-Za-z0-9]{8}$/.test(id)) return fail('견적 링크가 올바르지 않습니다.');
   try {
     var res = null, d = null;
@@ -220,7 +220,11 @@
     var byKey = new Map(db.items.map(function (it) { return [it.cat + '|' + it.name, it]; }));
     if (dq) {
       var b64d = dq.replace(/-/g, '+').replace(/_/g, '/'); while (b64d.length % 4) b64d += '=';
-      var D = JSON.parse(decodeURIComponent(escape(atob(b64d))));
+      var D;
+      if (qs.get('z')) {
+        var bz = atob(b64d), az = new Uint8Array(bz.length); for (var iz = 0; iz < bz.length; iz++) az[iz] = bz.charCodeAt(iz);
+        D = JSON.parse(new TextDecoder().decode(await new Response(new Blob([az]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer()));
+      } else D = JSON.parse(decodeURIComponent(escape(atob(b64d))));
       var byIdD = new Map(); db.items.forEach(function (it) { var k = PCC.partId(it.cat + '|' + it.name); if (!byIdD.has(k)) byIdD.set(k, it); });
       // 행: [부품ID, 개수, 당시 가격, 옵션, 램 기준, 직접 입력 여부, 이름(못 찾을 때 표시용)]
       d = { rows: (D.r || []).map(function (q) { var it = byIdD.get(q[0]); var o = { k: it ? it.cat + '|' + it.name : '?|' + (q[6] || '알 수 없는 부품'), c: q[1] || 1, p: q[2] == null ? null : q[2] }; if (q[3]) o.o = q[3]; if (q[4]) o.rm = q[4]; if (q[5]) o.cu = 1; return o; }),

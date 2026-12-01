@@ -2257,7 +2257,7 @@ const PCC = (() => {
   const NOTES_SHEET_URL = 'https://docs.google.com/spreadsheets/d/' + PCC.SHEET_ID + '/edit#gid=1908038046';
   // 스크립트 패치노트: 1.0 배포부터 기록 (판올림할 때 맨 위에 ['버전', '추가|수정|삭제', '내용'] 추가)
   const SCRIPT_NOTES = [
-    ['1.1.5', '수정', '견적 비교 링크 길이 약 1/4로 단축 (짧은 형식 + 압축). 예전 견적 비교 링크도 그대로 열림'],
+    ['1.1.5', '수정', '링크 압축 (견적 링크·견적 비교 링크 길이 단축, 예전 링크도 그대로 열림)'],
     ['1.1.4', '수정', '저장한 견적 비교의 상세 스펙 비교(이미지·링크): 램·SSD 최저가를 모든 용량 중 최저가가 아니라 견적에 담았던 용량 가격으로 비교 (용량은 제품 이름 옆에 표시, 같은 제품도 용량이 다르면 따로 비교)'],
     ['1.1.3', '수정', '부품 비교 레인 공유: "M.2 ○번 사용 시 M.2 ○번 x2"처럼 M.2끼리 영향을 주는 경우를 "저장장치끼리 공유"로 분류 (서브 슬롯 공유로 잘못 나오던 문제)'],
     ['1.1.2', '수정', '견적 상세 스펙(화면·텍스트·이미지 복사, 견적 링크 공유)에 이슈·가점 요소·감점 요소가 빠져 있던 문제: 각 부품 스펙 맨 앞에 표시'],
@@ -3428,7 +3428,15 @@ const PCC = (() => {
     if (build.psu) D.u = build.psu;
     // 이미지 메뉴에서 '상세 스펙'·'둘 다'를 골랐으면 공유 페이지에서도 상세 스펙 표를 같이 그림 (스펙은 링크를 열 때 최신 데이터로)
     if (what === 'spec' || what === 'both') D.p = [what === 'spec' ? 1 : 0, specFull ? 1 : 0];
-    const url = SHARE_PAGE + '?d=' + b64url(D);
+    // 링크 압축: JSON을 deflate로 줄여 ?z= (압축 못 하는 브라우저는 예전처럼 ?d=)
+    let url = SHARE_PAGE + '?d=' + b64url(D);
+    try {
+      if (typeof CompressionStream === 'function') {
+        const z = new Uint8Array(await new Response(new Blob([new TextEncoder().encode(JSON.stringify(D))]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer());
+        let s = ''; z.forEach(b => { s += String.fromCharCode(b); });
+        url = SHARE_PAGE + '?z=' + btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+      }
+    } catch (e) { /* 압축 실패 시 ?d= 그대로 */ }
     shareLinkUi = { what, specFull };
     shareResult(url, copyText(url), 0, { title: '견적 링크 (만료 없음)', note: '링크 안에 견적이 담겨 있어 만료되지 않습니다. 열면 공유 당시 가격과 지금 가격을 함께 보여 줍니다.' });
   }
