@@ -27,6 +27,7 @@
 import csv
 import io
 import json
+import math
 import re
 import sys
 import time
@@ -206,6 +207,27 @@ def numv(s):
 SCORE_SIZES = (120.0, 140.0)   # 성능 점수는 120·140mm만 (크기별로 따로 분포를 봄)
 
 
+def name_size(base):
+    """스펙에 크기가 없으면 제품명의 120/140으로 (리안리 TL Wireless 140 등)"""
+    m = re.search(r"\b(120|140)\b", base)
+    return m.group(1) if m else ""
+
+
+def noise_fit(fs):
+    """소음(dBA) ≈ a + b·log10(최대 RPM) 회귀. 같은 RPM대 대비 얼마나 조용한지 보려고 씀 (12/1)"""
+    pts = [(math.log10(numv(f["rpm"])), numv(f["noise"])) for f in fs if numv(f["rpm"]) and numv(f["noise"])]
+    if len(pts) < 20:
+        return None
+    mx = sum(x for x, _ in pts) / len(pts); my = sum(y for _, y in pts) / len(pts)
+    b = sum((x - mx) * (y - my) for x, y in pts) / sum((x - mx) ** 2 for x, _ in pts)
+    return my - b * mx, b
+
+
+def noise_res(f, fit):
+    r, n = numv(f["rpm"]), numv(f["noise"])
+    return None if not (fit and r and n is not None) else n - (fit[0] + fit[1] * math.log10(r))
+
+
 def thresholds(fs):
     """크기별 하위 10%·30%, 상위 30%·10% 경계값 (풍량·풍압·소음). 값 없는 제품은 빼고 계산"""
     out = {}
@@ -216,6 +238,13 @@ def thresholds(fs):
             if len(v) >= 20:
                 q = lambda r: v[min(len(v) - 1, int(len(v) * r))]
                 t[k] = (q(0.1), q(0.3), q(0.7), q(0.9))
+        same = [f for f in fs if numv(f["size"]) == size]
+        fit = noise_fit(same)
+        v = sorted(x for x in (noise_res(f, fit) for f in same) if x is not None)
+        if fit and len(v) >= 20:
+            q = lambda r: v[min(len(v) - 1, int(len(v) * r))]
+            t["nfit"] = fit
+            t["nres"] = (q(0.1), q(0.3), q(0.7), q(0.9))
         out[size] = t
     return out
 
@@ -248,7 +277,9 @@ def score(f, th=None):
             perf = 4   # 수치 미공개는 4점 고정 (12/1)
         else:
             # 풍량·풍압 배점 2배 (±1/±2), 소음은 ±0.5 유지 (12/1)
-            bc, bp, bn = 2 * band("cfm", cfm), 2 * band("press", press), (band("noise", noise, low_good=True) if noise is not None else -0.5)
+            bc, bp, bn = 2 * band("cfm", cfm), 2 * band("press", press), (-0.5 if noise is None else
+                band("nres", noise_res(f, t.get("nfit")), low_good=True) if noise_res(f, t.get("nfit")) is not None
+                else band("noise", noise, low_good=True))   # 소음은 같은 RPM대 대비로 판정 (12/1)
             perf = 5 + bc + bp + bn - (0.2 if three_pin else 0) - (0.1 if sleeve else 0)
             perf = max(1, min(10, round(perf, 1)))
             if bc > 0: plus.append("높은 풍량")
@@ -428,7 +459,7 @@ def main():
             fill = fill_for(base)
             for k in ("cfm", "press", "noise"):
                 if not ff.get(k): ff[k] = fill.get(k, "")
-            ff["size"] = (re.search(r"\d+(?:\.\d+)?", ff["size"] or "") or [None])[0] or ""
+            ff["size"] = (re.search(r"\d+(?:\.\d+)?", ff["size"] or "") or [None])[0] or name_size(base)
             pre.append(ff)
     TH = thresholds(pre)
     log("성능 기준 " + ", ".join(f"{int(k)}mm " + " ".join(f"{n}={v}" for n, v in t.items()) for k, t in TH.items()))
@@ -456,7 +487,7 @@ def main():
         for k in ("thick", "rpm", "cfm", "press", "noise", "bearing", "conn", "warranty"):
             if not f.get(k):
                 f[k] = fill.get(k) or (FILL["brand_warranty"].get(brand, "") if k == "warranty" else "")
-        f["size"] = (re.search(r"\d+(?:\.\d+)?", f["size"] or "") or [None])[0] or f["size"]
+        f["size"] = (re.search(r"\d+(?:\.\d+)?", f["size"] or "") or [None])[0] or name_size(base) or f["size"]
         # 4핀(IDE=몰렉스 제외)은 PWM으로 봄 — 다나와 스펙에 PWM 표기가 빠진 제품이 많음 (12/1)
         if f.get("conn") in ("4핀", "3-4핀") and "PWM" not in f["extra"]:
             f["extra"] = ["PWM"] + f["extra"]
@@ -498,7 +529,7 @@ def main():
     # 리버스(역방향)와 정방향은 깔맞춤으로 같이 사니 추천 점수를 높은 쪽으로 통일 (12/1)
     def pair_key(name):
         k = re.sub(r"\s*(리버스|Reverse)\b", "", name, flags=re.I)
-        return re.sub(r"(x\d+)r\b", r"\1", k).strip()   # 녹투아 NF-A12x25r → NF-A12x25
+        return k.strip()   # 녹투아 x25r은 원형(round) 프레임 별개 제품이라 묶지 않음
     best = {}
     for r in rows:
         if r[17] != "":
