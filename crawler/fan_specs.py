@@ -180,8 +180,10 @@ def spec_fields(info):
         f["led"] = "ARGB"
     elif not led or led.lower() in ("non-led", "없음"):
         f["led"] = "ARGB" if re.search(r"A-?RGB", title, re.I) else ("RGB" if re.search(r"RGB", title) else "없음")
-    else:
+    elif led in ("RGB", "ARGB", "스펙트럼"):
         f["led"] = "RGB"
+    else:
+        f["led"] = "LED"   # 단색 LED (화이트·레드 등)
     extra = []
     for w, label in (("PWM 지원", "PWM"), ("데이지체인", "데이지체인"), ("제로팬(0-dB기술)", "제로팬"), ("역방향", "리버스(역방향)"),
                      ("LCD", "LCD"), ("인디케이터", "인디케이터")):
@@ -262,6 +264,9 @@ def opt_rank(opt):
             0 if (re.search(r"(^|\D)1(개|팩)", o) or not re.search(r"\d+(개|팩)", o)) else 1)
 
 
+FILL_PATH = BASE / "fan_fill.json"   # 다나와에 없는 값을 웹에서 찾아 적어 두는 파일
+FILL = json.loads(FILL_PATH.read_text(encoding="utf-8")) if FILL_PATH.exists() else {}
+FILL.setdefault("products", {}); FILL.setdefault("brand_warranty", {})
 ALIAS = json.loads((BASE / "fan_alias.json").read_text(encoding="utf-8")) if (BASE / "fan_alias.json").exists() else {"brands": {}, "words": {}}
 
 
@@ -309,10 +314,10 @@ def load_cache():
 
 
 HEAD = ["크기", "제품명", "제품 별명", "팬 두께", "최대 RPM", "최대 풍량", "풍압", "최대 소음", "베어링", "커넥터", "LED",
-        "부가기능", "보증 기간", "이슈", "가점 요소", "감점 요소", "성능", "추천", "다나와 링크", "가격 옵션", "비고"]
+        "부가기능", "보증 기간", "이슈", "가점 요소", "감점 요소", "성능", "추천", "다나와 링크", "비고", "가격 옵션"]
 DESC = ["팬 크기", "제품 풀네임", "검색용 별명", "팬 두께", "최대 팬속도", "최대 풍량(CFM)", "풍압(mmH₂O)", "최대 소음(dBA)",
         "베어링", "팬 커넥터", "LED", "PWM·데이지체인 등", "A/S 기간", "이슈", "가점 요소", "감점 요소",
-        "10점 만점 (기준 논의 중)", "10점 만점 (기준 논의 중)", "다나와 링크", "옵션=가격 | 옵션=가격 (크롤링 자동)", "비고"]
+        "10점 만점 (기준 논의 중)", "10점 만점 (기준 논의 중)", "다나와 링크", "비고", "옵션=가격 | 옵션=가격 (크롤링 자동, 숨김 열 · 스크립트 가격용)"]
 
 
 def main():
@@ -372,7 +377,7 @@ def main():
         if f is None:
             f = {k: "" for k in ("size", "thick", "rpm", "cfm", "press", "noise", "bearing", "conn", "led", "warranty", "maker", "count")}
             f["extra"] = []
-        perf, rec, plus, minus, notes = score(f)
+        notes = []
         if not info:
             notes.append("상세 스펙 못 읽음")
         opts = sorted(g["opts"].items(), key=lambda kv: (opt_rank(kv[0]), kv[1]))
@@ -380,10 +385,22 @@ def main():
         colors = {c for o, _ in opts for c in re.findall(r"블랙|화이트|레드|핑크|그레이|실버|블루", o)}
         if len(colors) > 1:
             notes.append("페이지 하단에서 색상 선택 가능")
-        size_txt = f["size"] or "기타"
+        # 웹에서 찾은 값(fan_fill.json)으로 빈 칸 채우기 → 그래도 없으면 '불명'
+        fill = FILL["products"].get(base, {})
+        brand = base.split()[0] if base else ""
+        for k in ("thick", "rpm", "cfm", "press", "noise", "bearing", "conn", "warranty"):
+            if not f.get(k):
+                f[k] = fill.get(k) or (FILL["brand_warranty"].get(brand, "") if k == "warranty" else "")
+        perf, rec, plus, minus, n2 = score(f)   # 채운 값으로 계산 (가점·감점용)
+        notes = n2 + notes
+        for k in ("thick", "rpm", "cfm", "press", "noise", "bearing", "conn", "warranty", "led"):
+            if not f.get(k):
+                f[k] = "불명"
+        m = re.search(r"\d+(?:\.\d+)?", f["size"] or "")
+        size_txt = (f"{float(m.group()):g}mm" if m else "기타")   # '120mm 이상', '120mm(120x122.1mm)' → 120mm
         rows.append([size_txt, base, make_alias(base), f["thick"], f["rpm"], f["cfm"], f["press"], f["noise"], f["bearing"], f["conn"], f["led"],
                      ", ".join(f["extra"]) or "없음", f["warranty"], "없음", ", ".join(plus) or "없음", ", ".join(minus) or "없음",
-                     "", "", PAGE_URL.format(g["code"]) if g.get("code") else "", price_txt, ", ".join(dict.fromkeys(notes))])
+                     "", "", PAGE_URL.format(g["code"]) if g.get("code") else "", ", ".join(dict.fromkeys(notes)), price_txt])
 
     # 정렬: 크기(120 → 140 → 나머지 작은 크기부터, 크기 모름은 맨 뒤), 같은 크기 안에서는 이름 숫자 → 영문 → 한글 순
     def name_key(t):

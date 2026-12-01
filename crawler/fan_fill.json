@@ -1,0 +1,8 @@
+{
+ "_설명": "다나와에 없는 값을 웹(제조사 사양)에서 찾아 적는 곳. products: 제품명 → {thick, rpm, cfm, press, noise, bearing, conn, warranty}, brand_warranty: 회사 → 보증 기간(회사 전체 정책일 때만)",
+ "brand_warranty": {
+  "NOCTUA": "6년 (제조사 보증)",
+  "ARCTIC": "6년 (제조사 보증)"
+ },
+ "products": {}
+}
