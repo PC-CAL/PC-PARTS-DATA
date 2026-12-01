@@ -1,6 +1,14 @@
 # -*- coding: utf-8 -*-
 """
-시스템팬(쿨링팬) 상세 스펙 수집 + 시트용 '시스템팬' 표 만들기 (크롤링 뒤에 실행)
+시스템팬(쿨링팬) 시트용 '시스템팬' 표 만들기 + (PC에서) 상세 스펙 수집
+
+두 가지로 씀
+1) GitHub 크롤링 뒤 (인자 없음): 상품 페이지는 열지 않고, 저장소의 crawler/FanSpecCache.csv(스펙)와
+   이번 가격(Fan.csv)으로 FanList.csv를 만듦. 스펙이 없는 새 제품은 비고에 "상세 스펙 못 읽음"
+   + FanCodes.csv(제품별 다나와 상품 코드)를 csv 브랜치에 올려 PC 수집에 씀
+2) PC에서 스펙 수집:  python fan_specs.py --fetch
+   csv 브랜치의 FanCodes.csv를 받아, 스펙이 없는 제품만 상품 페이지를 읽어 FanSpecCache.csv를 이 폴더에 저장
+   → 그 파일을 저장소 crawler/ 에 올리면 다음 크롤링부터 반영
 
 입력
 - crawl_data/Fan.csv            : 크롤러가 만든 가격 (Name, Option, Price)
@@ -28,7 +36,10 @@ from pathlib import Path
 
 BASE = Path(__file__).resolve().parent
 DATA = BASE / "crawl_data"
-CACHE_URL = "https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/csv/FanSpecCache.csv"
+CACHE_FILE = BASE / "FanSpecCache.csv"   # 저장소에 올려 두는 스펙 (PC에서 수집)
+CACHE_URLS = ["https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/crawler/FanSpecCache.csv",
+              "https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/csv/FanSpecCache.csv"]
+CODES_URL = "https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/csv/FanCodes.csv"
 PAGE_URL = "https://prod.danawa.com/info/?pcode={}"
 REFRESH_DAYS = 45          # 이보다 오래된 스펙은 다시 읽음 (한 번에 최대 REFRESH_MAX개)
 REFRESH_MAX = 60
@@ -243,10 +254,17 @@ def read_csv(path):
 
 
 def load_cache():
-    try:
-        text = http_get(CACHE_URL)
-    except Exception as e:
-        log(f"지난 스펙 캐시 없음({e}) → 처음부터 읽음"); return {}
+    text = None
+    if CACHE_FILE.exists():
+        text = CACHE_FILE.read_text(encoding="utf-8-sig")
+    else:
+        for u in CACHE_URLS:
+            try:
+                text = http_get(u); break
+            except Exception:
+                pass
+    if text is None:
+        log("스펙 캐시 없음"); return {}
     out = {}
     for r in csv.DictReader(io.StringIO(text)):
         try:
@@ -296,44 +314,19 @@ def main():
     log(f"가격 {len(prices)}행 → 제품 {len(groups)}개")
 
     cache = load_cache()
-    today = datetime.now().strftime("%Y-%m-%d")
-    old_cut = (datetime.now() - timedelta(days=REFRESH_DAYS)).strftime("%Y-%m-%d")
-    need, refresh = [], []
-    for base, g in groups.items():
+    ok = fail = 0
+    for g in groups.values():
         g["codes"].sort()
         g["code"] = g["codes"][0][1] if g["codes"] else ""
-        c = g["code"]
-        if not c:
-            continue
-        if c not in cache:
-            need.append(c)
-        elif cache[c]["date"] < old_cut:
-            refresh.append(c)
-    refresh = sorted(refresh, key=lambda c: cache[c]["date"])[:REFRESH_MAX]
-    todo = need + refresh
-    log(f"새로 읽을 상품 {len(need)}개 + 오래된 스펙 다시 읽기 {len(refresh)}개")
-    ok = fail = 0
-    for i, c in enumerate(todo, 1):
-        info = fetch_spec(c)
-        if info:
-            cache[c] = {"date": today, "info": info}; ok += 1
-        else:
-            fail += 1
-        if i % 50 == 0:
-            log(f"{i}/{len(todo)} (성공 {ok}, 실패 {fail})")
-        time.sleep(FETCH_GAP)
-    log(f"스펙 읽기 끝: 성공 {ok}, 실패 {fail}")
-    if _driver is not None:
-        try: _driver.quit()
-        except Exception: pass
+    # PC 수집용 코드 목록 (제품별 대표 코드)
+    with open(DATA / "FanCodes.csv", "w", encoding="utf-8", newline="") as fp:
+        w = csv.writer(fp); w.writerow(["Name", "Code"])
+        for base, g in sorted(groups.items()):
+            if g["code"]:
+                w.writerow([base, g["code"]])
+    missing = sum(1 for g in groups.values() if g["code"] and g["code"] not in cache)
+    log(f"스펙 있음 {len(groups) - missing}개 / 없음 {missing}개 (없는 제품은 PC에서 --fetch로 수집)")
 
-    # 캐시 저장 (지금 목록에 있는 상품만)
-    used = {g["code"] for g in groups.values() if g.get("code")}
-    with open(DATA / "FanSpecCache.csv", "w", encoding="utf-8", newline="") as fp:
-        w = csv.writer(fp); w.writerow(["Code", "Date", "Info"])
-        for c in sorted(used):
-            if c in cache:
-                w.writerow([c, cache[c]["date"], json.dumps(cache[c]["info"], ensure_ascii=False)])
 
     # 시트 표
     rows = []
@@ -365,9 +358,43 @@ def main():
     log(f"FanList.csv {len(rows)}개 제품 저장")
     summ = BASE / "crawl_summary.txt"
     if summ.exists():
-        summ.write_text(summ.read_text(encoding="utf-8") + f" · 팬 스펙 {len(rows)}개(새로 {ok}, 실패 {fail})", encoding="utf-8")
+        summ.write_text(summ.read_text(encoding="utf-8") + f" · 시스템팬 {len(rows)}개(스펙 없음 {missing})", encoding="utf-8")
+    return 0
+
+
+def fetch_main():
+    """PC용: 스펙 없는 제품만 상품 페이지에서 읽어 FanSpecCache.csv 저장 (중간에 꺼도 이어서 가능)"""
+    codes = list(csv.DictReader(io.StringIO(http_get(CODES_URL))))
+    cache = load_cache()
+    out_path = Path.cwd() / "FanSpecCache.csv"
+    if out_path.exists():
+        for r in csv.DictReader(io.StringIO(out_path.read_text(encoding="utf-8-sig"))):
+            try: cache[r["Code"]] = {"date": r["Date"], "info": json.loads(r["Info"])}
+            except Exception: pass
+    todo = [r["Code"] for r in codes if r["Code"] and r["Code"] not in cache]
+    log(f"제품 {len(codes)}개 중 스펙 없음 {len(todo)}개 → 읽기 시작")
+    today = datetime.now().strftime("%Y-%m-%d")
+
+    def save():
+        with open(out_path, "w", encoding="utf-8", newline="") as fp:
+            w = csv.writer(fp); w.writerow(["Code", "Date", "Info"])
+            for c in sorted(cache):
+                w.writerow([c, cache[c]["date"], json.dumps(cache[c]["info"], ensure_ascii=False)])
+    ok = fail = 0
+    for i, c in enumerate(todo, 1):
+        info = fetch_spec(c)
+        if info: cache[c] = {"date": today, "info": info}; ok += 1
+        else: fail += 1
+        if i % 25 == 0:
+            save(); log(f"{i}/{len(todo)} (성공 {ok}, 실패 {fail}) 중간 저장")
+        time.sleep(FETCH_GAP)
+    save()
+    log(f"끝: 성공 {ok}, 실패 {fail} → {out_path} (이 파일을 보내 주세요)")
+    if _driver is not None:
+        try: _driver.quit()
+        except Exception: pass
     return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(fetch_main() if "--fetch" in sys.argv else main())
