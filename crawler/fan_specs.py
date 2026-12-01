@@ -207,6 +207,18 @@ def numv(s):
 SCORE_SIZES = (120.0, 140.0)   # 성능 점수는 120·140mm만 (크기별로 따로 분포를 봄)
 
 
+def snap_size(v):
+    """142mm·122.5mm 같은 표기는 표준 크기(140·120)로 묶음 (12/1)"""
+    try:
+        x = float(v)
+    except (TypeError, ValueError):
+        return v
+    for std in (120, 140):
+        if abs(x - std) <= 3:
+            return str(std)
+    return v
+
+
 def name_size(base):
     """스펙에 크기가 없으면 제품명의 120/140으로 (리안리 TL Wireless 140 등)"""
     m = re.search(r"\b(120|140)\b", base)
@@ -460,6 +472,7 @@ def main():
             for k in ("cfm", "press", "noise"):
                 if not ff.get(k): ff[k] = fill.get(k, "")
             ff["size"] = (re.search(r"\d+(?:\.\d+)?", ff["size"] or "") or [None])[0] or name_size(base)
+            ff["size"] = snap_size(ff["size"])
             pre.append(ff)
     TH = thresholds(pre)
     log("성능 기준 " + ", ".join(f"{int(k)}mm " + " ".join(f"{n}={v}" for n, v in t.items()) for k, t in TH.items()))
@@ -488,6 +501,7 @@ def main():
             if not f.get(k):
                 f[k] = fill.get(k) or (FILL["brand_warranty"].get(brand, "") if k == "warranty" else "")
         f["size"] = (re.search(r"\d+(?:\.\d+)?", f["size"] or "") or [None])[0] or name_size(base) or f["size"]
+        f["size"] = snap_size(f["size"])
         # 4핀(IDE=몰렉스 제외)은 PWM으로 봄 — 다나와 스펙에 PWM 표기가 빠진 제품이 많음 (12/1)
         if f.get("conn") in ("4핀", "3-4핀") and "PWM" not in f["extra"]:
             f["extra"] = ["PWM"] + f["extra"]
