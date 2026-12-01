@@ -529,6 +529,9 @@ def main():
         # 4핀(IDE=몰렉스 제외)은 PWM으로 봄 — 다나와 스펙에 PWM 표기가 빠진 제품이 많음 (12/1)
         if f.get("conn") in ("4핀", "3-4핀") and "PWM" not in f["extra"]:
             f["extra"] = ["PWM"] + f["extra"]
+        # 리안리 FLEX 시리즈는 데이지체인 지원 (다나와 표기 누락 보정, 12/2)
+        if base.startswith("리안리") and "FLEX" in base.upper() and "데이지체인" not in f["extra"]:
+            f["extra"].append("데이지체인")
         # LCD는 화면 크기까지: 리안리 FLEX 1.8", 그 외 1.6" (12/1)
         if re.search(r"\bLCD\b", base, re.I) and "LCD" not in f["extra"]:
             f["extra"].append("LCD")
