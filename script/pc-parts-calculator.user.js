@@ -163,7 +163,7 @@ const PCC = (() => {
         }
       }
       done++;
-      await sleep(400);
+      await sleep(1500);   // 탭 사이 간격 (구글 요청 제한 방지)
     }
     return raw;
   }
@@ -820,7 +820,8 @@ const PCC = (() => {
     if (gpuR) {
       const t = spec(gpuR.it, '소비 전력(최대 제한 전력)'), base = firstW(t), mx = Number((String(t).match(/\((\d+)\s*W\)/i) || [])[1]) || null;
       const useMax = !!(opt.gpuMax && mx), w = useMax ? mx : base;
-      if (w) parts.push(['그래픽카드', w, useMax ? '최대 제한 전력' : '기본 전력']);
+      const n = gpuR.count || 1;   // 듀얼 그래픽카드면 합산
+      if (w) parts.push(['그래픽카드', w * n, (useMax ? '최대 제한 전력' : '기본 전력') + (n > 1 ? ` ${w}W × ${n}개` : '')]);
     }
     if (mbR) { const c = spec(mbR.it, '칩셋') || mbR.it.name; const hi = /\b[XZ]\d{3}/i.test(c); parts.push(['메인보드', hi ? PSU_W.mbHigh : PSU_W.mbLow, hi ? 'X·Z 칩셋' : 'B·A·H 칩셋']); }
     if (ramR) {
@@ -854,7 +855,7 @@ const PCC = (() => {
     const size = w => PSU_SIZES.find(x => x >= w) || Math.ceil(w / 100) * 100;
     const tiers = PSU_TIERS.map(([key, label, pct]) => ({ key, label, pct, need: Math.round(load * (1 + pct / 100)), w: size(load * (1 + pct / 100)) }));
     // 권장: 그래픽카드 칩셋 제조사 공식 권장 파워를 우선 (단, '사용 가능'보다 작으면 사용 가능 용량으로)
-    const vr = gpuR ? gpuPsuRec(gpuR.it) : null;
+    const vr = gpuR && (gpuR.count || 1) === 1 ? gpuPsuRec(gpuR.it) : null;   // 제조사 권장 파워는 1개 기준이라 듀얼이면 쓰지 않음
     if (vr) {
       const w = Math.max(vr.w, tiers[0].w);
       Object.assign(tiers[1], { w, need: w, vendor: vr, raised: w > vr.w });
@@ -2139,9 +2140,9 @@ const PCC = (() => {
   const CATS = ['전체', 'CPU', '메인보드', 'RAM', '그래픽카드', 'SSD', '파워서플라이', '케이스', 'CPU쿨러'];
   const CAT_ORDER = CATS.slice(1);
 
-  const fetchText = url => new Promise((resolve, reject) => {
+  const fetchText = (url, timeout = 30000) => new Promise((resolve, reject) => {
     GM_xmlhttpRequest({
-      method: 'GET', url, timeout: 30000,
+      method: 'GET', url, timeout,
       onload: r => (r.status >= 200 && r.status < 300) ? resolve(r.responseText) : reject(new Error('HTTP ' + r.status)),
       onerror: () => reject(new Error('네트워크 오류')),
       ontimeout: () => reject(new Error('시간 초과'))
@@ -2165,9 +2166,19 @@ const PCC = (() => {
     const tag = v.hash || v.version;   // 데이터 내용이 바뀌면 hash가 바뀜 (버전을 안 올린 수정도 반영)
     if (!force && cache && cache.src === 'gh' && cache.ver === tag) return { same: true, ver: tag };
     state.progress = '새 데이터 받는 중…'; render();
-    const d = JSON.parse(await fetchText(DATA_BASE + 'data.json?v=' + encodeURIComponent(tag)));
+    const d = JSON.parse(await fetchBig(DATA_BASE + 'data.json?v=' + encodeURIComponent(tag)));
     if (!d || !d.tabs || !d.tabs[PCC.SUMMARY_TAB]) throw new Error('데이터 파일 형식 오류');
     return { ts: Date.now(), raw: d.tabs, ver: tag, src: 'gh', checked: Date.now() };
+  }
+  // 큰 파일(data.json 약 2MB): 제한 시간 90초, 최대 3번 시도, 확장 요청이 실패하면 페이지 fetch로도 시도
+  async function fetchBig(url) {
+    let last;
+    for (let i = 0; i < 3; i++) {
+      try { return await fetchText(url, 90000); } catch (e) { last = e; }
+      try { const r = await fetch(url, { cache: 'no-store' }); if (r.ok) return await r.text(); last = new Error('HTTP ' + r.status); } catch (e) { last = e; }
+      if (i < 2) { state.progress = `새 데이터 받는 중… (다시 시도 ${i + 1}/2)`; render(); await new Promise(r => setTimeout(r, 3000 * (i + 1))); }
+    }
+    throw last;
   }
   async function fromGoogle() {
     const partial = GM_getValue(PARTIAL_KEY, null);
@@ -2194,9 +2205,12 @@ const PCC = (() => {
         if (r.same) { cache.checked = Date.now(); GM_setValue(CACHE_KEY, cache); }
         else next = r;
       } catch (ghErr) {
-        // GitHub를 못 쓰면: 저장된 데이터가 6시간 안쪽이면 그대로, 아니면 구글 시트에서 직접
-        const fresh = cache && (Date.now() - cache.ts) < CACHE_HOURS * 3600 * 1000;
-        if (force || !fresh) next = await fromGoogle();
+        // GitHub를 못 쓰면: 저장된 데이터가 있으면 오래됐어도 그대로 보여 주고 안내 (구글로 넘어가면 요청 제한에 걸리기 쉬움)
+        // 구글 시트에서 직접 받는 건 저장된 데이터가 전혀 없을 때만
+        if (cache && cache.raw && db) {
+          const h = Math.floor((Date.now() - cache.ts) / 3600000);
+          state.error = `최신 데이터를 받지 못해 ${h ? h + '시간' : '1시간 안쪽'} 전 데이터를 표시하고 있습니다. 잠시 뒤 "새로고침"을 눌러 주세요.`;
+        } else next = await fromGoogle();
       }
       if (next) { cache = next; GM_setValue(CACHE_KEY, cache); setDb(PCC.buildDb(cache.raw), cache.ts); }
     } catch (e) {
@@ -2234,6 +2248,9 @@ const PCC = (() => {
   const NOTES_SHEET_URL = 'https://docs.google.com/spreadsheets/d/' + PCC.SHEET_ID + '/edit#gid=1908038046';
   // 스크립트 패치노트: 1.0 배포부터 기록 (판올림할 때 맨 위에 ['버전', '추가|수정|삭제', '내용'] 추가)
   const SCRIPT_NOTES = [
+    ['1.1.1', '수정', '데이터 받기 안정화: GitHub 데이터 받기 제한 시간 90초·최대 3번 시도, 실패해도 저장된 데이터가 있으면 구글 시트로 넘어가지 않고 그대로 표시(○시간 전 데이터 안내) → "구글이 요청을 제한해서 대기 중"이 거의 안 뜸'],
+    ['1.1.1', '추가', '파워 계산: 그래픽카드 2개 이상 담기 (계산기 탭 그래픽카드 줄에서 개수 선택, 담은 메인보드의 x16 슬롯 수까지 · 보드가 없으면 2개까지). 소비 전력·가격 합산'],
+    ['1.1.1', '수정', '화면 버튼 위치: 가까운 모서리 기준으로 기억하고 세로로 긴 화면·넓은 화면 위치를 따로 저장 (폴더블 접고 펼 때 위치가 틀어지지 않음)'],
     ['1.1.1', '수정', '설정 창 안내 문구 오타 수정 (모바일에서는 단축키 안내를 빼고 "15초 동안 숨깁니다"로 표시)'],
     ['1.1.0', '수정', '견적 링크 공유: 서버에 저장하지 않고 링크 안에 견적을 담아 만료 없이 열림 (공유 당시 가격·지금 가격 함께 표시, 상세 스펙은 열 때 최신 데이터). 예전 링크는 12시간까지 그대로 열림'],
     ['1.0.9', '추가', '저장한 견적 비교: "이미지·링크" 버튼 — 견적 비교표와 상세 스펙 비교를 이미지로 저장·복사, 링크로 공유 (견적 비교 링크는 만료 없음, 열 때마다 지금 가격)'],
@@ -2597,6 +2614,7 @@ const PCC = (() => {
     if (!p) return null;
     let v = p.price;
     if (it.cat === 'RAM') { if (row.ramMode === 'same' && p.sameSpec != null) v = p.sameSpec; if (v != null) v *= (row.count || 1); }
+    if (it.cat === '그래픽카드' && v != null) v *= (row.count || 1);   // 듀얼 그래픽카드
     return v;
   }
   // 램 용량 표기: 패키지는 "32GB 패키지(16GB×2)", 일반 램은 "16GB × 2개"
@@ -3031,6 +3049,7 @@ const PCC = (() => {
       const parts = [it.name];
       if (opt && !it.name.includes(opt)) parts.push(opt);
       if (it.cat === 'RAM' && (r.count || 1) > 1) parts.push(PCC.isPkg(it) ? `× ${r.count}세트` : '× ' + r.count);   // 패키지는 이름에 '패키지'가 이미 있음
+      if (it.cat === '그래픽카드' && (r.count || 1) > 1) parts.push('× ' + r.count);
       const p = rowPrice(r);
       const clean = s => (/^(없음|x|-|해당\s*없음|불명|\s*)$/i.test(String(s || '').trim()) ? '' : String(s).trim());
       return { cat: it.cat, name: parts.join(' ') + (r.custom != null ? ' (가격 직접 입력)' : ''), price: p, perf: it.perf, rec: it.rec,
@@ -3599,11 +3618,29 @@ const PCC = (() => {
   const togglePanel = () => (panel.hidden ? openPanel() : closePanel());
   // 버튼 드래그로 위치 옮기기 (위치 기억)
   const FABPOS_KEY = 'pcc_fab_pos';
+  // 위치는 가까운 모서리 기준 px로 기억하고, 세로로 긴 화면(폰·폴더블 커버)과 넓은 화면(폴더블 내부·태블릿·PC)을 따로 저장
+  // 저장 형식: { tall: 위치, wide: 위치 }, 위치 = { h: 'l'|'r', dx, v: 't'|'b', dy }. 예전 형식 { x, y }(비율)은 처음 읽을 때 옮김
+  const fabShape = () => (window.innerHeight > window.innerWidth * 1.2 ? 'tall' : 'wide');
+  const toAnchor = (left, top) => {
+    const W = window.innerWidth, H = window.innerHeight, w = fab.offsetWidth, h = fab.offsetHeight;
+    const r = W - left - w, b = H - top - h;
+    return { h: left <= r ? 'l' : 'r', dx: Math.max(0, Math.round(Math.min(left, r))), v: top <= b ? 't' : 'b', dy: Math.max(0, Math.round(Math.min(top, b))) };
+  };
+  const readFabPos = () => {
+    let pos = GM_getValue(FABPOS_KEY, null);
+    if (pos && typeof pos.x === 'number') {   // 예전 형식 → 지금 화면 모양의 위치로 옮김
+      pos = { [fabShape()]: toAnchor(pos.x * window.innerWidth, pos.y * window.innerHeight) };
+      GM_setValue(FABPOS_KEY, pos);
+    }
+    return pos;
+  };
   const placeFab = () => {
-    const pos = GM_getValue(FABPOS_KEY, null);
-    if (!pos) { Object.assign(fab.style, { left: '', top: '', right: '20px', bottom: '20px' }); return; }
-    const x = Math.min(Math.max(0, pos.x * window.innerWidth), window.innerWidth - fab.offsetWidth - 4);
-    const y = Math.min(Math.max(0, pos.y * window.innerHeight), window.innerHeight - fab.offsetHeight - 4);
+    const pos = readFabPos();
+    const a = pos && (pos[fabShape()] || pos.tall || pos.wide);   // 이 화면 모양 위치가 없으면 다른 쪽 위치를 모서리 기준으로 그대로 씀
+    if (!a) { Object.assign(fab.style, { left: '', top: '', right: '20px', bottom: '20px' }); return; }
+    const W = window.innerWidth, H = window.innerHeight, w = fab.offsetWidth, h = fab.offsetHeight;
+    const x = Math.min(Math.max(0, a.h === 'l' ? a.dx : W - w - a.dx), W - w - 4);
+    const y = Math.min(Math.max(0, a.v === 't' ? a.dy : H - h - a.dy), H - h - 4);
     Object.assign(fab.style, { left: x + 'px', top: y + 'px', right: 'auto', bottom: 'auto' });
   };
   let drag = null;
@@ -3631,7 +3668,7 @@ const PCC = (() => {
     clearTimeout(pressT);
     if (!drag) return;
     const moved = drag.moved; drag = null; fab.style.cursor = '';
-    if (moved) { const b = fab.getBoundingClientRect(); GM_setValue(FABPOS_KEY, { x: b.left / window.innerWidth, y: b.top / window.innerHeight }); }
+    if (moved) { const b = fab.getBoundingClientRect(); GM_setValue(FABPOS_KEY, { ...(readFabPos() || {}), [fabShape()]: toAnchor(b.left, b.top) }); }
     else openPanel();
   });
   window.addEventListener('resize', placeFab);
@@ -4561,6 +4598,17 @@ const PCC = (() => {
       const os = el('select', { title: optLabel(it.cat) }, opts.map(o => el('option', { value: o.v, selected: o.v === row.opt, text: o.t })));
       os.addEventListener('change', () => { row.opt = os.value; row.custom = null; saveBuild(); render(); });
       sub.append(os);
+    }
+    if (it.cat === '그래픽카드') {
+      // 그래픽카드 개수: 담은 메인보드의 x16 모양 슬롯 수까지 (보드가 없거나 슬롯 정보가 없으면 2개까지)
+      const mb = build.rows.map(r => byKey.get(r.key)).find(x => x && x.cat === '메인보드');
+      const slots = mb ? ((mb.specs.find(([k]) => k === 'PCIe 슬롯') || [])[1] || '').match(/x16/gi) : null;
+      const max = Math.max(row.count || 1, slots && slots.length ? slots.length : 2);
+      if (max > 1) {
+        const cs = el('select', { title: '그래픽카드 개수 (듀얼 그래픽카드)' }, Array.from({ length: max }, (_, i) => i + 1).map(n => el('option', { value: n, selected: n === (row.count || 1), text: n + '개' })));
+        cs.addEventListener('change', () => { row.count = Number(cs.value); saveBuild(); render(); });
+        sub.append(cs);
+      }
     }
     if (it.cat === 'RAM') {
       const pk = PCC.isPkg(it);

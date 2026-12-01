@@ -89,7 +89,7 @@ const PCC = (() => {
         }
       }
       done++;
-      await sleep(400);
+      await sleep(1500);   // 탭 사이 간격 (구글 요청 제한 방지)
     }
     return raw;
   }
@@ -746,7 +746,8 @@ const PCC = (() => {
     if (gpuR) {
       const t = spec(gpuR.it, '소비 전력(최대 제한 전력)'), base = firstW(t), mx = Number((String(t).match(/\((\d+)\s*W\)/i) || [])[1]) || null;
       const useMax = !!(opt.gpuMax && mx), w = useMax ? mx : base;
-      if (w) parts.push(['그래픽카드', w, useMax ? '최대 제한 전력' : '기본 전력']);
+      const n = gpuR.count || 1;   // 듀얼 그래픽카드면 합산
+      if (w) parts.push(['그래픽카드', w * n, (useMax ? '최대 제한 전력' : '기본 전력') + (n > 1 ? ` ${w}W × ${n}개` : '')]);
     }
     if (mbR) { const c = spec(mbR.it, '칩셋') || mbR.it.name; const hi = /\b[XZ]\d{3}/i.test(c); parts.push(['메인보드', hi ? PSU_W.mbHigh : PSU_W.mbLow, hi ? 'X·Z 칩셋' : 'B·A·H 칩셋']); }
     if (ramR) {
@@ -780,7 +781,7 @@ const PCC = (() => {
     const size = w => PSU_SIZES.find(x => x >= w) || Math.ceil(w / 100) * 100;
     const tiers = PSU_TIERS.map(([key, label, pct]) => ({ key, label, pct, need: Math.round(load * (1 + pct / 100)), w: size(load * (1 + pct / 100)) }));
     // 권장: 그래픽카드 칩셋 제조사 공식 권장 파워를 우선 (단, '사용 가능'보다 작으면 사용 가능 용량으로)
-    const vr = gpuR ? gpuPsuRec(gpuR.it) : null;
+    const vr = gpuR && (gpuR.count || 1) === 1 ? gpuPsuRec(gpuR.it) : null;   // 제조사 권장 파워는 1개 기준이라 듀얼이면 쓰지 않음
     if (vr) {
       const w = Math.max(vr.w, tiers[0].w);
       Object.assign(tiers[1], { w, need: w, vendor: vr, raised: w > vr.w });
@@ -2055,4 +2056,3 @@ const PCC = (() => {
   }
   return { compareRows, partId, specPairsFor, ramCapText, SPEC_KEYS, BIOS_MARK, SHEET_ID, SUMMARY_TAB, PARTS, GPU_CHIP_ORDER, gpuChipRank, pkgSticks, sticksFor, FIELD_META, rankOf, ramCapView, coolerSocketOk, m2Heatsinks, laneClass, chipRank, LANE_ORDER, askSpec, averageScores, checkBuild, psuCalc, psuTier, psuWatt, gpuPsuRec, PSU_W, mbForm, isPkg, ramPack, PKG_STICKS, cpuSocket, radFits, psuEps, psuPcie, fetchAll, buildDb, search, parseCsv, num, matchText, matchLine, parseLine, looksLikePart, wordsToText };
 })();
-
