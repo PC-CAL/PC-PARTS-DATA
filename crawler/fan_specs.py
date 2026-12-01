@@ -203,40 +203,64 @@ def numv(s):
     return max(float(x) for x in m) if m else None
 
 
-def score(f):
-    """→ 성능, 추천, 가점 목록, 감점 목록, 비고"""
+SCORE_SIZES = (120.0, 140.0)   # 성능 점수는 120·140mm만 (크기별로 따로 분포를 봄)
+
+
+def thresholds(fs):
+    """크기별 하위 10%·30%, 상위 30%·10% 경계값 (풍량·풍압·소음). 값 없는 제품은 빼고 계산"""
+    out = {}
+    for size in SCORE_SIZES:
+        t = {}
+        for k in ("cfm", "press", "noise"):
+            v = sorted(x for x in (numv(f[k]) for f in fs if numv(f["size"]) == size) if x is not None)
+            if len(v) >= 20:
+                q = lambda r: v[min(len(v) - 1, int(len(v) * r))]
+                t[k] = (q(0.1), q(0.3), q(0.7), q(0.9))
+        out[size] = t
+    return out
+
+
+def score(f, th=None):
+    """→ 성능, 추천, 가점 목록, 감점 목록, 비고
+    성능(12/1 확정): 기본 5, 풍량·풍압 상위 30% +0.5 / 상위 10% +1, 하위 30% −0.5 / 하위 10% −1,
+    소음 조용한 30% +0.5 / 시끄러운 30% −0.5, 최대 RPM은 보지 않음, 풍압 불명은 점수 0 + 감점 요소에 표시,
+    3핀(DC) −0.2, 슬리브 베어링 −0.1 (검토 중)"""
     size = numv(f["size"])
     cfm, press, noise = numv(f["cfm"]), numv(f["press"]), numv(f["noise"])
-    years = numv(f["warranty"]) if "년" in f["warranty"] else (numv(f["warranty"]) / 12 if "개월" in f["warranty"] else None)
+    wt = f["warranty"] or ""
+    years = numv(wt) if "년" in wt else (numv(wt) / 12 if "개월" in wt and numv(wt) else None)
     plus, minus, notes = [], [], []
     three_pin = bool(re.fullmatch(r"3핀", f["conn"] or "")) and "PWM" not in f["extra"]
     sleeve = "슬리브" in (f["bearing"] or "") or "sleeve" in (f["bearing"] or "").lower()
+    t = (th or {}).get(size, {})
+
+    def band(k, v, low_good=False):
+        if v is None or k not in t:
+            return 0
+        p10, p30, p70, p90 = t[k]
+        d = 1 if v >= p90 else 0.5 if v >= p70 else -1 if v <= p10 else -0.5 if v <= p30 else 0
+        return -d if low_good else d
+
     perf = ""
-    if size in (120.0, 140.0):
+    if size in SCORE_SIZES:
         if cfm is None and press is None:
-            perf = 5; notes.append("수치 미공개"); minus.append("수치 미공개")
+            notes.append("수치 미공개"); minus.append("수치 미공개")
         else:
-            perf = 5.0
-            c1, c2, p1, p2 = (60, 75, 2.0, 3.0) if size == 120 else (70, 90, 1.8, 2.5)
-            if cfm is not None: perf += 2 if cfm >= c2 else 1 if cfm >= c1 else 0
-            if press is not None: perf += 2 if press >= p2 else 1 if press >= p1 else 0
-            if three_pin: perf -= 1
-            if sleeve: perf -= 1
-            if noise is not None and noise > 30: perf -= 0.5
-            perf = max(1, min(10, perf))
+            bc, bp, bn = band("cfm", cfm), band("press", press), band("noise", noise, low_good=True)
+            perf = 5 + bc + bp + bn - (0.2 if three_pin else 0) - (0.1 if sleeve else 0)
+            perf = max(1, min(10, round(perf, 1)))
+            if bc > 0: plus.append("높은 풍량")
+            if bp > 0: plus.append("높은 풍압")
+            if bn > 0: plus.append("조용함")
+            if bn < 0: minus.append("시끄러움")
+    if press is None: minus.append("풍압 불명")
     if three_pin: minus.append("3핀(DC)")
     if sleeve: minus.append("슬리브 베어링")
-    if noise is not None and noise > 30: minus.append("시끄러움")
     if years is not None and years >= 5: plus.append(f"보증 {int(years)}년")
     if "데이지체인" in f["extra"]: plus.append("데이지체인")
-    if noise is not None and noise <= 25: plus.append("조용함")
-    if perf != "" and perf >= 7: plus.append("높은 풍량·풍압")
-    if minus:
-        rec = 4 if len(minus) == 1 else 2
-    else:
-        rec = 8 if len(plus) >= 2 else 6
+    rec = ""   # 추천 점수 기준은 아직 논의 전 (12/1)
     fmt = lambda v: ("" if v == "" else (str(int(v)) if float(v).is_integer() else f"{v:.1f}"))
-    return fmt(perf), str(rec), plus, minus, notes
+    return fmt(perf), rec, plus, minus, notes
 
 
 # ---------- 이름·옵션 묶기 ----------
@@ -317,7 +341,7 @@ HEAD = ["크기", "제품명", "제품 별명", "팬 두께", "최대 RPM", "최
         "부가기능", "보증 기간", "이슈", "가점 요소", "감점 요소", "성능", "추천", "다나와 링크", "비고"]
 DESC = ["팬 크기", "제품 풀네임", "검색용 별명", "팬 두께", "최대 팬속도", "최대 풍량(CFM)", "풍압(mmH₂O)", "최대 소음(dBA)",
         "베어링", "팬 커넥터", "LED", "PWM·데이지체인 등", "A/S 기간", "이슈", "가점 요소", "감점 요소",
-        "10점 만점 (기준 논의 중)", "10점 만점 (기준 논의 중)", "다나와 링크", "비고"]
+        "10점 만점 (120·140mm만, 크기별 분포 기준 자동)", "10점 만점 (기준 논의 중)", "다나와 링크", "비고"]
 
 
 def main():
@@ -369,6 +393,20 @@ def main():
     log(f"스펙 있음 {len(groups) - missing}개 / 없음 {missing}개 (없는 제품은 PC에서 --fetch로 수집)")
 
 
+    # 성능 점수용 분포 (웹 보충값 포함, 크기별)
+    pre = []
+    for base, g in groups.items():
+        info = cache.get(g.get("code", ""), {}).get("info")
+        if info:
+            ff = spec_fields(info)
+            fill = FILL["products"].get(base, {})
+            for k in ("cfm", "press", "noise"):
+                if not ff.get(k): ff[k] = fill.get(k, "")
+            ff["size"] = (re.search(r"\d+(?:\.\d+)?", ff["size"] or "") or [None])[0] or ""
+            pre.append(ff)
+    TH = thresholds(pre)
+    log("성능 기준 " + ", ".join(f"{int(k)}mm " + " ".join(f"{n}={v}" for n, v in t.items()) for k, t in TH.items()))
+
     # 시트 표
     rows = []
     price_rows = []   # '시스템팬 CSV' 탭용: 제품명(유통사 뗀 이름) | 옵션 | 가격 → 확장 데이터 최저가 표로 들어감
@@ -392,7 +430,8 @@ def main():
         for k in ("thick", "rpm", "cfm", "press", "noise", "bearing", "conn", "warranty"):
             if not f.get(k):
                 f[k] = fill.get(k) or (FILL["brand_warranty"].get(brand, "") if k == "warranty" else "")
-        perf, rec, plus, minus, n2 = score(f)   # 채운 값으로 계산 (가점·감점용)
+        f["size"] = (re.search(r"\d+(?:\.\d+)?", f["size"] or "") or [None])[0] or f["size"]
+        perf, rec, plus, minus, n2 = score(f, TH)   # 채운 값으로 계산
         notes = n2 + notes
         for k in ("thick", "rpm", "cfm", "press", "noise", "bearing", "conn", "warranty", "led"):
             if not f.get(k):
@@ -401,7 +440,7 @@ def main():
         size_txt = (f"{float(m.group()):g}mm" if m else "기타")   # '120mm 이상', '120mm(120x122.1mm)' → 120mm
         rows.append([size_txt, base, make_alias(base), f["thick"], f["rpm"], f["cfm"], f["press"], f["noise"], f["bearing"], f["conn"], f["led"],
                      ", ".join(f["extra"]) or "없음", f["warranty"], "없음", ", ".join(plus) or "없음", ", ".join(minus) or "없음",
-                     "", "", PAGE_URL.format(g["code"]) if g.get("code") else "", ", ".join(dict.fromkeys(notes))])
+                     perf, rec, PAGE_URL.format(g["code"]) if g.get("code") else "", ", ".join(dict.fromkeys(notes))])
         price_rows.extend([base, o, p] for o, p in opts)
 
     # 정렬: 크기(120 → 140 → 나머지 작은 크기부터, 크기 모름은 맨 뒤), 같은 크기 안에서는 이름 숫자 → 영문 → 한글 순
