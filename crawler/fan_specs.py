@@ -500,6 +500,8 @@ def main():
         for k in ("thick", "rpm", "cfm", "press", "noise", "bearing", "conn", "warranty"):
             if not f.get(k):
                 f[k] = fill.get(k) or (FILL["brand_warranty"].get(brand, "") if k == "warranty" else "")
+        if fill.get("note"):
+            notes.append(fill["note"])
         f["size"] = (re.search(r"\d+(?:\.\d+)?", f["size"] or "") or [None])[0] or name_size(base) or f["size"]
         f["size"] = snap_size(f["size"])
         # 4핀(IDE=몰렉스 제외)은 PWM으로 봄 — 다나와 스펙에 PWM 표기가 빠진 제품이 많음 (12/1)

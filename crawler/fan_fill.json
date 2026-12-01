@@ -11,6 +11,70 @@
    "press": "0.69mmH₂O",
    "noise": "11.9dBA",
    "conn": "3핀"
+  },
+  "ARCTIC P12 Pro": {
+   "noise": "39.7dBA",
+   "note": "소음: Cybenetics 실측"
+  },
+  "ARCTIC P12 Pro PST": {
+   "noise": "39.7dBA",
+   "note": "소음: Cybenetics 실측"
+  },
+  "ARCTIC P12 Pro PST Co": {
+   "noise": "39.7dBA",
+   "note": "소음: Cybenetics 실측"
+  },
+  "ARCTIC P12 Pro ARGB": {
+   "noise": "39.7dBA",
+   "note": "소음: Cybenetics 실측"
+  },
+  "ARCTIC P12 Pro ARGB Reverse": {
+   "noise": "39.7dBA",
+   "note": "소음: Cybenetics 실측"
+  },
+  "ARCTIC P12 Pro Reverse PST": {
+   "noise": "39.7dBA",
+   "note": "소음: Cybenetics 실측"
+  },
+  "ARCTIC BioniX P12 A-RGB": {
+   "noise": "40dBA",
+   "note": "소음: Cybenetics 실측"
+  },
+  "ARCTIC BioniX P14 A-RGB": {
+   "noise": "39.5dBA",
+   "note": "소음: Cybenetics 실측"
+  },
+  "ARCTIC P12 Slim PWM PST": {
+   "noise": "29.5dBA",
+   "note": "소음: Cybenetics 실측"
+  },
+  "ARCTIC P14 Pro": {
+   "noise": "39dBA",
+   "note": "소음: Cybenetics 실측"
+  },
+  "ARCTIC P14 Pro PST": {
+   "noise": "39dBA",
+   "note": "소음: Cybenetics 실측"
+  },
+  "ARCTIC P14 Pro PST CO": {
+   "noise": "39dBA",
+   "note": "소음: Cybenetics 실측"
+  },
+  "ARCTIC P14 Pro Reverse PST": {
+   "noise": "39dBA",
+   "note": "소음: Cybenetics 실측"
+  },
+  "ARCTIC P14 Pro A-RGB": {
+   "noise": "39.2dBA",
+   "note": "소음: Cybenetics 실측"
+  },
+  "ARCTIC P14 Pro ARGB Reverse": {
+   "noise": "39.2dBA",
+   "note": "소음: Cybenetics 실측"
+  },
+  "ARCTIC P14 PWM PST": {
+   "noise": "31.9dBA",
+   "note": "소음: Cybenetics 실측"
   }
  },
  "rec10": [
