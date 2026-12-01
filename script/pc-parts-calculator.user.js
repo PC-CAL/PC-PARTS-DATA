@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기
 // @namespace    https://docs.google.com/spreadsheets/d/1BzS5KSx11k-oaLxc37x33lahjWviZfCqObnbBw54D0I
-// @version      1.1.0
+// @version      1.1.1
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
 // @license      MIT
 // @match        *://*/*
@@ -2234,6 +2234,7 @@ const PCC = (() => {
   const NOTES_SHEET_URL = 'https://docs.google.com/spreadsheets/d/' + PCC.SHEET_ID + '/edit#gid=1908038046';
   // 스크립트 패치노트: 1.0 배포부터 기록 (판올림할 때 맨 위에 ['버전', '추가|수정|삭제', '내용'] 추가)
   const SCRIPT_NOTES = [
+    ['1.1.1', '수정', '설정 창 안내 문구 오타 수정 (모바일에서는 단축키 안내를 빼고 "15초 동안 숨깁니다"로 표시)'],
     ['1.1.0', '수정', '견적 링크 공유: 서버에 저장하지 않고 링크 안에 견적을 담아 만료 없이 열림 (공유 당시 가격·지금 가격 함께 표시, 상세 스펙은 열 때 최신 데이터). 예전 링크는 12시간까지 그대로 열림'],
     ['1.0.9', '추가', '저장한 견적 비교: "이미지·링크" 버튼 — 견적 비교표와 상세 스펙 비교를 이미지로 저장·복사, 링크로 공유 (견적 비교 링크는 만료 없음, 열 때마다 지금 가격)'],
     ['1.0.8', '추가', '메인보드 상세 스펙: PCIe 슬롯이 몇 번째 확장 슬롯 칸에 있는지 표시 (예: 5.0 x16 (2번 칸)), 검색용 \'슬롯 위치\' 항목'],
@@ -2268,7 +2269,7 @@ const PCC = (() => {
           row('화면 버튼', el('label', { class: 'set-chk' }, fabChk, ' 화면에 "완본체 계산기" 버튼 보이기'),
             el('div', { class: 'hint', text: canHideFab() ? '숨기면 단축키나 Tampermonkey 메뉴로만 열 수 있습니다.' : '휴대폰이나 AdGuard처럼 메뉴가 없는 환경에서는 패널을 열 방법이 없어지므로 숨길 수 없습니다.' })),
           row('버튼 위치', el('button', { class: 'btn ghost sm', text: '처음 위치로', onclick: () => { GM_setValue(FABPOS_KEY, null); placeFab(); showToast('화면 버튼을 오른쪽 아래로 옮겼습니다.', 1500); } }),
-            el('div', { class: 'hint', text: '버튼은 끌어서 옮길 수 있고, 옮긴 위치를 기억합니다. 캡처할 때는 버튼을 길게 누르면 15초 동안 숨고' + (isTouch ? '' : ', Alt+Shift+H로 숨기기/다시 보이기를 할 수 있습니다') + '.' })),
+            el('div', { class: 'hint', text: '버튼은 끌어서 옮길 수 있고, 옮긴 위치를 기억합니다. 캡처할 때는 버튼을 길게 누르면 15초 동안 숨' + (isTouch ? '깁니다.' : '기고, Alt+Shift+H로 숨기기/다시 보이기를 할 수 있습니다.') })),
           isTouch ? null : row('단축키', el('span', {}, '지금: ', keyText, ' '),
             el('button', { class: 'btn ghost sm', text: '바꾸기', onclick: () => { capturing = true; showToast('원하는 단축키를 누르세요. 지금: ' + comboText(getShortcut()) + ' (취소: Esc)'); const t = setInterval(() => { if (!capturing) { clearInterval(t); keyText.textContent = comboText(getShortcut()); } }, 300); } }),
             el('div', { class: 'hint', text: '아무 페이지에서나 이 단축키로 패널을 열고 닫습니다. 다른 기능과 겹치면 바꿔 주세요. (웨일은 Alt+Shift+P가 겹칩니다)' })),
