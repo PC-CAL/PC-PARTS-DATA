@@ -29,7 +29,7 @@
 ,ALPHACOOL APEX 스텔스 메탈팬 2000,알파쿨 에이펙스 ALPHACOOL APEX 스텔스 메탈팬 2000,25.5T,2000 RPM,47 CFM,2.09mmH₂O,24.6dBA,HDB(유체),4핀,없음,"PWM, 데이지체인, 제로팬",5년,없음,"조용함, 보증 5년, 데이지체인",없음,4.5,8,https://prod.danawa.com/info/?pcode=32133563,페이지 하단에서 색상 선택 가능
 ,ALPHACOOL APEX 스텔스 메탈팬 3000,알파쿨 에이펙스 ALPHACOOL APEX 스텔스 메탈팬 3000,25.5T,3000 RPM,70.98 CFM,4.23mmH₂O,40.1dBA,HDB(유체),4핀,없음,"PWM, 데이지체인, 제로팬",5년,없음,"높은 풍량, 높은 풍압, 보증 5년, 데이지체인",시끄러움,7,4,https://prod.danawa.com/info/?pcode=32133623,페이지 하단에서 색상 선택 가능
 ,ALPHACOOL ES120 PWM 1000-4000rpm FAN,알파쿨 팬 ALPHACOOL ES120 PWM 1000-4000rpm FAN,25T,4000 RPM,120 CFM,12.67mmH₂O,49.5dBA,2볼,4핀,없음,PWM,1년,없음,"높은 풍량, 높은 풍압",시끄러움,8,4,https://prod.danawa.com/info/?pcode=27547658,
-,ALPHACOOL Rise Aurora 120mm,알파쿨 라이즈 오로라 ALPHACOOL Rise Aurora 120mm,25T,2500 RPM,70 CFM,3.17mmH₂O,31.5dBA,슬리브,4핀,ARGB,"PWM, 제로팬",1년,없음,높은 풍압,슬리브 베어링,5.9,4,https://prod.danawa.com/info/?pcode=21651887,페이지 하단에서 색상 선택 가능
+,ALPHACOOL Rise Aurora 120mm,알파쿨 라이즈 오로라 ALPHACOOL Rise Aurora 120mm,25T,2500 RPM,70 CFM,3.17mmH₂O,31.5dBA,슬리브,4핀,ARGB,"PWM, 제로팬",1년,없음,"높은 풍량, 높은 풍압",슬리브 베어링,6.9,4,https://prod.danawa.com/info/?pcode=21651887,페이지 하단에서 색상 선택 가능
 ,ALSEYE DM12- B(Clear Frame),알세이 클리어 프레임 ALSEYE DM12- B(Clear Frame),불명,1600 RPM,불명,불명,31.3dBA,Hydraulic(유체),4핀,ARGB,PWM,불명,없음,없음,"수치 미공개, 풍압 불명",4,0,https://prod.danawa.com/info/?pcode=104227637,수치 미공개
 ,ALSEYE DM12- W(Clear Frame),알세이 클리어 프레임 ALSEYE DM12- W(Clear Frame),불명,1600 RPM,불명,1.39mmH₂O,31.3dBA,Hydraulic(유체),4핀,ARGB,PWM,불명,없음,없음,없음,4,4,https://prod.danawa.com/info/?pcode=104227658,
 ,ALSEYE i12,알세이 ALSEYE i12,25T,1800 RPM,73.92 CFM,2.1mmH₂O,33.2dBA,FDB(유체),3-4핀,ARGB,PWM,1년,없음,높은 풍량,시끄러움,5.5,4,https://prod.danawa.com/info/?pcode=104224262,페이지 하단에서 색상 선택 가능
@@ -82,7 +82,7 @@
 ,ASUS PRIME MR120 ARGB Reverse,아수스 프라임 리버스 ASUS PRIME MR120 ARGB Reverse,28T,1600 RPM,58 CFM,1.38mmH₂O,23dBA,슬리브,4핀,ARGB,"PWM, 리버스(역방향)",3년,없음,조용함,슬리브 베어링,4.4,4,https://prod.danawa.com/info/?pcode=122618333,
 ,ASUS ProArt PF120 PWM,아수스 프로아트 ASUS ProArt PF120 PWM,28T,3000 RPM,104.8 CFM,7.3mmH₂O,39dBA,FDB(유체),4핀,없음,"PWM, 데이지체인",2년,없음,"높은 풍량, 높은 풍압, 데이지체인",시끄러움,8.5,4,https://prod.danawa.com/info/?pcode=106727237,페이지 하단에서 색상 선택 가능
 ,ASUS ROG Eurux GR120 ARGB,아수스 유럭스 ASUS ROG Eurux GR120 ARGB,30T,2600 RPM,85 CFM,4.5mmH₂O,33dBA,FDB(유체),3-4핀,ARGB,PWM,2년,없음,"높은 풍량, 높은 풍압",시끄러움,7.5,4,https://prod.danawa.com/info/?pcode=123799663,페이지 하단에서 색상 선택 가능
-,ASUS ROG Eurux GR120 ARGB Reverse,아수스 유럭스 리버스 ASUS ROG Eurux GR120 ARGB Reverse,30T,2600 RPM,70 CFM,3.0mmH₂O,32dBA,FDB(유체),3-4핀,ARGB,"PWM, 리버스(역방향)",2년,없음,높은 풍압,없음,6,6,https://prod.danawa.com/info/?pcode=123799983,
+,ASUS ROG Eurux GR120 ARGB Reverse,아수스 유럭스 리버스 ASUS ROG Eurux GR120 ARGB Reverse,30T,2600 RPM,70 CFM,3.0mmH₂O,32dBA,FDB(유체),3-4핀,ARGB,"PWM, 리버스(역방향)",2년,없음,"높은 풍량, 높은 풍압",없음,7,8,https://prod.danawa.com/info/?pcode=123799983,
 ,be quiet LIGHT WINGS LX 120mm PWM,비콰이엇 콰이엇 라이트 윙스 be quiet LIGHT WINGS LX 120mm PWM,25T,1600 RPM,51.5 CFM,1.34mmH₂O,25.5dBA,Rifle(유체),3-4핀,ARGB,"PWM, 데이지체인",3년,없음,"조용함, 데이지체인",없음,4.5,8,https://prod.danawa.com/info/?pcode=71424494,페이지 하단에서 색상 선택 가능
 ,be quiet LIGHT WINGS LX 120mm PWM high-speed,비콰이엇 콰이엇 라이트 윙스 하이 스피드 be quiet LIGHT WINGS LX 120mm PWM high-speed,25T,2100 RPM,61.8 CFM,2.51mmH₂O,30.9dBA,Rifle(유체),3-4핀,ARGB,"PWM, 데이지체인",3년,없음,데이지체인,없음,5,6,https://prod.danawa.com/info/?pcode=71425181,페이지 하단에서 색상 선택 가능
 ,be quiet LIGHT WINGS LX 120mm PWM high-speed 이엠텍,비콰이엇 콰이엇 라이트 윙스 하이 스피드 be quiet LIGHT WINGS LX 120mm PWM high-speed 이엠텍,25T,2100 RPM,61.8 CFM,2.51mmH₂O,30.9dBA,Rifle(유체),3-4핀,ARGB,"PWM, 데이지체인",3년,없음,데이지체인,없음,5,6,https://prod.danawa.com/info/?pcode=124951344,페이지 하단에서 색상 선택 가능
@@ -189,7 +189,7 @@
 ,CORSAIR iCUE SP120 RGB ELITE,커세어 엘리트 CORSAIR iCUE SP120 RGB ELITE,25T,1500 RPM,47.7 CFM,1.46mmH₂O,28dBA,Hydraulic(유체),4핀,RGB,PWM,불명,없음,없음,없음,3,4,https://prod.danawa.com/info/?pcode=14102534,
 ,CORSAIR LL120 RGB,커세어 CORSAIR LL120 RGB,25T,1500 RPM,43.25 CFM,불명,24.8dBA,Hydraulic(유체),4핀,RGB,PWM,불명,없음,조용함,풍압 불명,4.5,8,https://prod.danawa.com/info/?pcode=5606395,페이지 하단에서 색상 선택 가능
 ,CORSAIR RS120 ARGB,커세어 CORSAIR RS120 ARGB,25T,2100 RPM,72.8 CFM,4.15mmH₂O,36dBA,Magnetic Dome,3-4핀,ARGB,"PWM, 데이지체인, 제로팬",5년,없음,"높은 풍량, 높은 풍압, 보증 5년, 데이지체인",시끄러움,6.5,4,https://prod.danawa.com/info/?pcode=62072387,페이지 하단에서 색상 선택 가능
-,CORSAIR RS120 MAX,커세어 맥스 CORSAIR RS120 MAX,30T,2000 RPM,70 CFM,4.2mmH₂O,29dBA,Magnetic Dome,4핀,없음,"PWM, 제로팬",5년,없음,"높은 풍압, 보증 5년",없음,7,8,https://prod.danawa.com/info/?pcode=54217421,
+,CORSAIR RS120 MAX,커세어 맥스 CORSAIR RS120 MAX,30T,2000 RPM,70 CFM,4.2mmH₂O,29dBA,Magnetic Dome,4핀,없음,"PWM, 제로팬",5년,없음,"높은 풍량, 높은 풍압, 보증 5년",없음,8,8,https://prod.danawa.com/info/?pcode=54217421,
 ,CORSAIR RS120-R ARGB,커세어 CORSAIR RS120-R ARGB,25T,2100 RPM,65.82 CFM,2.81mmH₂O,34.6dBA,Magnetic Dome,3-4핀,ARGB,"PWM, 데이지체인, 제로팬, 리버스(역방향)",5년,없음,"높은 풍압, 보증 5년, 데이지체인",시끄러움,5.5,4,https://prod.danawa.com/info/?pcode=92889989,페이지 하단에서 색상 선택 가능
 ,COUGAR APOLAR 120 ARGB,쿠거 아폴라 COUGAR APOLAR 120 ARGB,28T,2200 RPM,75.38 CFM,2.59mmH₂O,37.1dBA,HDB(유체),3-4핀,ARGB,"PWM, 데이지체인",3년,없음,"높은 풍량, 데이지체인",시끄러움,5.5,4,https://prod.danawa.com/info/?pcode=56151224,페이지 하단에서 색상 선택 가능
 ,CRYORIG QF120 BALANCE,크라이오릭 밸런스 CRYORIG QF120 BALANCE,25T,불명,49 CFM,불명,25dBA,HPLN(슬리브),불명,없음,없음,불명,없음,조용함,"풍압 불명, 슬리브 베어링",4.4,4,https://prod.danawa.com/info/?pcode=3433030,
@@ -315,7 +315,7 @@
 ,Fractal Design Dynamic X2 GP-12W,프랙탈 디자인 다이나믹 Fractal Design Dynamic X2 GP-12W,25T,1200 RPM,52.3 CFM,불명,19.4dBA,Long Life Sleeve,3핀,없음,없음,불명,없음,조용함,"풍압 불명, 3핀(DC), 슬리브 베어링",5.7,4,https://prod.danawa.com/info/?pcode=5175639,
 ,Fractal Design Momentum 12,프랙탈 디자인 모멘텀 Fractal Design Momentum 12,불명,2200 RPM,67.34 CFM,2.51mmH₂O,31.3dBA,FDB(유체),4핀,없음,"PWM, 데이지체인, 제로팬",2년,없음,데이지체인,없음,5,8,https://prod.danawa.com/info/?pcode=91560524,페이지 하단에서 색상 선택 가능
 ,Fractal Design Momentum 12 RGB,프랙탈 디자인 모멘텀 Fractal Design Momentum 12 RGB,불명,2200 RPM,62.44 CFM,2.42mmH₂O,28.03dBA,FDB(유체),불명,ARGB,"PWM, 데이지체인, 제로팬",2년,없음,데이지체인,없음,5,8,https://prod.danawa.com/info/?pcode=91560698,페이지 하단에서 색상 선택 가능
-,Fractal Design Prisma AL-12,프랙탈 디자인 프리즈마 Fractal Design Prisma AL-12,25T,1200 RPM,50.63 CFM,불명,19.5dBA,Long Life Sleeve,3핀,RGB,없음,불명,없음,조용함,"풍압 불명, 3핀(DC), 슬리브 베어링",5.7,4,https://prod.danawa.com/info/?pcode=7831504,
+,Fractal Design Prisma AL-12,프랙탈 디자인 프리즈마 Fractal Design Prisma AL-12,25T,1200 RPM,50.63 CFM,불명,19.5dBA,Long Life Sleeve,3핀,RGB,없음,불명,없음,조용함,"풍압 불명, 3핀(DC), 슬리브 베어링",4.7,4,https://prod.danawa.com/info/?pcode=7831504,
 ,Fractal Design Venturi HP-12W PWM,프랙탈 디자인 벤추리 Fractal Design Venturi HP-12W PWM,25T,1800 RPM,61.4 CFM,불명,31.7dBA,FDB(유체),4핀,없음,PWM,불명,없음,없음,풍압 불명,5,6,https://prod.danawa.com/info/?pcode=7009570,
 ,GAMDIAS AEOLUS P2,겜디아스 아이올로스 GAMDIAS AEOLUS P2,30T,2400 RPM,74.97 CFM,3.1mmH₂O,불명,Hydraulic(유체),3-4핀,ARGB,"PWM, 데이지체인",2년,없음,"높은 풍량, 높은 풍압, 데이지체인",없음,7,8,https://prod.danawa.com/info/?pcode=48647051,페이지 하단에서 색상 선택 가능
 ,GAMDIAS NOTUS M1-1201,겜디아스 노투스 GAMDIAS NOTUS M1-1201,25T,1800 RPM,57.6 CFM,1.75mmH₂O,25dBA,Hydraulic(유체),4핀,없음,PWM,2년,없음,조용함,없음,5.5,8,https://prod.danawa.com/info/?pcode=91494227,
@@ -426,7 +426,7 @@
 ,NOCTUA NF-F12 PWM,녹투아 농협 NOCTUA NF-F12 PWM,25T,1500 RPM,54.97 CFM,2.61mmH₂O,22.4dBA,SSO2(유체+마그네틱),4핀,없음,PWM,6년 (제조사 보증),없음,"조용함, 보증 6년",없음,5.5,10,https://prod.danawa.com/info/?pcode=1555171,
 ,NOCTUA NF-P12 redux-1700 PWM,녹투아 농협 리덕스 NOCTUA NF-P12 redux-1700 PWM,25T,1700 RPM,불명,불명,불명,SSO(유체+마그네틱),4핀,없음,PWM,6년 (제조사 보증),없음,보증 6년,"수치 미공개, 풍압 불명",4,0,https://prod.danawa.com/info/?pcode=6150535,수치 미공개
 ,NOCTUA NF-S12A PWM,녹투아 농협 NOCTUA NF-S12A PWM,25T,1200 RPM,63.27 CFM,1.19mmH₂O,17.8dBA,SSO2(유체+마그네틱),4핀,없음,PWM,6년 (제조사 보증),없음,"조용함, 보증 6년",없음,5,10,https://prod.danawa.com/info/?pcode=1990179,
-,NOCTUA NF-S12A PWM chromax.black.swap,녹투아 농협 크로맥스 블랙 스왑 NOCTUA NF-S12A PWM chromax.black.swap,25T,1200 RPM,불명,불명,17.8dBA,SSO2(유체+마그네틱),4핀,없음,PWM,6년 (제조사 보증),없음,보증 6년,"수치 미공개, 풍압 불명",4,0,https://prod.danawa.com/info/?pcode=5632656,수치 미공개
+,NOCTUA NF-S12A PWM chromax.black.swap,녹투아 농협 크로맥스 블랙 스왑 NOCTUA NF-S12A PWM chromax.black.swap,25T,1200 RPM,63.27 CFM,1.19mmH₂O,17.8dBA,SSO2(유체+마그네틱),4핀,없음,PWM,6년 (제조사 보증),없음,"조용함, 보증 6년",없음,5,10,https://prod.danawa.com/info/?pcode=5632656,
 ,NOCTUA NF-S12B redux-1200 PWM,녹투아 농협 리덕스 NOCTUA NF-S12B redux-1200 PWM,25T,1200 RPM,59.35 CFM,불명,18.1dBA,SSO(유체+마그네틱),4핀,없음,PWM,6년 (제조사 보증),없음,"조용함, 보증 6년",풍압 불명,6,10,https://prod.danawa.com/info/?pcode=2684671,
 ,NZXT F120 RGB,느즈스트 NZXT F120 RGB,26T,1800 RPM,50.18 CFM,2.7mmH₂O,27.5dBA,FDB(유체),4핀,RGB,PWM,2년,없음,높은 풍압,없음,5,6,https://prod.danawa.com/info/?pcode=80547725,페이지 하단에서 색상 선택 가능
 ,NZXT F120 RGB CORE,느즈스트 코어 NZXT F120 RGB CORE,26T,1800 RPM,78.86 CFM,2.57mmH₂O,33.88dBA,FDB(유체),4핀,RGB,PWM,2년,없음,높은 풍량,시끄러움,5.5,4,https://prod.danawa.com/info/?pcode=77858264,페이지 하단에서 색상 선택 가능
@@ -603,13 +603,13 @@
 ,리안리 UNI FAN SL-INF LCD FLEX 120 리버스,유니 팬 플렉스 리안리 UNI FAN SL-INF LCD FLEX 120 리버스,28T,1950 RPM,56.89 CFM,2.28mmH₂O,31dBA,FDB(유체),4핀,ARGB,"PWM, 리버스(역방향), 1.8"" LCD",3년,없음,없음,없음,5,6,https://prod.danawa.com/info/?pcode=124045933,페이지 하단에서 색상 선택 가능
 ,리안리 UNI FAN SL-INF Wireless 120,유니 팬 와이어리스 리안리 UNI FAN SL-INF Wireless 120,28T,2300 RPM,67 CFM,3.4mmH₂O,29.2dBA,FDB(유체),4핀,ARGB,"PWM, 데이지체인",3년,없음,"높은 풍압, 데이지체인",없음,6,6,https://prod.danawa.com/info/?pcode=98087882,페이지 하단에서 색상 선택 가능
 ,리안리 UNI FAN SL-INF Wireless 120 리버스,유니 팬 와이어리스 리안리 UNI FAN SL-INF Wireless 120 리버스,28T,2200 RPM,69.7 CFM,2.2mmH₂O,32.2dBA,FDB(유체),4핀,ARGB,"PWM, 데이지체인, 리버스(역방향)",3년,없음,데이지체인,없음,5,6,https://prod.danawa.com/info/?pcode=98088011,
-,리안리 UNI FAN TL FLEX 120,유니 팬 플렉스 리안리 UNI FAN TL FLEX 120,28T,2600 RPM,90.1 CFM,3.97mmH₂O,33dBA,FDB(유체),4핀,ARGB,PWM,3년,베어링 드르륵 소음 불량 사례 다수 (TL 시리즈),"높은 풍량, 높은 풍압",시끄러움,6.5,4,https://prod.danawa.com/info/?pcode=124046027,페이지 하단에서 색상 선택 가능
-,리안리 UNI FAN TL FLEX 120 리버스,유니 팬 플렉스 리안리 UNI FAN TL FLEX 120 리버스,28T,2300 RPM,83.4 CFM,2.66mmH₂O,34dBA,FDB(유체),4핀,ARGB,"PWM, 리버스(역방향)",3년,베어링 드르륵 소음 불량 사례 다수 (TL 시리즈),"높은 풍량, 높은 풍압",시끄러움,6.5,4,https://prod.danawa.com/info/?pcode=124046039,페이지 하단에서 색상 선택 가능
+,리안리 UNI FAN TL FLEX 120,유니 팬 플렉스 리안리 UNI FAN TL FLEX 120,28T,2600 RPM,90.1 CFM,3.97mmH₂O,33dBA,FDB(유체),4핀,ARGB,PWM,3년,베어링 드르륵 소음 불량 사례 다수 (TL 시리즈),"높은 풍량, 높은 풍압",시끄러움,6.5,10,https://prod.danawa.com/info/?pcode=124046027,페이지 하단에서 색상 선택 가능
+,리안리 UNI FAN TL FLEX 120 리버스,유니 팬 플렉스 리안리 UNI FAN TL FLEX 120 리버스,28T,2300 RPM,83.4 CFM,2.66mmH₂O,34dBA,FDB(유체),4핀,ARGB,"PWM, 리버스(역방향)",3년,베어링 드르륵 소음 불량 사례 다수 (TL 시리즈),"높은 풍량, 높은 풍압",시끄러움,6.5,10,https://prod.danawa.com/info/?pcode=124046039,페이지 하단에서 색상 선택 가능
 ,리안리 UNI FAN TL LCD 120,유니 팬 리안리 UNI FAN TL LCD 120,28T,1900 RPM,62 CFM,2.9mmH₂O,27dBA,FDB(유체),불명,ARGB,"PWM, 데이지체인, 제로팬, 인디케이터, 1.6"" LCD",3년,베어링 드르륵 소음 불량 사례 다수 (TL 시리즈),"높은 풍압, 데이지체인",없음,6,10,https://prod.danawa.com/info/?pcode=32488757,페이지 하단에서 색상 선택 가능
-,리안리 UNI FAN TL LCD FLEX 120,유니 팬 플렉스 리안리 UNI FAN TL LCD FLEX 120,28T,2600 RPM,90.1 CFM,3.97mmH₂O,33dBA,FDB(유체),4핀,ARGB,"PWM, 1.8"" LCD",3년,베어링 드르륵 소음 불량 사례 다수 (TL 시리즈),"높은 풍량, 높은 풍압",시끄러움,6.5,4,https://prod.danawa.com/info/?pcode=124046131,페이지 하단에서 색상 선택 가능
+,리안리 UNI FAN TL LCD FLEX 120,유니 팬 플렉스 리안리 UNI FAN TL LCD FLEX 120,28T,2600 RPM,90.1 CFM,3.97mmH₂O,33dBA,FDB(유체),4핀,ARGB,"PWM, 1.8"" LCD",3년,베어링 드르륵 소음 불량 사례 다수 (TL 시리즈),"높은 풍량, 높은 풍압",시끄러움,6.5,10,https://prod.danawa.com/info/?pcode=124046131,페이지 하단에서 색상 선택 가능
 ,리안리 UNI FAN TL LCD FLEX 120 리버스,유니 팬 플렉스 리안리 UNI FAN TL LCD FLEX 120 리버스,28T,1900 RPM,63 CFM,2.83mmH₂O,29dBA,FDB(유체),4핀,ARGB,"PWM, 리버스(역방향), 1.8"" LCD",3년,베어링 드르륵 소음 불량 사례 다수 (TL 시리즈),높은 풍압,없음,6,6,https://prod.danawa.com/info/?pcode=124046208,페이지 하단에서 색상 선택 가능
-,리안리 UNI FAN TL Wireless 120,유니 팬 와이어리스 리안리 UNI FAN TL Wireless 120,28T,2600 RPM,90.1 CFM,3.97mmH₂O,33dBA,FDB(유체),4핀,ARGB,"PWM, 데이지체인",3년,베어링 드르륵 소음 불량 사례 다수 (TL 시리즈),"높은 풍량, 높은 풍압, 데이지체인",시끄러움,6.5,4,https://prod.danawa.com/info/?pcode=75465134,페이지 하단에서 색상 선택 가능
-,리안리 UNI FAN TL Wireless 120 리버스,유니 팬 와이어리스 리안리 UNI FAN TL Wireless 120 리버스,28T,2300 RPM,83.4 CFM,2.66mmH₂O,34dBA,FDB(유체),4핀,ARGB,"PWM, 데이지체인, 리버스(역방향)",3년,베어링 드르륵 소음 불량 사례 다수 (TL 시리즈),"높은 풍량, 높은 풍압, 데이지체인",시끄러움,6.5,4,https://prod.danawa.com/info/?pcode=75465503,
+,리안리 UNI FAN TL Wireless 120,유니 팬 와이어리스 리안리 UNI FAN TL Wireless 120,28T,2600 RPM,90.1 CFM,3.97mmH₂O,33dBA,FDB(유체),4핀,ARGB,"PWM, 데이지체인",3년,베어링 드르륵 소음 불량 사례 다수 (TL 시리즈),"높은 풍량, 높은 풍압, 데이지체인",시끄러움,6.5,10,https://prod.danawa.com/info/?pcode=75465134,페이지 하단에서 색상 선택 가능
+,리안리 UNI FAN TL Wireless 120 리버스,유니 팬 와이어리스 리안리 UNI FAN TL Wireless 120 리버스,28T,2300 RPM,83.4 CFM,2.66mmH₂O,34dBA,FDB(유체),4핀,ARGB,"PWM, 데이지체인, 리버스(역방향)",3년,베어링 드르륵 소음 불량 사례 다수 (TL 시리즈),"높은 풍량, 높은 풍압, 데이지체인",시끄러움,6.5,10,https://prod.danawa.com/info/?pcode=75465503,
 ,리안리 UNI FAN TL Wireless LCD 120,유니 팬 와이어리스 리안리 UNI FAN TL Wireless LCD 120,28T,1900 RPM,62 CFM,2.9mmH₂O,27dBA,FDB(유체),4핀,ARGB,"PWM, 데이지체인, 1.6"" LCD",3년,베어링 드르륵 소음 불량 사례 다수 (TL 시리즈),"높은 풍압, 데이지체인",없음,6,10,https://prod.danawa.com/info/?pcode=75465443,페이지 하단에서 색상 선택 가능
 ,마이크로닉스 ICEROCK C30 120 aRGB PWM RVS,아이스락 마이크로닉스 ICEROCK C30 120 aRGB PWM RVS,25T,2000 RPM,35.43 CFM,1.76mmH₂O,27.39dBA,Hydro(유체),3-4핀,ARGB,"PWM, 리버스(역방향)",1년,없음,없음,없음,3,4,https://prod.danawa.com/info/?pcode=100697561,페이지 하단에서 색상 선택 가능
 ,마이크로닉스 ICEROCK C30 120 aRGB PWM STD,아이스락 마이크로닉스 ICEROCK C30 120 aRGB PWM STD,25T,2000 RPM,46.32 CFM,1.97mmH₂O,24.47dBA,Hydro(유체),3-4핀,ARGB,PWM,1년,없음,조용함,없음,4.5,8,https://prod.danawa.com/info/?pcode=100697483,페이지 하단에서 색상 선택 가능
@@ -917,8 +917,8 @@
 ,NOCTUA NF-A14 industrialPPC-24V-3000 SP IP67 PWM,녹투아 농협 인더스트리얼 NOCTUA NF-A14 industrialPPC-24V-3000 SP IP67 PWM,25T,3000 RPM,158.5 CFM,6.58mmH₂O,41.3dBA,SSO2(유체+마그네틱),4핀,없음,PWM,6년 (제조사 보증),없음,"높은 풍량, 높은 풍압, 보증 6년",시끄러움,8,4,https://prod.danawa.com/info/?pcode=101655239,
 ,NOCTUA NF-A14 IndustrialPPC-3000 PWM,녹투아 농협 인더스트리얼 NOCTUA NF-A14 IndustrialPPC-3000 PWM,25T,3000 RPM,158.89 CFM,불명,41.3dBA,SSO2(유체+마그네틱),4핀,없음,PWM,6년 (제조사 보증),없음,"높은 풍량, 보증 6년","시끄러움, 풍압 불명",6,4,https://prod.danawa.com/info/?pcode=2684448,
 ,NOCTUA NF-A14 PWM,녹투아 농협 NOCTUA NF-A14 PWM,25T,1500 RPM,82.52 CFM,2.08mmH₂O,24.6dBA,SSO2(유체+마그네틱),4핀,없음,PWM,6년 (제조사 보증),없음,"조용함, 보증 6년",없음,5.5,10,https://prod.danawa.com/info/?pcode=2482896,
-,NOCTUA NF-A14 PWM chromax.black.swap,녹투아 농협 크로맥스 블랙 스왑 NOCTUA NF-A14 PWM chromax.black.swap,25T,1500 RPM,불명,불명,24.6dBA,SSO2(유체+마그네틱),4핀,없음,PWM,6년 (제조사 보증),없음,보증 6년,"수치 미공개, 풍압 불명",4,0,https://prod.danawa.com/info/?pcode=5632690,수치 미공개
-,NOCTUA NF-A14 ULN,녹투아 농협 NOCTUA NF-A14 ULN,25T,800 RPM,불명,불명,11dBA,2볼,불명,없음,없음,6년 (제조사 보증),없음,보증 6년,"수치 미공개, 풍압 불명",4,0,https://prod.danawa.com/info/?pcode=1861674,수치 미공개
+,NOCTUA NF-A14 PWM chromax.black.swap,녹투아 농협 크로맥스 블랙 스왑 NOCTUA NF-A14 PWM chromax.black.swap,25T,1500 RPM,82.52 CFM,2.08mmH₂O,24.6dBA,SSO2(유체+마그네틱),4핀,없음,PWM,6년 (제조사 보증),없음,"조용함, 보증 6년",없음,5.5,10,https://prod.danawa.com/info/?pcode=5632690,
+,NOCTUA NF-A14 ULN,녹투아 농협 NOCTUA NF-A14 ULN,25T,800 RPM,46.97CFM,0.69mmH₂O,11dBA,2볼,3핀,없음,없음,6년 (제조사 보증),없음,"조용함, 보증 6년",3핀(DC),1.8,2,https://prod.danawa.com/info/?pcode=1861674,
 ,NOCTUA NF-A14x25 G2 LS-PWM,녹투아 농협 NOCTUA NF-A14x25 G2 LS-PWM,25T,800 RPM,48.02 CFM,0.71mmH₂O,11.4dBA,SSO2(유체+마그네틱),4핀,없음,"PWM, 제로팬",6년 (제조사 보증),없음,"조용함, 보증 6년",없음,2,4,https://prod.danawa.com/info/?pcode=69565580,
 ,NOCTUA NF-A14x25 G2 PWM,녹투아 농협 NOCTUA NF-A14x25 G2 PWM,25T,1500 RPM,91.58 CFM,2.56mmH₂O,24.8dBA,SSO2(유체+마그네틱),4핀,없음,"PWM, 제로팬",6년 (제조사 보증),없음,"조용함, 보증 6년",없음,5.5,10,https://prod.danawa.com/info/?pcode=69565319,
 ,NOCTUA NF-A14x25 G2 PWM chromax.black,녹투아 농협 크로맥스 블랙 NOCTUA NF-A14x25 G2 PWM chromax.black,25T,1500 RPM,91.58 CFM,2.56mmH₂O,24.8dBA,SSO2(유체+마그네틱),4핀,없음,"PWM, 제로팬",6년 (제조사 보증),없음,"조용함, 보증 6년",없음,5.5,10,https://prod.danawa.com/info/?pcode=101070332,
@@ -960,7 +960,7 @@
 ,STstore 140mm USB Fan,에스티스토어 팬 STstore 140mm USB Fan,25T,1700 RPM,65 CFM,불명,불명,슬리브,불명,없음,없음,불명,없음,없음,"풍압 불명, 슬리브 베어링",3.9,2,https://prod.danawa.com/info/?pcode=4442835,
 ,Thermalright TL-B14,써멀라이트 열우익 Thermalright TL-B14,25T,1500 RPM,82.5 CFM,2.35mmH₂O,27.6dBA,S-FDB V2(유체),4핀,없음,PWM,6년,없음,보증 6년,없음,5,6,https://prod.danawa.com/info/?pcode=17512985,
 ,Thermalright TL-B14W,써멀라이트 열우익 Thermalright TL-B14W,25T,1500 RPM,82.5 CFM,2.35mmH₂O,27.6dBA,S-FDB V2(유체),4핀,없음,PWM,6년,없음,보증 6년,없음,5,6,https://prod.danawa.com/info/?pcode=17513000,
-,Thermalright TL-B14W EXTREM,써멀라이트 열우익 익스트림 Thermalright TL-B14W EXTREM,25T,2000 RPM,110.4 CFM,3.02mmH₂O,31.4dBA,2볼,4핀,없음,PWM,6년,없음,"높은 풍량, 보증 6년",없음,6,6,https://prod.danawa.com/info/?pcode=19918592,
+,Thermalright TL-B14W EXTREM,써멀라이트 열우익 익스트림 Thermalright TL-B14W EXTREM,25T,2000 RPM,110.4 CFM,3.02mmH₂O,31.4dBA,2볼,4핀,없음,PWM,6년,없음,"높은 풍량, 보증 6년",없음,7,8,https://prod.danawa.com/info/?pcode=19918592,
 ,Thermalright TL-C14,써멀라이트 열우익 Thermalright TL-C14,25T,1500 RPM,74.3 CFM,2.0mmH₂O,26.6dBA,S-FDB(유체),4핀,없음,PWM,불명,없음,없음,없음,4,4,https://prod.danawa.com/info/?pcode=15670502,
 ,Thermalright TL-C14C-S,써멀라이트 열우익 Thermalright TL-C14C-S,25T,1500 RPM,75.8 CFM,1.93mmH₂O,26.4dBA,S-FDB(유체),3-4핀,ARGB,PWM,3년,없음,없음,없음,4,4,https://prod.danawa.com/info/?pcode=33334025,
 ,Thermalright TL-C14CW,써멀라이트 열우익 Thermalright TL-C14CW,25T,1500 RPM,75.8 CFM,1.93mmH₂O,26.4dBA,S-FDB(유체),4핀,없음,PWM,3년,없음,없음,없음,4,4,https://prod.danawa.com/info/?pcode=33334043,
@@ -986,7 +986,7 @@
 ,써멀테이크 TOUGHFAN 14 Pro,터프팬 프로 써멀테이크 TOUGHFAN 14 Pro,25T,2000 RPM,119.6 CFM,3.57mmH₂O,31.6dBA,Hydraulic(유체),4핀,없음,PWM,5년,없음,"높은 풍량, 높은 풍압, 보증 5년",없음,8,8,https://prod.danawa.com/info/?pcode=36308534,
 ,써멀테이크 TOUGHFAN 14 라디에이터 팬,터프팬 써멀테이크 TOUGHFAN 14 라디에이터 팬,불명,2000 RPM,119.1 CFM,3.54mmH₂O,33.2dBA,유체,4핀,없음,PWM,불명,없음,"높은 풍량, 높은 풍압",시끄러움,7.5,4,https://prod.danawa.com/info/?pcode=14163689,
 ,써멀테이크 TOUGHFAN EX14 Pro,터프팬 프로 써멀테이크 TOUGHFAN EX14 Pro,25T,2000 RPM,119.6 CFM,3.57mmH₂O,31.6dBA,Hydraulic(유체),4핀,없음,"PWM, 데이지체인",5년,없음,"높은 풍량, 높은 풍압, 보증 5년, 데이지체인",없음,8,8,https://prod.danawa.com/info/?pcode=73121000,페이지 하단에서 색상 선택 가능
-,써멀테이크 TOUGHFAN EX 140 ARGB Sync,터프팬 싱크 써멀테이크 TOUGHFAN EX 140 ARGB Sync,25T,2000 RPM,94.43 CFM,3.04mmH₂O,35.3dBA,Hydraulic(유체),3-4핀,ARGB,PWM,2년,없음,없음,시끄러움,4.5,4,https://prod.danawa.com/info/?pcode=99746966,페이지 하단에서 색상 선택 가능
+,써멀테이크 TOUGHFAN EX 140 ARGB Sync,터프팬 싱크 써멀테이크 TOUGHFAN EX 140 ARGB Sync,25T,2000 RPM,94.43 CFM,3.04mmH₂O,35.3dBA,Hydraulic(유체),3-4핀,ARGB,PWM,2년,없음,높은 풍량,시끄러움,5.5,4,https://prod.danawa.com/info/?pcode=99746966,페이지 하단에서 색상 선택 가능
 ,아이구주 GF140 PWM ARGB,아이구주 GF140 PWM ARGB,25T,1600 RPM,93.47 CFM,1.96mmH₂O,35.11dBA,Hydro(유체),3-4핀,ARGB,"PWM, 데이지체인",1년,없음,데이지체인,시끄러움,3.5,2,https://prod.danawa.com/info/?pcode=98545739,페이지 하단에서 색상 선택 가능
 ,아이구주 GF140 V2 PWM ARGB,아이구주 GF140 V2 PWM ARGB,25T,1600 RPM,83.3 CFM,1.7mmH₂O,32.1dBA,Hydro(유체),3-4핀,ARGB,"PWM, 데이지체인",1년,없음,데이지체인,시끄러움,3.5,2,https://prod.danawa.com/info/?pcode=122727147,페이지 하단에서 색상 선택 가능
 ,앱코 엣지 듀얼 140 ARGB 스마트쿨링,앱코 엣지 듀얼 140 ARGB 스마트쿨링,25T,1100 RPM,63.46 CFM,0.89mmH₂O,23.4dBA,Hydraulic(유체),불명,ARGB,"PWM, 데이지체인",1년,없음,"조용함, 데이지체인",없음,2.5,4,https://prod.danawa.com/info/?pcode=21646562,
@@ -1662,7 +1662,7 @@
 ,NOCTUA NF-A8 5V PWM,녹투아 농협 NOCTUA NF-A8 5V PWM,25T,2200 RPM,불명,불명,17.7dBA,SSO2(유체+마그네틱),4핀,없음,PWM,6년 (제조사 보증),없음,보증 6년,풍압 불명,,,https://prod.danawa.com/info/?pcode=6413934,
 ,NOCTUA NF-A8 FLX,녹투아 농협 NOCTUA NF-A8 FLX,25T,2000 RPM,29.736 CFM,불명,16.1dBA,SSO2(유체+마그네틱),3핀,없음,없음,6년 (제조사 보증),없음,보증 6년,"풍압 불명, 3핀(DC)",,,https://prod.danawa.com/info/?pcode=2861986,
 ,NOCTUA NF-A8 PWM,녹투아 농협 NOCTUA NF-A8 PWM,25T,2200 RPM,32.67 CFM,2.37mmH₂O,17.7dBA,SSO2(유체+마그네틱),4핀,없음,PWM,6년 (제조사 보증),없음,보증 6년,없음,,,https://prod.danawa.com/info/?pcode=2862059,
-,NOCTUA NF-A8 PWM chromax.black.swap,녹투아 농협 크로맥스 블랙 스왑 NOCTUA NF-A8 PWM chromax.black.swap,25T,2200 RPM,불명,불명,17.7dBA,SSO2(유체+마그네틱),4핀,없음,PWM,6년 (제조사 보증),없음,보증 6년,풍압 불명,,,https://prod.danawa.com/info/?pcode=10981800,
+,NOCTUA NF-A8 PWM chromax.black.swap,녹투아 농협 크로맥스 블랙 스왑 NOCTUA NF-A8 PWM chromax.black.swap,25T,2200 RPM,32.67 CFM,2.37mmH₂O,17.7dBA,SSO2(유체+마그네틱),4핀,없음,PWM,6년 (제조사 보증),없음,보증 6년,없음,,,https://prod.danawa.com/info/?pcode=10981800,
 ,NOCTUA NF-A8 ULN,녹투아 농협 NOCTUA NF-A8 ULN,25T,1400 RPM,20.532 CFM,불명,10.4dBA,SSO2(유체+마그네틱),3핀,없음,없음,6년 (제조사 보증),없음,보증 6년,"풍압 불명, 3핀(DC)",,,https://prod.danawa.com/info/?pcode=2862012,
 ,NOCTUA NF-R8 redux-1800,녹투아 농협 리덕스 NOCTUA NF-R8 redux-1800,25T,1600 RPM,31.45 CFM,불명,17.1dBA,SSO(유체+마그네틱),3핀,없음,없음,6년 (제조사 보증),없음,보증 6년,"풍압 불명, 3핀(DC)",,,https://prod.danawa.com/info/?pcode=2684623,
 ,NOCTUA NF-R8 redux-1800 PWM,녹투아 농협 리덕스 NOCTUA NF-R8 redux-1800 PWM,25T,1600 RPM,31.45 CFM,불명,17.1dBA,SSO(유체+마그네틱),4핀,없음,PWM,6년 (제조사 보증),없음,보증 6년,풍압 불명,,,https://prod.danawa.com/info/?pcode=2684635,
@@ -1789,7 +1789,7 @@
 ,NMB 09238RA-12M-FL,엔엠비 NMB 09238RA-12M-FL,38T,5500 RPM,132.5 CFM,불명,59dBA,2볼,3핀,없음,없음,불명,없음,없음,"풍압 불명, 3핀(DC)",,,https://prod.danawa.com/info/?pcode=28534481,
 ,NOCTUA NF-A9 FLX,녹투아 농협 NOCTUA NF-A9 FLX,25T,1600 RPM,불명,불명,17.1dBA,SSO2(유체+마그네틱),3핀,없음,없음,6년 (제조사 보증),없음,보증 6년,"풍압 불명, 3핀(DC)",,,https://prod.danawa.com/info/?pcode=2934587,
 ,NOCTUA NF-A9 PWM,녹투아 농협 NOCTUA NF-A9 PWM,25T,2000 RPM,46.44 CFM,2.28mmH₂O,22.8dBA,SSO2(유체+마그네틱),4핀,없음,PWM,6년 (제조사 보증),없음,보증 6년,없음,,,https://prod.danawa.com/info/?pcode=2934596,
-,NOCTUA NF-A9 PWM chromax.black.swap,녹투아 농협 크로맥스 블랙 스왑 NOCTUA NF-A9 PWM chromax.black.swap,25T,2000 RPM,불명,불명,22.8dBA,SSO2(유체+마그네틱),4핀,없음,PWM,6년 (제조사 보증),없음,보증 6년,풍압 불명,,,https://prod.danawa.com/info/?pcode=11610164,
+,NOCTUA NF-A9 PWM chromax.black.swap,녹투아 농협 크로맥스 블랙 스왑 NOCTUA NF-A9 PWM chromax.black.swap,25T,2000 RPM,46.44 CFM,2.28mmH₂O,22.8dBA,SSO2(유체+마그네틱),4핀,없음,PWM,6년 (제조사 보증),없음,보증 6년,없음,,,https://prod.danawa.com/info/?pcode=11610164,
 ,NOCTUA NF-A9x14 HS-PWM chromax.black.swap,녹투아 농협 크로맥스 블랙 스왑 NOCTUA NF-A9x14 HS-PWM chromax.black.swap,불명,2500 RPM,불명,불명,23.6dBA,SSO2(유체+마그네틱),4핀,없음,PWM,6년 (제조사 보증),없음,보증 6년,풍압 불명,,,https://prod.danawa.com/info/?pcode=10536555,
 ,NOCTUA NF-A9x14 PWM,녹투아 농협 NOCTUA NF-A9x14 PWM,14T,불명,불명,불명,19.9dBA,SSO2(유체+마그네틱),불명,없음,없음,6년 (제조사 보증),없음,보증 6년,풍압 불명,,,https://prod.danawa.com/info/?pcode=1820151,
 ,NOCTUA NF-B9 redux-1600,녹투아 농협 리덕스 NOCTUA NF-B9 redux-1600,25T,1600 RPM,37.94 CFM,불명,17.6dBA,SSO(유체+마그네틱),3핀,없음,없음,6년 (제조사 보증),없음,보증 6년,"풍압 불명, 3핀(DC)",,,https://prod.danawa.com/info/?pcode=2684479,
