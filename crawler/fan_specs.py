@@ -472,9 +472,10 @@ def main():
         if rec == "8" and any(re.search(p, base) for p in FILL.get("rec10", [])):
             rec = "10"
         # 리안리 TL Wireless·FLEX(비LCD 포함)는 고RPM이라 시끄러움이 잡혀도 감점 대신 10점 (단종된 일반 TL은 제외)
-        if re.match(r"리안리 UNI FAN TL\b.*(Wireless|FLEX)", base) and "시끄러움" in minus and rec == "4" \
-                and "3핀(DC)" not in minus and "슬리브 베어링" not in minus and perf and float(perf) > 4:
-            rec = "10"
+        # LCD는 10점, LCD 없는 건 '성능 좋은 인피니티 미러 팬'이라 8점 (12/1)
+        if re.match(r"리안리 UNI FAN TL\b.*(Wireless|FLEX)", base) and "3핀(DC)" not in minus \
+                and "슬리브 베어링" not in minus and perf and float(perf) > 4:
+            rec = "10" if "LCD" in base else "8"
         notes = n2 + notes
         for k in ("thick", "rpm", "cfm", "press", "noise", "bearing", "conn", "warranty", "led"):
             if not f.get(k):
@@ -494,6 +495,17 @@ def main():
         n = numv(r[0])
         grp = 0 if n == 120.0 else 1 if n == 140.0 else 2 if n else 3
         return (grp, n or 0, name_key(r[1]))
+    # 리버스(역방향)와 정방향은 깔맞춤으로 같이 사니 추천 점수를 높은 쪽으로 통일 (12/1)
+    def pair_key(name):
+        k = re.sub(r"\s*(리버스|Reverse)\b", "", name, flags=re.I)
+        return re.sub(r"(x\d+)r\b", r"\1", k).strip()   # 녹투아 NF-A12x25r → NF-A12x25
+    best = {}
+    for r in rows:
+        if r[17] != "":
+            best[pair_key(r[1])] = max(best.get(pair_key(r[1]), -1), float(r[17]))
+    for r in rows:
+        if r[17] != "" and best[pair_key(r[1])] > float(r[17]):
+            r[17] = str(int(best[pair_key(r[1])]))
     rows.sort(key=size_key)
     prev = None
     for r in rows:   # 크기는 그룹 첫 줄에만 (다른 탭의 분류 칸처럼)
