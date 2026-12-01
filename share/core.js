@@ -906,7 +906,10 @@ const PCC = (() => {
       const sM2 = !trig || /M\.2/i.test(src) || !/SATA|PCIe|x16|\(@|슬롯/i.test(src);
       const sSata = trig && /SATA/i.test(src) && !/M\.2/i.test(src);
       const sPcie = trig && /PCIe|x16|\(@/i.test(src.replace(/M\.2[^,]*?슬롯/g, ''));
-      if (SUB_REF.test(target) && /PCIe|슬롯|x16|\(@/i.test(target) && !usb4) {
+      // M.2를 쓰면 다른 M.2가 느려지는 경우 ("M.2 3번 슬롯 사용 시 M.2 2번 슬롯 x2") → 저장장치끼리
+      const m2m2 = trig && /M\.2/i.test(src) && /^\s*M\.2/i.test(tgt) && !/PCIe|x16|\(@/i.test(tgt);
+      if (m2m2) hit.push('저장장치끼리 공유');
+      else if (SUB_REF.test(target) && /PCIe|슬롯|x16|\(@/i.test(target) && !usb4) {
         if (sPcie && !/M\.2|SATA/i.test(src)) hit.push('서브 슬롯끼리 공유');
         else { if (sM2) hit.push('M.2와 서브 슬롯 공유'); if (sSata) hit.push('SATA와 서브 슬롯 공유'); }
       } else if (MAIN_REF.test(target) && !/상시/.test(target)) {
@@ -2060,4 +2063,3 @@ const PCC = (() => {
   }
   return { compareRows, partId, specPairsFor, ramCapText, SPEC_KEYS, BIOS_MARK, SHEET_ID, SUMMARY_TAB, PARTS, GPU_CHIP_ORDER, gpuChipRank, pkgSticks, sticksFor, FIELD_META, rankOf, ramCapView, coolerSocketOk, m2Heatsinks, laneClass, chipRank, LANE_ORDER, askSpec, averageScores, checkBuild, psuCalc, psuTier, psuWatt, gpuPsuRec, PSU_W, mbForm, isPkg, ramPack, PKG_STICKS, cpuSocket, radFits, psuEps, psuPcie, fetchAll, buildDb, search, parseCsv, num, matchText, matchLine, parseLine, looksLikePart, wordsToText };
 })();
-

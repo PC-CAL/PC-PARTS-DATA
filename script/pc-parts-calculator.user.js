@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기
 // @namespace    https://docs.google.com/spreadsheets/d/1BzS5KSx11k-oaLxc37x33lahjWviZfCqObnbBw54D0I
-// @version      1.1.2
+// @version      1.1.3
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
 // @license      MIT
 // @match        *://*/*
@@ -980,7 +980,10 @@ const PCC = (() => {
       const sM2 = !trig || /M\.2/i.test(src) || !/SATA|PCIe|x16|\(@|슬롯/i.test(src);
       const sSata = trig && /SATA/i.test(src) && !/M\.2/i.test(src);
       const sPcie = trig && /PCIe|x16|\(@/i.test(src.replace(/M\.2[^,]*?슬롯/g, ''));
-      if (SUB_REF.test(target) && /PCIe|슬롯|x16|\(@/i.test(target) && !usb4) {
+      // M.2를 쓰면 다른 M.2가 느려지는 경우 ("M.2 3번 슬롯 사용 시 M.2 2번 슬롯 x2") → 저장장치끼리
+      const m2m2 = trig && /M\.2/i.test(src) && /^\s*M\.2/i.test(tgt) && !/PCIe|x16|\(@/i.test(tgt);
+      if (m2m2) hit.push('저장장치끼리 공유');
+      else if (SUB_REF.test(target) && /PCIe|슬롯|x16|\(@/i.test(target) && !usb4) {
         if (sPcie && !/M\.2|SATA/i.test(src)) hit.push('서브 슬롯끼리 공유');
         else { if (sM2) hit.push('M.2와 서브 슬롯 공유'); if (sSata) hit.push('SATA와 서브 슬롯 공유'); }
       } else if (MAIN_REF.test(target) && !/상시/.test(target)) {
@@ -2252,6 +2255,7 @@ const PCC = (() => {
   const NOTES_SHEET_URL = 'https://docs.google.com/spreadsheets/d/' + PCC.SHEET_ID + '/edit#gid=1908038046';
   // 스크립트 패치노트: 1.0 배포부터 기록 (판올림할 때 맨 위에 ['버전', '추가|수정|삭제', '내용'] 추가)
   const SCRIPT_NOTES = [
+    ['1.1.3', '수정', '부품 비교 레인 공유: "M.2 ○번 사용 시 M.2 ○번 x2"처럼 M.2끼리 영향을 주는 경우를 "저장장치끼리 공유"로 분류 (서브 슬롯 공유로 잘못 나오던 문제)'],
     ['1.1.2', '수정', '견적 상세 스펙(화면·텍스트·이미지 복사, 견적 링크 공유)에 이슈·가점 요소·감점 요소가 빠져 있던 문제: 각 부품 스펙 맨 앞에 표시'],
     ['1.1.1', '수정', '데이터 받기 안정화: GitHub 데이터 받기 제한 시간 90초·최대 3번 시도, 실패해도 저장된 데이터가 있으면 구글 시트로 넘어가지 않고 그대로 표시(○시간 전 데이터 안내) → "구글이 요청을 제한해서 대기 중"이 거의 안 뜸'],
     ['1.1.1', '추가', '파워 계산: 그래픽카드 2개 이상 담기 (계산기 탭 그래픽카드 줄에서 개수 선택, 담은 메인보드의 x16 슬롯 수까지 · 보드가 없으면 2개까지). 소비 전력·가격 합산'],
