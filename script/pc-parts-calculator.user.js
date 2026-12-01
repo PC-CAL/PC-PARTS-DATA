@@ -2239,7 +2239,6 @@ const PCC = (() => {
       if (!notes.length || root.querySelector('.notes-modal')) return;
       const latest = Math.max(...notes.map(n => verKey(n.ver)));
       const seen = verKey(GM_getValue(NOTES_SEEN_KEY, ''));
-    ['1.1.2', '수정', '견적 상세 스펙(화면·텍스트·이미지 복사, 견적 링크 공유)에 이슈·가점 요소·감점 요소가 빠져 있던 문제: 각 부품 스펙 맨 앞에 표시'],
       if (latest <= seen) return;
       // 처음 쓰는 사람은 가장 최근 버전만, 그 뒤로는 마지막으로 본 버전 이후 전부
       const show = seen ? notes.filter(n => verKey(n.ver) > seen) : notes.filter(n => verKey(n.ver) === latest);
@@ -2253,6 +2252,7 @@ const PCC = (() => {
   const NOTES_SHEET_URL = 'https://docs.google.com/spreadsheets/d/' + PCC.SHEET_ID + '/edit#gid=1908038046';
   // 스크립트 패치노트: 1.0 배포부터 기록 (판올림할 때 맨 위에 ['버전', '추가|수정|삭제', '내용'] 추가)
   const SCRIPT_NOTES = [
+    ['1.1.2', '수정', '견적 상세 스펙(화면·텍스트·이미지 복사, 견적 링크 공유)에 이슈·가점 요소·감점 요소가 빠져 있던 문제: 각 부품 스펙 맨 앞에 표시'],
     ['1.1.1', '수정', '데이터 받기 안정화: GitHub 데이터 받기 제한 시간 90초·최대 3번 시도, 실패해도 저장된 데이터가 있으면 구글 시트로 넘어가지 않고 그대로 표시(○시간 전 데이터 안내) → "구글이 요청을 제한해서 대기 중"이 거의 안 뜸'],
     ['1.1.1', '추가', '파워 계산: 그래픽카드 2개 이상 담기 (계산기 탭 그래픽카드 줄에서 개수 선택, 담은 메인보드의 x16 슬롯 수까지 · 보드가 없으면 2개까지). 소비 전력·가격 합산'],
     ['1.1.1', '수정', '화면 버튼 위치: 가까운 모서리 기준으로 기억하고 세로로 긴 화면·넓은 화면 위치를 따로 저장 (폴더블 접고 펼 때 위치가 틀어지지 않음)'],
