@@ -248,13 +248,14 @@ def score(f, th=None):
             perf = 4   # 수치 미공개는 4점 고정 (12/1)
         else:
             # 풍량·풍압 배점 2배 (±1/±2), 소음은 ±0.5 유지 (12/1)
-            bc, bp, bn = 2 * band("cfm", cfm), 2 * band("press", press), band("noise", noise, low_good=True)
+            bc, bp, bn = 2 * band("cfm", cfm), 2 * band("press", press), (band("noise", noise, low_good=True) if noise is not None else -0.5)
             perf = 5 + bc + bp + bn - (0.2 if three_pin else 0) - (0.1 if sleeve else 0)
             perf = max(1, min(10, round(perf, 1)))
             if bc > 0: plus.append("높은 풍량")
             if bp > 0: plus.append("높은 풍압")
             if bn > 0: plus.append("조용함")
-            if bn < 0: minus.append("시끄러움")
+            if noise is None: minus.append("소음 불명")   # 소음 미공개는 시끄러움과 같게 봄 (12/1)
+            elif bn < 0: minus.append("시끄러움")
     if press is None: minus.append("풍압 불명")
     if three_pin: minus.append("3핀(DC)")
     if sleeve: minus.append("슬리브 베어링")
@@ -269,7 +270,7 @@ def score(f, th=None):
         if perf == 4 and "수치 미공개" in minus:
             rec = 0
         else:
-            bad = sum([three_pin or sleeve, perf != "" and perf <= 4, "시끄러움" in minus])
+            bad = sum([three_pin or sleeve, perf != "" and perf <= 4, "시끄러움" in minus or "소음 불명" in minus])
             feats = [e for e in f["extra"] if e not in ("PWM", "리버스(역방향)")]
             good = not (three_pin or sleeve) and (perf != "" and perf >= 7 or "조용함" in plus or len(feats) >= 2)
             rec = 2 if bad >= 2 else 4 if bad == 1 else (10 if good and perf >= 8.5 else 8 if good else 6)
