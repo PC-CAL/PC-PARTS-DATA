@@ -865,7 +865,14 @@ const PCC = (() => {
   // 메인보드 규격: 이름의 칩셋 표기(B850M → M-ATX, B850I / B650ITX → ITX)와 감점 요소의 규격 표기로 정함 (시트 전체 대조 완료)
   const FORM = ['ITX', 'M-ATX', 'ATX', 'E-ATX', 'SSI-CEB', 'SSI-EEB'];
   // 튜닝램 패키지: 시트 옵션이 세트 전체 용량(예: 32GB = 16GB×2)이고 가격도 세트 가격
-  const isPkg = it => !!it && it.cat === 'RAM' && /패키지/.test(it.name);
+  // 패키지 판정: 이름의 '패키지'가 기준. 단, 다나와 구성이 전부 1장(16G*1 등)이거나 시트 비고에 [단품]이 있으면 단품 (1.1.8)
+  //  다나와가 단품을 '패키지'로 등록한 경우 이름은 가격 대조 때문에 그대로 두고 여기서 단품으로 봄
+  const kitSingle = it => {
+    if (/\[단품\]/.test(it.note || '')) return true;
+    const ks = it.kits ? Object.values(it.kits) : [];
+    return ks.length > 0 && ks.every(k => { const m = String(k).match(/[*xX×]\s*(\d+)/); return m && Number(m[1]) === 1; });
+  };
+  const isPkg = it => !!it && it.cat === 'RAM' && /패키지/.test(it.name) && !kitSingle(it);
   const PKG_STICKS = 2;   // 패키지 한 세트에 든 램 개수 (튜닝램은 대부분 2개 세트)
   // 판매 페이지의 "16GB×2"를 패키지 기준(32GB 1세트)으로 바꿈. 일반 램은 그대로
   function ramPack(it, cap, count) {
@@ -1197,7 +1204,7 @@ const PCC = (() => {
         const hw = Number((h.match(/(\d{3})\s*W/) || [])[1] || 0);
         const none = /없음|별매/.test(h);   // '없음'·'별매'만 케이블 없음 (비었거나 '?'면 모르는 것으로 봄)
         if (hw && !none) hw >= gw ? add('ok', `그래픽카드 12V-2x6 케이블 연결 가능 (파워 ${hw}W 케이블)`) : add('warn', '12V-2x6 케이블 용량이 그래픽카드보다 낮음', `케이블 ${hw}W, 그래픽카드 ${gw}W`);
-        else if (!none) add('note', /\d+\s*개/.test(h) ? '파워에 12V-2x6 케이블 있음 (케이블 최대 출력 미상)' : '파워 12V-2x6 케이블 정보 미상', `시트에 ${/\d+\s*개/.test(h) ? '케이블 출력(W)' : '12V-2x6 케이블 정보'}이 확인되지 않았습니다. 케이블이 있는지, 그래픽카드 ${gw || '?'}W보다 낮지 않은지 제품 설명서를 확인해 주세요.`);
+        else if (!none) add('note', /\d+\s*개/.test(h) ? '파워에 12V-2x6 케이블 있음 (케이블 최대 출력 미상)' : '파워 12V-2x6 케이블 정보 미상', `시트에 ${/\d+\s*개/.test(h) ? '케이블 출력(W)' : '12V-2x6 케이블 정보'}이 확인되지 않았습니다. ${/\d+\s*개/.test(h) ? '' : '케이블이 있는지, '}그래픽카드 ${gw || '?'}W보다 낮지 않은지 제품 설명서를 확인해 주세요.`);
         else {
           const n8 = Math.max(2, Math.ceil(gw / 150));
           if (p8.known) p8.n >= n8 ? add('warn', '파워에 12V-2x6 케이블이 없음', `그래픽카드에 동봉된 변환 젠더(8핀 ${n8}개)로 연결해야 합니다. 파워 8핀 ${p8.n}개로 연결은 가능합니다.`)
