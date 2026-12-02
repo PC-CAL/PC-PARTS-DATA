@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기
 // @namespace    https://docs.google.com/spreadsheets/d/1BzS5KSx11k-oaLxc37x33lahjWviZfCqObnbBw54D0I
-// @version      1.1.8
+// @version      1.1.9
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
 // @license      MIT
 // @match        *://*/*
@@ -2274,9 +2274,10 @@ const PCC = (() => {
     }
   }
   // 데이터 패치노트 탭 (시트) 링크
-  const NOTES_SHEET_URL = 'https://docs.google.com/spreadsheets/d/' + PCC.SHEET_ID + '/edit#gid=1908038046';
+  const NOTES_SHEET_URL = 'https://docs.google.com/spreadsheets/d/' + PCC.SHEET_ID + '/htmlview?gid=1908038046';   // 보기 전용 (편집 권한 요청 버튼 안 뜸)
   // 스크립트 패치노트: 1.0 배포부터 기록 (판올림할 때 맨 위에 ['버전', '추가|수정|삭제', '내용'] 추가)
   const SCRIPT_NOTES = [
+    ['1.1.9', '수정', 'OCR 안정성 향상'],
     ['1.1.8', '수정', '견적 링크에 직접 입력한 완본체 판매가·체감가 포함, M-ATX(그래픽카드 2번 슬롯) 보드 하단 헤더 간섭 안내(그래픽카드 두께 57mm 초과 주의·65mm 이상 경고), 다나와에 패키지로 등록된 단품 램(구성 1장 또는 시트 비고 [단품])은 단품으로 계산, 12V-2x6 케이블 개수가 확인된 파워는 출력(W) 확인 안내만 표시'],
     ['1.1.7', '수정', '시스템팬 가격을 다른 부품처럼 확장 데이터(시스템팬 CSV 탭)에서 읽음. 옵션 기본값은 블랙 낱개'],
     ['1.1.6', '추가', '시스템팬 분류: 검색·계산기·부품 비교에서 시스템팬 사용 (여러 제품·개수 담기, 1개입·3팩 등 가격 옵션). 데이터는 크롤러가 다나와 스펙까지 자동 수집'],
@@ -3770,7 +3771,7 @@ const PCC = (() => {
     else if (t.dataset.act === 'refresh') { if (!state.loading) loadData(true); }
     else if (t.dataset.act === 'notes') showNotes(false);
     else if (t.dataset.act === 'settings') openSettings();
-    else if (t.dataset.act === 'sheet') window.open('https://docs.google.com/spreadsheets/d/' + PCC.SHEET_ID + '/edit', '_blank', 'noopener');
+    else if (t.dataset.act === 'sheet') window.open('https://docs.google.com/spreadsheets/d/' + PCC.SHEET_ID + '/copy', '_blank', 'noopener');   // 사본 만들기 화면으로 (편집 권한 요청 방지)
     else if (t.dataset.act === 'back') { state.selected = null; render(); }
     else if (t.dataset.mode) { state.mode = t.dataset.mode; state.selected = null; state.specView = false; render(); }
     else if (t.dataset.cat) { if (state.cat !== t.dataset.cat) state.filters = []; state.cat = t.dataset.cat; state.selected = null; render(); }
