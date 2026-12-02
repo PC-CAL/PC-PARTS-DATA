@@ -229,6 +229,7 @@
       // 행: [부품ID, 개수, 당시 가격, 옵션, 램 기준, 직접 입력 여부, 이름(못 찾을 때 표시용)]
       d = { rows: (D.r || []).map(function (q) { var it = byIdD.get(q[0]); var o = { k: it ? it.cat + '|' + it.name : '?|' + (q[6] || '알 수 없는 부품'), c: q[1] || 1, p: q[2] == null ? null : q[2] }; if (q[3]) o.o = q[3]; if (q[4]) o.rm = q[4]; if (q[5]) o.cu = 1; return o; }),
         asm: D.a ? { fee: D.a[0], label: D.a[1] || '조립비' } : null, psu: D.u || null, date: D.t || '', ts: D.s || Date.now() };
+      if (D.k && D.k[0]) d.sale = { s: D.k[0], d: D.k[1] || 0 };   // 1.1.8: 직접 입력한 완본체 판매가·할인
       if (D.p) d.spec = { only: !!D.p[0], full: !!D.p[1], note: '', parts: d.rows.filter(function (r) { return byKey.get(r.k); }).map(function (r) {
         var it = byKey.get(r.k); return { k: r.k, t: it.name + (r.o && it.cat !== 'SSD' && it.cat !== 'RAM' && it.name.indexOf(r.o) < 0 ? ' ' + r.o : ''), pairs: PCC.specPairsFor(it, { key: r.k, cat: it.cat, opt: r.o, count: r.c, ramMode: r.rm }, !!D.p[1]) }; }) };
     }
@@ -260,6 +261,12 @@
     var tThen = then + fee, tNow = now + fee, td = tNow - tThen;
     html += '<div class="tot"><span>공유 당시 합계 <b>' + won(tThen) + '</b></span><span>지금 합계 <b>' + won(tNow) + '</b> ' +
       (nowMissing ? '<span class="same">(가격 없는 부품 ' + nowMissing + '개 제외)</span>' : td > 0 ? '<span class="up">+' + won(td) + '</span>' : td < 0 ? '<span class="dn">' + won(td) + '</span>' : '<span class="same">변동 없음</span>') + '</span></div>';
+    if (d.sale && d.sale.s) {
+      var real = Math.max(0, d.sale.s - (d.sale.d || 0)), base = tThen, gap = base - real;
+      html += '<div class="tot"><span>완본체 판매가 <b>' + won(d.sale.s) + '</b>' + (d.sale.d ? ' · 할인·적립 ' + won(d.sale.d) + ' · 체감가 <b>' + won(real) + '</b>' : '') + '</span>' +
+        '<span>' + (d.asm ? '부품+조립비' : '부품 합계') + '(공유 당시)보다 ' + (gap >= 0 ? '<span class="dn">' + won(gap) + ' 저렴</span>' : '<span class="up">' + won(-gap) + ' 비쌈</span>') +
+        (base ? ' (' + Math.abs(gap / base * 100).toFixed(1) + '%)' : '') + '</span></div>';
+    }
     var avg = PCC.averageScores(rows);
     if (avg.perf != null) html += '<div class="tot"><span>평균 성능 ' + pill(avg.perf) + '</span><span>평균 추천 ' + pill(avg.rec) + '</span></div>';
     var left = res ? Math.max(0, Math.round(res.left / 60000)) : null;
