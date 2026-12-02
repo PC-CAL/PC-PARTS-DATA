@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기
 // @namespace    https://docs.google.com/spreadsheets/d/1BzS5KSx11k-oaLxc37x33lahjWviZfCqObnbBw54D0I
-// @version      1.1.9
+// @version      1.1.10
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
 // @license      MIT
 // @match        *://*/*
@@ -1300,6 +1300,28 @@ const PCC = (() => {
         }
       }
     }
+    // 반본체(그래픽카드 없음): 나중에 그래픽카드를 살 때 볼 기준을 한데 모아 안내 (CPU 병목은 보류)
+    if (!gpu && (cs || psu || mb)) {
+      const lines = [];
+      if (cs) {
+        const max = mm(spec(cs, '그래픽카드 최대 길이')) || mm(spec(cs, '그래픽카드')), th = mm(spec(cs, '그래픽카드 최대두께'));
+        const cond = String(spec(cs, '그래픽카드 길이 조건') || '');
+        if (max) lines.push(`케이스: 그래픽카드 길이 최대 ${max}mm` + (th ? `, 두께 최대 ${th}mm` : '') + (cond ? ` (${cond})` : ''));
+      }
+      if (psu) {
+        const h = String(spec(psu, '12V-2x6 케이블') || ''), p8 = psuPcie(spec(psu, 'PCIe 8핀 케이블'));
+        const none = /없음|별매/.test(h), hw = Number((h.match(/(\d{3})\s*W/) || [])[1] || 0);
+        const hTxt = none ? '12V-2x6 케이블 없음 (그래픽카드 동봉 변환 젠더 필요)' : hw ? `12V-2x6 케이블 있음 (최대 ${hw}W)` : /\d+\s*개/.test(h) ? '12V-2x6 케이블 있음 (최대 W 미상)' : '12V-2x6 케이블 정보 미상';
+        const pTxt = p8.known ? `PCIe 8핀 독립 ${p8.n - p8.y * 2}개` + (p8.y ? ` + Y자 ${p8.y}개(8핀 ${p8.y * 2}개)` : '') : 'PCIe 8핀 정보 미상';
+        const pw = psuWatt(psu);
+        lines.push(`파워${pw ? ' ' + pw + 'W' : ''}: ${hTxt}, ${pTxt}`);
+      }
+      if (mb) {
+        const ms = spec(mb, '메인 슬롯'), raw = spec(mb, 'PCIe 슬롯');
+        if (ms || raw) lines.push(`메인보드: 그래픽카드 슬롯 ${ms || raw}` + (ms && /^[34]\.0/.test(ms) ? ' (PCIe 5.0 그래픽카드도 장착은 가능, 속도는 이 규격 기준)' : ''));
+      }
+      if (lines.length) add('note', '그래픽카드 없는 견적: 나중에 그래픽카드 고를 때 확인할 것', lines.join(' / '));
+    }
     // 파워 케이블: CPU 보조전원
     if (psu && mb) {
       const need = String(spec(mb, '보조전원')).split('+').map(s => s.trim()).filter(s => /^[48]$/.test(s));
@@ -2226,7 +2248,7 @@ const PCC = (() => {
     // 저장된 데이터가 있으면 먼저 그것으로 화면을 띄우고, 뒤에서 새 버전만 확인
     if (cache && cache.raw && !db) { try { setDb(PCC.buildDb(cache.raw), cache.ts); } catch (e) { cache = null; } }
     if (!force && cache && db && cache.checked && Date.now() - cache.checked < CHECK_MIN * 60000) { render(); return; }
-    state.loading = !db; render();
+    state.loading = !db; state.fetching = true; render();
     try {
       let next = null;
       try {
@@ -2249,7 +2271,7 @@ const PCC = (() => {
         : '데이터를 불러오지 못했습니다: ' + e.message;
       if (db) state.error += ' (저장된 이전 데이터를 표시합니다)';
     }
-    state.loading = false; state.progress = ''; render();
+    state.loading = false; state.fetching = false; state.progress = ''; render();
   }
   function setDb(d, ts) { db = d; db.loadedAt = ts; byKey = new Map(db.items.map(it => [keyOf(it), it])); if (!panel.hidden) setTimeout(() => showNotes(true), 0); }
 
@@ -2277,6 +2299,7 @@ const PCC = (() => {
   const NOTES_SHEET_URL = 'https://docs.google.com/spreadsheets/d/' + PCC.SHEET_ID + '/htmlview?gid=1908038046';   // 보기 전용 (편집 권한 요청 버튼 안 뜸)
   // 스크립트 패치노트: 1.0 배포부터 기록 (판올림할 때 맨 위에 ['버전', '추가|수정|삭제', '내용'] 추가)
   const SCRIPT_NOTES = [
+    ['1.1.10', '수정/추가', '휴대폰 등에서 데이터를 받는 동안 "다나와 가격이 갱신되지 않았습니다"가 잘못 뜨던 문제 수정(받기가 끝난 뒤 판단), 그래픽카드 없는 견적에 나중에 그래픽카드 고를 때 확인할 것 안내(케이스 길이·두께, 파워 12V-2x6·8핀, 메인보드 슬롯 규격)'],
     ['1.1.9', '수정', 'OCR 안정성 향상'],
     ['1.1.8', '수정', '견적 링크에 직접 입력한 완본체 판매가·체감가 포함, M-ATX(그래픽카드 2번 슬롯) 보드 하단 헤더 간섭 안내(그래픽카드 두께 57mm 초과 주의·65mm 이상 경고), 다나와에 패키지로 등록된 단품 램(구성 1장 또는 시트 비고 [단품])은 단품으로 계산, 12V-2x6 케이블 개수가 확인된 파워는 출력(W) 확인 안내만 표시'],
     ['1.1.7', '수정', '시스템팬 가격을 다른 부품처럼 확장 데이터(시스템팬 CSV 탭)에서 읽음. 옵션 기본값은 블랙 낱개'],
@@ -3787,7 +3810,8 @@ const PCC = (() => {
     if (db) {
       (db.notice || []).forEach(n => items.push({ id: 'n:' + n.text, kind: 'info', text: n.text, date: n.date }));
       const m = String(db.rules.priceDate || '').match(/(\d{4})년\s*(\d+)월\s*(\d+)일\s*(?:(\d{1,2}):(\d{2}))?/);
-      if (m) {
+      // 새 데이터를 받는 중이면(저장된 옛 데이터로 먼저 띄운 상태) 판단 보류 → 받기가 끝난 뒤 최신 갱신 시각으로 판단
+      if (m && !state.fetching) {
         const t = new Date(+m[1], m[2] - 1, +m[3], +(m[4] || 0), +(m[5] || 0)), h = Math.floor((Date.now() - t) / 3600000);
         if (h >= 24) items.push({ id: 'p:' + m[0], kind: 'warn', text: `다나와 가격이 ${h >= 48 ? Math.floor(h / 24) + '일' : h + '시간'}째 갱신되지 않았습니다 (마지막: ${+m[2]}/${+m[3]}${m[4] ? ' ' + m[4] + ':' + m[5] : ''}). 지금 가격과 다를 수 있습니다.` });
       }

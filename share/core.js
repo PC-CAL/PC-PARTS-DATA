@@ -1226,6 +1226,28 @@ const PCC = (() => {
         }
       }
     }
+    // 반본체(그래픽카드 없음): 나중에 그래픽카드를 살 때 볼 기준을 한데 모아 안내 (CPU 병목은 보류)
+    if (!gpu && (cs || psu || mb)) {
+      const lines = [];
+      if (cs) {
+        const max = mm(spec(cs, '그래픽카드 최대 길이')) || mm(spec(cs, '그래픽카드')), th = mm(spec(cs, '그래픽카드 최대두께'));
+        const cond = String(spec(cs, '그래픽카드 길이 조건') || '');
+        if (max) lines.push(`케이스: 그래픽카드 길이 최대 ${max}mm` + (th ? `, 두께 최대 ${th}mm` : '') + (cond ? ` (${cond})` : ''));
+      }
+      if (psu) {
+        const h = String(spec(psu, '12V-2x6 케이블') || ''), p8 = psuPcie(spec(psu, 'PCIe 8핀 케이블'));
+        const none = /없음|별매/.test(h), hw = Number((h.match(/(\d{3})\s*W/) || [])[1] || 0);
+        const hTxt = none ? '12V-2x6 케이블 없음 (그래픽카드 동봉 변환 젠더 필요)' : hw ? `12V-2x6 케이블 있음 (최대 ${hw}W)` : /\d+\s*개/.test(h) ? '12V-2x6 케이블 있음 (최대 W 미상)' : '12V-2x6 케이블 정보 미상';
+        const pTxt = p8.known ? `PCIe 8핀 독립 ${p8.n - p8.y * 2}개` + (p8.y ? ` + Y자 ${p8.y}개(8핀 ${p8.y * 2}개)` : '') : 'PCIe 8핀 정보 미상';
+        const pw = psuWatt(psu);
+        lines.push(`파워${pw ? ' ' + pw + 'W' : ''}: ${hTxt}, ${pTxt}`);
+      }
+      if (mb) {
+        const ms = spec(mb, '메인 슬롯'), raw = spec(mb, 'PCIe 슬롯');
+        if (ms || raw) lines.push(`메인보드: 그래픽카드 슬롯 ${ms || raw}` + (ms && /^[34]\.0/.test(ms) ? ' (PCIe 5.0 그래픽카드도 장착은 가능, 속도는 이 규격 기준)' : ''));
+      }
+      if (lines.length) add('note', '그래픽카드 없는 견적: 나중에 그래픽카드 고를 때 확인할 것', lines.join(' / '));
+    }
     // 파워 케이블: CPU 보조전원
     if (psu && mb) {
       const need = String(spec(mb, '보조전원')).split('+').map(s => s.trim()).filter(s => /^[48]$/.test(s));
