@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기
 // @namespace    https://docs.google.com/spreadsheets/d/1BzS5KSx11k-oaLxc37x33lahjWviZfCqObnbBw54D0I
-// @version      1.1.13
+// @version      1.1.14
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
 // @license      MIT
 // @match        *://*/*
@@ -1297,6 +1297,24 @@ const PCC = (() => {
         else add('note', `케이스 동봉 ${word} 사용`, `${inc.slice(cat.length + 1)} (가격은 케이스에 포함, 점수는 정보가 없어 평균에서 빠짐)`);
       }
     }
+    // CPU별 권장 쿨러 (12/3 사용자 기준): 3 = 수랭, 2 = 듀얼타워 공랭↑, 1 = 싱글타워 공랭↑
+    //  수랭: 인텔 코어 울트라 7·9, 13·14세대 i7·i9, AMD 16코어(9950X급) / 듀얼: 코어 울트라 5, 13·14세대 i5 K, AMD 8코어 이상, X3D / 싱글: 그 밖의 i5·i3, AMD 6코어 이하
+    if (cpu && cool) {
+      const n = cpu.name, cores = Number((String(spec(cpu, '코어/스레드')).match(/(\d+)\s*코어/) || [])[1] || 0);
+      let need = 0;
+      if (/코어\s*울트라\s*[79]|ultra\s*[79]/i.test(n) || /코어\s*i[79]|core\s*i[79]/i.test(n)) need = 3;
+      else if (/코어\s*울트라\s*5|ultra\s*5/i.test(n) || /i5-1[34]세대\s*1[34]\d{3}K/i.test(n.replace(/코어/, ''))) need = 2;
+      else if (/코어\s*i[35]|core\s*i[35]/i.test(n)) need = 1;
+      else if (/AMD|라이젠|ryzen|EPYC/i.test(n)) need = cores >= 16 ? 3 : (cores >= 8 || /X3D/i.test(n)) ? 2 : cores ? 1 : 0;
+      const type = String(spec(cool, '분류')) + ' ' + String(spec(cool, '타워')) + ' ' + String(spec(cool, '쿨러 종류'));
+      const have = /수랭/.test(type) ? 3 : /듀얼/.test(type) ? 2 : /싱글/.test(type) ? 1 : 0;
+      const label = { 1: '싱글타워 공랭', 2: '듀얼타워 공랭', 3: '수랭' };
+      if (need && have) {
+        if (have >= need) add('ok', `쿨러 등급 적합 (${label[need]} 이상 권장, ${label[have]})`);
+        else if (need - have === 1) add('note', `${label[need]} 이상 권장`, `${cpu.name}에는 ${label[need]} 이상을 권장합니다. 지금 쿨러(${label[have]})는 고부하 때 온도·소음이 높을 수 있습니다.`);
+        else add('warn', `쿨러가 CPU에 비해 약함 (${label[need]} 권장)`, `${cpu.name}에는 ${label[need]}을(를) 권장합니다. 지금 쿨러는 ${label[have]}이라 고부하 때 온도가 크게 오르고 성능이 떨어질 수 있습니다.`);
+      }
+    }
     // 파워 용량 (파워 계산기: 부품별 예상 소비 전력 + 마진 %)
     if (psu) {
       const pw = psuWatt(psu);
@@ -2394,6 +2412,7 @@ const PCC = (() => {
   const NOTES_SHEET_URL = 'https://docs.google.com/spreadsheets/d/' + PCC.SHEET_ID + '/htmlview?gid=1908038046';   // 보기 전용 (편집 권한 요청 버튼 안 뜸)
   // 스크립트 패치노트: 1.0 배포부터 기록 (판올림할 때 맨 위에 ['버전', '추가|수정|삭제', '내용'] 추가)
   const SCRIPT_NOTES = [
+    ['1.1.14', '추가', 'CPU별 권장 쿨러 안내: 코어 울트라 7·9, i7·i9, 라이젠 16코어 → 수랭 / 코어 울트라 5, i5 K, 라이젠 8코어 이상·X3D → 듀얼타워 공랭 / 나머지 → 싱글타워 공랭. 한 단계 낮으면 안내, 두 단계 낮으면 주의'],
     ['1.1.13', '추가', '애즈락 AM5 메인보드 + 라이젠 9000번대 조합 빨간 경고(CPU 손상 보고 다수), 유튜브 등 Trusted Types 사이트에서 패널이 안 뜨던 문제 대응, 설정에 화면 버튼 꾸미기(문구·색상·크기·투명도), 수랭 쿨러·파워가 들어 있는 케이스(DeepCool CL6600, 쿨러마스터 NR200P MAX)를 담으면 동봉 쿨러·파워도 같이 담기고 안내(가격 0, 라디 장착 검사 생략, 파워 계산 반영)'],
     ['1.1.12', '수정', '데이터를 새로 받는 동안 "이전 데이터"·"가격 갱신 안 됨" 경고가 뜨던 문제 수정: 받기에 실패하면 저장된 데이터를 그대로 쓰면서 뒤에서 자동으로 다시 받고(30초·2분·5분), 끝내 못 받았는데 가격이 24시간 넘게 지났을 때만 안내'],
     ['1.1.11', '추가', '견적의 시스템팬 판단: 케이스 팬 자리(크기별·라디에이터 팬 포함, 기본 팬 교체 필요 안내), 메인보드 팬 헤더 부족(데이지체인·팬 허브 반영), ARGB 헤더 없음, 3핀·2핀·MOLEX 팬 안내, 파워 계산에 담은 시스템팬 수(팩 옵션 포함) 반영'],

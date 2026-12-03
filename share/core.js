@@ -1223,6 +1223,24 @@ const PCC = (() => {
         else add('note', `케이스 동봉 ${word} 사용`, `${inc.slice(cat.length + 1)} (가격은 케이스에 포함, 점수는 정보가 없어 평균에서 빠짐)`);
       }
     }
+    // CPU별 권장 쿨러 (12/3 사용자 기준): 3 = 수랭, 2 = 듀얼타워 공랭↑, 1 = 싱글타워 공랭↑
+    //  수랭: 인텔 코어 울트라 7·9, 13·14세대 i7·i9, AMD 16코어(9950X급) / 듀얼: 코어 울트라 5, 13·14세대 i5 K, AMD 8코어 이상, X3D / 싱글: 그 밖의 i5·i3, AMD 6코어 이하
+    if (cpu && cool) {
+      const n = cpu.name, cores = Number((String(spec(cpu, '코어/스레드')).match(/(\d+)\s*코어/) || [])[1] || 0);
+      let need = 0;
+      if (/코어\s*울트라\s*[79]|ultra\s*[79]/i.test(n) || /코어\s*i[79]|core\s*i[79]/i.test(n)) need = 3;
+      else if (/코어\s*울트라\s*5|ultra\s*5/i.test(n) || /i5-1[34]세대\s*1[34]\d{3}K/i.test(n.replace(/코어/, ''))) need = 2;
+      else if (/코어\s*i[35]|core\s*i[35]/i.test(n)) need = 1;
+      else if (/AMD|라이젠|ryzen|EPYC/i.test(n)) need = cores >= 16 ? 3 : (cores >= 8 || /X3D/i.test(n)) ? 2 : cores ? 1 : 0;
+      const type = String(spec(cool, '분류')) + ' ' + String(spec(cool, '타워')) + ' ' + String(spec(cool, '쿨러 종류'));
+      const have = /수랭/.test(type) ? 3 : /듀얼/.test(type) ? 2 : /싱글/.test(type) ? 1 : 0;
+      const label = { 1: '싱글타워 공랭', 2: '듀얼타워 공랭', 3: '수랭' };
+      if (need && have) {
+        if (have >= need) add('ok', `쿨러 등급 적합 (${label[need]} 이상 권장, ${label[have]})`);
+        else if (need - have === 1) add('note', `${label[need]} 이상 권장`, `${cpu.name}에는 ${label[need]} 이상을 권장합니다. 지금 쿨러(${label[have]})는 고부하 때 온도·소음이 높을 수 있습니다.`);
+        else add('warn', `쿨러가 CPU에 비해 약함 (${label[need]} 권장)`, `${cpu.name}에는 ${label[need]}을(를) 권장합니다. 지금 쿨러는 ${label[have]}이라 고부하 때 온도가 크게 오르고 성능이 떨어질 수 있습니다.`);
+      }
+    }
     // 파워 용량 (파워 계산기: 부품별 예상 소비 전력 + 마진 %)
     if (psu) {
       const pw = psuWatt(psu);
