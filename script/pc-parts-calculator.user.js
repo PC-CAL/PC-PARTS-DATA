@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기
 // @namespace    https://docs.google.com/spreadsheets/d/1BzS5KSx11k-oaLxc37x33lahjWviZfCqObnbBw54D0I
-// @version      1.1.10
+// @version      1.1.11
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
 // @license      MIT
 // @match        *://*/*
@@ -818,6 +818,9 @@ const PCC = (() => {
   };
   const PSU_SIZES = [450, 500, 550, 600, 650, 700, 750, 800, 850, 1000, 1200, 1300, 1500, 1600, 2000];
   const fanCount = s => { const t = String(s || ''); if (/^\s*(x|없음|-)?\s*$/i.test(t)) return 0; return [...t.matchAll(/\*\s*(\d+)/g)].reduce((a, m) => a + Number(m[1]), 0); };
+  // 시스템팬 실제 장수: 개수 × 옵션 팩 수('3팩' → 3)
+  const fanPack = opt => Number((String(opt || '').match(/(\d+)\s*팩/) || [])[1] || 1);
+  const fanUnits = r => (r.count || 1) * fanPack(r.opt);
   function psuCalc(rows, opt) {
     opt = opt || {};
     const one = cat => rows.find(r => r.it && r.it.cat === cat);
@@ -852,8 +855,9 @@ const PCC = (() => {
       }
     }
     const caseFans = caseR ? fanCount(spec(caseR.it, '기본 제공 팬')) : 0;
-    const extra = Math.round(Number(opt.fans) || 0), fans = Math.max(0, coolFans + caseFans + extra);
-    if (fans) parts.push(['팬', fans * PSU_W.fan, `${fans}개 × ${PSU_W.fan}W (쿨러 ${coolFans}${coolNote} · 케이스 기본 ${caseFans}${extra ? ` · 추가 ${extra > 0 ? '+' : ''}${extra}` : ''})`]);
+    const sysFans = rows.filter(r => r.it && r.it.cat === '시스템팬').reduce((a, r) => a + fanUnits(r), 0);   // 견적에 담은 시스템팬
+    const extra = Math.round(Number(opt.fans) || 0), fans = Math.max(0, coolFans + caseFans + sysFans + extra);
+    if (fans) parts.push(['팬', fans * PSU_W.fan, `${fans}개 × ${PSU_W.fan}W (쿨러 ${coolFans}${coolNote} · 케이스 기본 ${caseFans}${sysFans ? ` · 시스템팬 ${sysFans}` : ''}${extra ? ` · 추가 ${extra > 0 ? '+' : ''}${extra}` : ''})`]);
     if (pump) parts.push(['수랭 펌프', PSU_W.pump, '']);
     const hdd = Math.max(0, Math.round(Number(opt.hdd) || 0));
     if (hdd) parts.push(['HDD', hdd * PSU_W.hdd, `${hdd}개 × ${PSU_W.hdd}W`]);
@@ -1299,6 +1303,52 @@ const PCC = (() => {
           else add('ok', `그래픽카드 8핀 ${need8}개 연결 가능 (파워 ${p8.n}개)`);
         }
       }
+    }
+    // 시스템팬: 케이스 팬 자리, 메인보드 팬·ARGB 헤더, 커넥터 방식 (개수 제한 없이 담고, 여기서 판단)
+    const fanRows = rows.filter(r => r.it && r.it.cat === '시스템팬');
+    if (fanRows.length) {
+      const units = fanRows.reduce((a, r) => a + fanUnits(r), 0);
+      const sizeOf = r => Number((String(spec(r.it, '크기')).match(/(\d+)\s*mm/) || [])[1] || 0);
+      const bySize = {}; fanRows.forEach(r => { const z = sizeOf(r); bySize[z] = (bySize[z] || 0) + fanUnits(r); });
+      const n = s => Number((String(s || '').match(/(\d+)/) || [])[1] || 0);
+      const hubOpt = fanRows.some(r => /컨트롤러|허브/.test(r.opt || ''));
+      const caseFeat = cs ? String(spec(cs, '부가기능') || '') : '';
+      const fanHub = /팬\s*허브|팬허브/.test(caseFeat) || hubOpt, argbHub = /ARGB\s*\+?\s*팬?\s*허브|ARGB\s*허브/i.test(caseFeat) || hubOpt;
+      // 수랭 라디에이터 팬도 케이스 팬 자리를 차지함
+      let radFans = 0;
+      if (cool && (/수랭/.test(spec(cool, '분류')) || /\//.test(spec(cool, '수치')))) {
+        radFans = fanCount(spec(cool, '팬 사양'));
+        if (!radFans) { const m = cool.name.match(/(120|140|240|280|360|420|480)/); if (m) radFans = { 120: 1, 140: 1, 240: 2, 280: 2, 360: 3, 420: 3, 480: 4 }[m[1]]; }
+      }
+      if (cs) {
+        const pos = ['전면', '상단', '후면', '하단', '측면'];
+        const cap = { 120: n(spec(cs, '120mm 팬 장착 수')), 140: n(spec(cs, '140mm 팬 장착 수')) };
+        const total = pos.reduce((a, p) => a + Math.max(n(spec(cs, p + ' 120mm 팬')), n(spec(cs, p + ' 140mm 팬'))), 0);
+        const def = n(spec(cs, '기본 팬 개수'));
+        const lack = Object.entries(bySize).filter(([z, k]) => (z === '120' || z === '140') && k > cap[z]);
+        const odd = Object.keys(bySize).filter(z => z !== '120' && z !== '140');
+        if (lack.length) add('bad', '케이스에 시스템팬 자리가 부족함', lack.map(([z, k]) => `${z}mm 팬 ${k}개, 케이스 ${z}mm 자리 ${cap[z]}개`).join(' / '));
+        else if (total && units + radFans > total) add('bad', '케이스 팬 자리보다 팬이 많음', `시스템팬 ${units}개${radFans ? ` + 라디에이터 팬 ${radFans}개` : ''}, 케이스 팬 자리 ${total}개`);
+        else if (total && units + radFans + def > total) add('note', '케이스 기본 팬을 바꿔 달아야 다 들어감', `기본 팬 ${def}개 + 시스템팬 ${units}개${radFans ? ` + 라디에이터 팬 ${radFans}개` : ''} = ${def + units + radFans}개, 케이스 팬 자리 ${total}개 → 기본 팬 일부를 떼고 교체하는 기준입니다.`);
+        else if (total) add('ok', `케이스 팬 자리 여유 (기본 ${def} + 시스템팬 ${units}${radFans ? ` + 라디 ${radFans}` : ''} / 자리 ${total}개)`);
+        if (odd.length) add('note', `${odd.map(z => (z === '0' ? '크기 미상' : z + 'mm')).join(', ')} 팬은 케이스 장착 위치 직접 확인 필요`, '케이스 팬 자리는 120mm·140mm 기준으로만 계산합니다.');
+      }
+      if (mb) {
+        const heads = n(spec(mb, '팬헤더 수')), argbH = n(spec(mb, 'ARGB 헤더 수'));
+        // 데이지체인 팬은 한 묶음(줄)당 헤더 1개, 아니면 팬마다 1개 + CPU 쿨러 1개 + 수랭 펌프 1개
+        const need = fanRows.reduce((a, r) => a + (/데이지체인/.test(spec(r.it, '부가기능')) ? (r.count || 1) : fanUnits(r)), 0) + (cool ? 1 : 0) + (radFans ? 1 : 0);
+        if (heads && need > heads) {
+          if (fanHub) add('note', `팬 헤더 ${heads}개보다 연결할 팬이 많음 (팬 허브 사용)`, `${hubOpt ? '팬 컨트롤러(허브)' : '케이스 팬 허브'}로 연결하면 됩니다. 필요 헤더 약 ${need}개 (CPU 쿨러·펌프 포함)`);
+          else add('warn', '메인보드 팬 헤더 부족', `필요 약 ${need}개 (시스템팬·CPU 쿨러${radFans ? '·펌프' : ''}), 메인보드 팬 헤더 ${heads}개 → 팬 분배(Y자) 케이블이나 팬 허브가 필요합니다.`);
+        }
+        const argbN = fanRows.filter(r => /ARGB/i.test(spec(r.it, 'LED'))).length;
+        if (argbN && !argbH && !argbHub) add('note', 'ARGB 팬인데 메인보드에 ARGB 헤더가 없음', 'ARGB 컨트롤러·허브가 없으면 조명 효과를 조절할 수 없습니다(팬 동작은 정상).');
+      }
+      const conn = (re, ex) => fanRows.filter(r => re.test(spec(r.it, '커넥터')) && !(ex && ex.test(spec(r.it, '커넥터')))).map(r => r.it.name);
+      const p3 = conn(/(^|[^-])3핀/, /3-4핀/), p2 = conn(/2핀/), molex = conn(/IDE/);
+      if (p3.length) add('note', '3핀(DC) 팬 포함', `${p3.join(', ')}: 전압 방식으로 속도를 조절합니다. 바이오스에서 해당 팬 헤더를 DC 모드로 두세요.`);
+      if (p2.length) add('note', '2핀 팬 포함 (속도 조절 불가)', `${p2.join(', ')}: 회전수 감지·속도 조절이 안 되며 항상 같은 속도로 돕니다.`);
+      if (molex.length && psu && /\d/.test(spec(psu, 'MOLEX 커넥터')) && !n(spec(psu, 'MOLEX 커넥터'))) add('warn', 'MOLEX(IDE) 전원 팬인데 파워에 MOLEX 커넥터가 없음', `${molex.join(', ')}: SATA → MOLEX 변환 젠더가 필요합니다.`);
     }
     // 반본체(그래픽카드 없음): 나중에 그래픽카드를 살 때 볼 기준을 한데 모아 안내 (CPU 병목은 보류)
     if (!gpu && (cs || psu || mb)) {
@@ -2299,6 +2349,7 @@ const PCC = (() => {
   const NOTES_SHEET_URL = 'https://docs.google.com/spreadsheets/d/' + PCC.SHEET_ID + '/htmlview?gid=1908038046';   // 보기 전용 (편집 권한 요청 버튼 안 뜸)
   // 스크립트 패치노트: 1.0 배포부터 기록 (판올림할 때 맨 위에 ['버전', '추가|수정|삭제', '내용'] 추가)
   const SCRIPT_NOTES = [
+    ['1.1.11', '추가', '견적의 시스템팬 판단: 케이스 팬 자리(크기별·라디에이터 팬 포함, 기본 팬 교체 필요 안내), 메인보드 팬 헤더 부족(데이지체인·팬 허브 반영), ARGB 헤더 없음, 3핀·2핀·MOLEX 팬 안내, 파워 계산에 담은 시스템팬 수(팩 옵션 포함) 반영'],
     ['1.1.10', '수정/추가', '휴대폰 등에서 데이터를 받는 동안 "다나와 가격이 갱신되지 않았습니다"가 잘못 뜨던 문제 수정(받기가 끝난 뒤 판단), 그래픽카드 없는 견적에 나중에 그래픽카드 고를 때 확인할 것 안내(케이스 길이·두께, 파워 12V-2x6·8핀, 메인보드 슬롯 규격)'],
     ['1.1.9', '수정', 'OCR 안정성 향상'],
     ['1.1.8', '수정', '견적 링크에 직접 입력한 완본체 판매가·체감가 포함, M-ATX(그래픽카드 2번 슬롯) 보드 하단 헤더 간섭 안내(그래픽카드 두께 57mm 초과 주의·65mm 이상 경고), 다나와에 패키지로 등록된 단품 램(구성 1장 또는 시트 비고 [단품])은 단품으로 계산, 12V-2x6 케이블 개수가 확인된 파워는 출력(W) 확인 안내만 표시'],
