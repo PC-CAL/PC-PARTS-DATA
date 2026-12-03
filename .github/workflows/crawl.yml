@@ -70,9 +70,9 @@ jobs:
           CATEGORIES: ${{ github.event.inputs.categories }}
         run: python crawler/crawl_actions.py
 
-      - name: 시스템팬 표 만들기 (FanList.csv, 스펙은 저장소 캐시 사용)
+      - name: 시스템팬 가격 묶기 (FanPrice.csv)
         if: always()
-        run: python crawler/fan_specs.py || echo "시스템팬 표 실패 (가격 크롤링에는 영향 없음)"
+        run: python crawler/fan_prices.py || echo "시스템팬 가격 묶기 실패 (다른 가격에는 영향 없음)"
 
       - name: 가격 추이 기록 (history/prices.json)
         if: always()
