@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기
 // @namespace    https://docs.google.com/spreadsheets/d/1BzS5KSx11k-oaLxc37x33lahjWviZfCqObnbBw54D0I
-// @version      1.1.11
+// @version      1.1.12
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
 // @license      MIT
 // @match        *://*/*
@@ -2292,7 +2292,13 @@ const PCC = (() => {
     GM_setValue(PARTIAL_KEY, null);
     return { ts: Date.now(), raw, src: 'google', checked: Date.now() };
   }
-  async function loadData(force) {
+  // 지금 데이터의 다나와 가격 갱신 뒤 지난 시간(시간). 모르면 0
+  function priceAgeH() {
+    const m = db && String(db.rules.priceDate || '').match(/(\d{4})년\s*(\d+)월\s*(\d+)일\s*(?:(\d{1,2}):(\d{2}))?/);
+    return m ? Math.floor((Date.now() - new Date(+m[1], m[2] - 1, +m[3], +(m[4] || 0), +(m[5] || 0))) / 3600000) : 0;
+  }
+  async function loadData(force, auto) {
+    if (!auto) { state.ghRetry = 0; clearTimeout(state.retryTimer); }
     state.error = ''; state.progress = '';
     let cache = GM_getValue(CACHE_KEY, null);
     // 저장된 데이터가 있으면 먼저 그것으로 화면을 띄우고, 뒤에서 새 버전만 확인
@@ -2309,11 +2315,21 @@ const PCC = (() => {
         // GitHub를 못 쓰면: 저장된 데이터가 있으면 오래됐어도 그대로 보여 주고 안내 (구글로 넘어가면 요청 제한에 걸리기 쉬움)
         // 구글 시트에서 직접 받는 건 저장된 데이터가 전혀 없을 때만
         if (cache && cache.raw && db) {
-          const h = Math.floor((Date.now() - cache.ts) / 3600000);
-          state.error = `최신 데이터를 받지 못해 ${h ? h + '시간' : '1시간 안쪽'} 전 데이터를 표시하고 있습니다. 잠시 뒤 "새로고침"을 눌러 주세요.`;
+          // 휴대폰 등에서 받기가 실패하면 저장된 데이터를 그대로 쓰면서 뒤에서 조용히 다시 받음 (30초 → 2분 → 5분)
+          // 그동안은 경고를 띄우지 않고, 끝내 못 받았을 때 저장된 데이터의 가격이 24시간 넘게 지났을 때만 안내
+          const wait = [30, 120, 300][state.ghRetry || 0];
+          if (wait) {
+            state.ghRetry = (state.ghRetry || 0) + 1; state.retrying = true;
+            clearTimeout(state.retryTimer);
+            state.retryTimer = setTimeout(() => { if (!state.loading && state.fetching !== true) loadData(true, true); }, wait * 1000);
+          } else {
+            state.retrying = false; state.ghRetry = 0;
+            if (priceAgeH() >= 24) state.error = '최신 데이터를 받지 못해 저장된 이전 데이터를 표시하고 있습니다. 잠시 뒤 "새로고침"을 눌러 주세요.';
+          }
         } else next = await fromGoogle();
       }
       if (next) { cache = next; GM_setValue(CACHE_KEY, cache); setDb(PCC.buildDb(cache.raw), cache.ts); }
+      if (next || (cache && cache.checked && Date.now() - cache.checked < 60000)) { state.retrying = false; state.ghRetry = 0; clearTimeout(state.retryTimer); }
     } catch (e) {
       if (e.partial) GM_setValue(PARTIAL_KEY, { ts: Date.now(), raw: e.partial });
       state.error = /429/.test(e.message)
@@ -2349,6 +2365,7 @@ const PCC = (() => {
   const NOTES_SHEET_URL = 'https://docs.google.com/spreadsheets/d/' + PCC.SHEET_ID + '/htmlview?gid=1908038046';   // 보기 전용 (편집 권한 요청 버튼 안 뜸)
   // 스크립트 패치노트: 1.0 배포부터 기록 (판올림할 때 맨 위에 ['버전', '추가|수정|삭제', '내용'] 추가)
   const SCRIPT_NOTES = [
+    ['1.1.12', '수정', '데이터를 새로 받는 동안 "이전 데이터"·"가격 갱신 안 됨" 경고가 뜨던 문제 수정: 받기에 실패하면 저장된 데이터를 그대로 쓰면서 뒤에서 자동으로 다시 받고(30초·2분·5분), 끝내 못 받았는데 가격이 24시간 넘게 지났을 때만 안내'],
     ['1.1.11', '추가', '견적의 시스템팬 판단: 케이스 팬 자리(크기별·라디에이터 팬 포함, 기본 팬 교체 필요 안내), 메인보드 팬 헤더 부족(데이지체인·팬 허브 반영), ARGB 헤더 없음, 3핀·2핀·MOLEX 팬 안내, 파워 계산에 담은 시스템팬 수(팩 옵션 포함) 반영'],
     ['1.1.10', '수정/추가', '휴대폰 등에서 데이터를 받는 동안 "다나와 가격이 갱신되지 않았습니다"가 잘못 뜨던 문제 수정(받기가 끝난 뒤 판단), 그래픽카드 없는 견적에 나중에 그래픽카드 고를 때 확인할 것 안내(케이스 길이·두께, 파워 12V-2x6·8핀, 메인보드 슬롯 규격)'],
     ['1.1.9', '수정', 'OCR 안정성 향상'],
@@ -3862,7 +3879,8 @@ const PCC = (() => {
       (db.notice || []).forEach(n => items.push({ id: 'n:' + n.text, kind: 'info', text: n.text, date: n.date }));
       const m = String(db.rules.priceDate || '').match(/(\d{4})년\s*(\d+)월\s*(\d+)일\s*(?:(\d{1,2}):(\d{2}))?/);
       // 새 데이터를 받는 중이면(저장된 옛 데이터로 먼저 띄운 상태) 판단 보류 → 받기가 끝난 뒤 최신 갱신 시각으로 판단
-      if (m && !state.fetching) {
+      // 다시 받기를 기다리는 동안(retrying)도 보류 → 받기에 성공하면 새 데이터 기준, 끝내 실패하면 그때 표시
+      if (m && !state.fetching && !state.retrying) {
         const t = new Date(+m[1], m[2] - 1, +m[3], +(m[4] || 0), +(m[5] || 0)), h = Math.floor((Date.now() - t) / 3600000);
         if (h >= 24) items.push({ id: 'p:' + m[0], kind: 'warn', text: `다나와 가격이 ${h >= 48 ? Math.floor(h / 24) + '일' : h + '시간'}째 갱신되지 않았습니다 (마지막: ${+m[2]}/${+m[3]}${m[4] ? ' ' + m[4] + ':' + m[5] : ''}). 지금 가격과 다를 수 있습니다.` });
       }
