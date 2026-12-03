@@ -27,6 +27,8 @@ ROOT = BASE.parent
 DATA = BASE / "crawl_data"
 CODES = DATA / "codes"
 HIST = ROOT / "history" / "prices.json"
+# 가격 원본이 아닌 가공 파일은 기록하지 않음 (시스템팬은 Fan.csv로 기록, FanPrice는 같은 가격을 묶은 것)
+SKIP = {"FanPrice", "FanList", "FanCodes", "FanSpecCache"}
 
 
 def log(msg):
@@ -99,7 +101,7 @@ def add_snapshot(hist, date, files, codes):
 def current_files():
     files = {}
     for f in sorted(DATA.glob("*.csv")):
-        if ".partial" in f.name:
+        if ".partial" in f.name or f.stem in SKIP:
             continue
         files[f.stem] = read_rows(f.read_text(encoding="utf-8-sig"))
     return files
