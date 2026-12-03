@@ -539,6 +539,12 @@ def main():
         f["extra"] = [lcd if e == "LCD" else e for e in f["extra"]]
         issue = ("베어링 드르륵 소음 불량 사례 다수 (TL 시리즈)"
                  if re.match(r"리안리 UNI FAN TL\b", base) else "없음")
+        # 리안리 RGB 연동 주의 (커세어 수랭처럼, 12/3): Wireless(FLEX 아님)는 L-Wireless 컨트롤러·L-Connect 3로만 조명 조절,
+        # FLEX LCD는 수신기의 5V ARGB 연동 자리를 LCD 9핀 케이블과 같이 써서 메인보드 연동 시 LCD는 기본 화면만
+        if base.startswith("리안리") and "FLEX" not in base.upper() and re.search(r"Wireless", base, re.I):
+            notes.append("RGB 조절은 전용 프로그램 필요 (메인보드 ARGB 연동 불가, 속도는 PWM 연동 가능)")
+        if base.startswith("리안리") and "FLEX" in base.upper() and re.search(r"\bLCD\b", base, re.I):
+            notes.append("메인보드 5V ARGB 연동 시 LCD 9핀 케이블을 못 꽂아 LCD는 기본 화면만 사용 (LCD 꾸미기는 전용 프로그램 연결 필요)")
         perf, rec, plus, minus, n2 = score(f, TH)   # 채운 값으로 계산
         # 대체제 없는 제품(fan_fill.json rec10)은 감점 없이 8점이면 10점 (12/1)
         if rec == "8" and any(re.search(p, base) for p in FILL.get("rec10", [])):
