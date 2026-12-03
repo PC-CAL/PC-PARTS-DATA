@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기
 // @namespace    https://docs.google.com/spreadsheets/d/1BzS5KSx11k-oaLxc37x33lahjWviZfCqObnbBw54D0I
-// @version      1.1.12
+// @version      1.1.13
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
 // @license      MIT
 // @match        *://*/*
@@ -277,16 +277,24 @@ const PCC = (() => {
     }
     blackRamPass(items);
     deriveAll(items);   // 스펙 통합: 검색용 항목 추가
-    // 번들: 쿨러가 동봉된 메인보드 → 쿨러를 가상 부품(가격 0, 스펙 없음)으로 만들어 보드를 담으면 같이 담김
+    // 번들: 동봉 부품을 가상 부품(가격 0)으로 만들어 본 부품을 담으면 같이 담김
     for (const b of BUNDLES) {
-      const board = items.find(it => it.cat === '메인보드' && b.board.test(it.name)); if (!board) continue;
-      const c = b.cooler, name = c.name;
-      const it = { cat: 'CPU쿨러', name, alias: '', allSpecs: [], specs: [], perf: c.perf, rec: c.rec, issue: c.issue, plus: c.plus, minus: c.minus,
-        note: `${board.name}에 동봉 (가격은 메인보드에 포함)`, link: board.link, warranty: '', prices: [{ opt: '', price: 0, bundled: true }],
-        bundleOf: board.name, derived: new Set() };
-      it.search = name.toLowerCase(); it.nameToks = name.toLowerCase().split(/\s+/).filter(t => t.length > 1);
-      board.bundleCooler = 'CPU쿨러|' + name;
-      items.push(it);
+      for (const host of items.filter(it => it.cat === b.host && b.re.test(it.name))) {
+        host.bundleKeys = host.bundleKeys || [];
+        for (const c of b.parts) {
+          const name = c.name;
+          if (!items.some(x => x.cat === c.cat && x.name === name)) {
+            const sp = (c.specs || []).map(x => x.slice());
+            const it = { cat: c.cat, name, alias: '', allSpecs: sp, specs: sp, perf: c.perf, rec: c.rec, issue: c.issue, plus: c.plus, minus: c.minus,
+              note: `${host.name}에 동봉 (가격은 ${b.host}에 포함)`, link: host.link, warranty: '', prices: [{ opt: '', price: 0, bundled: true }],
+              bundleOf: host.name, bundleHost: b.host, noFans: !!c.noFans, derived: new Set() };
+            it.search = name.toLowerCase(); it.nameToks = name.toLowerCase().split(/\s+/).filter(t => t.length > 1);
+            items.push(it);
+          }
+          host.bundleKeys.push(c.cat + '|' + name);
+        }
+        if (b.host === '메인보드') host.bundleCooler = host.bundleKeys[0];   // 예전 이름 (호환)
+      }
     }
     // 데이터 패치노트 (A 버전 | B 날짜 | C 분류 | D 내용, 최신이 위). GitHub 데이터에만 있음
     const noteRows = raw['데이터 패치노트'] ? parseCsv(raw['데이터 패치노트']).slice(1).map(r => ({ ver: norm(r[0]), date: norm(r[1]), kind: norm(r[2]), text: norm(r[3]) })) : [];
@@ -848,8 +856,9 @@ const PCC = (() => {
     let coolFans = 0, pump = false, coolNote = '';
     if (coolR) {
       const it = coolR.it, water = /\//.test(spec(it, '수치')) || /수랭/.test(spec(it, '분류'));
-      pump = water; coolFans = fanCount(spec(it, '팬 사양'));
-      if (!coolFans && water) {
+      pump = water; coolFans = it.noFans ? 0 : fanCount(spec(it, '팬 사양'));
+      if (it.noFans) coolNote = ', 쿨러 팬은 케이스 기본 팬에 포함';
+      else if (!coolFans && water) {
         const m = it.name.match(/(120|140|240|280|360|420|480)/);
         if (m) { const z = Number(m[1]); coolFans = { 120: 1, 140: 1, 240: 2, 280: 2, 360: 3, 420: 3, 480: 4 }[z]; coolNote = ', 팬 미포함 → 라디 크기만큼 단 기준'; }
       }
@@ -876,10 +885,22 @@ const PCC = (() => {
     const merged = tiers[1].w === tiers[2].w;   // 권장 = 스윗스팟이면 한 줄로
     return { load, parts, tiers, merged, vendor: vr, ready: !!(cpuR || gpuR) };
   }
-  // 쿨러 동봉 메인보드 (시트에는 메인보드로만 등록, 가격은 보드에 포함). 쿨러 스펙은 비워 둠 (11/29)
+  // 동봉 부품: 쿨러가 들어 있는 메인보드, 수랭 쿨러·파워가 들어 있는 케이스 (시트에는 본 부품으로만 등록, 가격은 본 부품에 포함)
+  // host = 본 부품 분류, re = 본 부품 이름, parts = 같이 담길 가상 부품 (스펙은 아는 것만, 점수 모르면 빈칸 → 평균에서 빠짐)
+  // noFans: 쿨러 팬이 케이스 기본 팬으로 이미 잡혀 있어 파워 계산에서 쿨러 팬을 따로 세지 않음
   const BUNDLES = [
-    { board: /CROSSHAIR\s*X870E.*류진\s*360.*20주년/i,
-      cooler: { name: 'ASUS ROG 류진 360 20주년 리미티드 에디션 (메인보드 동봉)', perf: '8.3', rec: '10', plus: '커브드 OLED', minus: '없음', issue: '없음' } }
+    { host: '메인보드', re: /CROSSHAIR\s*X870E.*류진\s*360.*20주년/i,
+      parts: [{ cat: 'CPU쿨러', name: 'ASUS ROG 류진 360 20주년 리미티드 에디션 (메인보드 동봉)', perf: '8.3', rec: '10', plus: '커브드 OLED', minus: '없음', issue: '없음' }] },
+    // 12/3: 케이스 탭 부가기능에 수랭 쿨러가 적힌 제품 (DeepCool 공식: 상단 칸에 360mm 수랭 기본 장착)
+    { host: '케이스', re: /^DEEPCOOL\s+CL6600\b/i,
+      parts: [{ cat: 'CPU쿨러', name: 'DeepCool 360mm 수랭 쿨러 (CL6600 케이스 동봉)', perf: '', rec: '', plus: '케이스 상단 칸에 미리 장착', minus: '', issue: '없음', noFans: true,
+        specs: [['분류', '수랭'], ['라디 크기', '360mm']] }] },
+    // 쿨러마스터 공식: 280mm 수랭(140mm 팬 2개) + V850 SFX Gold 파워 동봉
+    { host: '케이스', re: /NR200P\s*MAX/i,
+      parts: [{ cat: 'CPU쿨러', name: '쿨러마스터 280mm 수랭 쿨러 (NR200P MAX 케이스 동봉)', perf: '', rec: '', plus: '케이스 상단에 미리 장착', minus: '', issue: '없음',
+                specs: [['분류', '수랭'], ['라디 크기', '280mm'], ['팬 사양', '140mm*2']] },
+              { cat: '파워서플라이', name: '쿨러마스터 V850 SFX Gold 850W (NR200P MAX 케이스 동봉)', perf: '', rec: '', plus: '80PLUS 골드, SFX', minus: '', issue: '없음',
+                specs: [['정격 출력', '850W'], ['80PLUS', '골드'], ['규격', 'SFX']] }] }
   ];
   // M.2 칸 읽기: '5.0 1개, 4.0 2개' / '5.0 x4 1개, 4.0 x2 1개' / '1번 5.0 x4, 2번 4.0 x2' 모두 → [{gen, lanes}]
   function m2Slots_(v) {
@@ -1112,6 +1133,9 @@ const PCC = (() => {
     if (cpu && mb) {
       const a = cpuSocket(cpu.name), b = mbSocket(mb);
       if (a && b) a === b ? add('ok', `CPU 소켓 일치 (${a})`) : add('bad', 'CPU와 메인보드 소켓이 다름', `CPU ${a}, 메인보드 ${b} → 장착할 수 없습니다.`);
+      // 애즈락 AM5 보드 + 라이젠 9000번대(그래니트 릿지): CPU 손상(번) 보고가 많은 조합 (12/2 결정, 시트 점수 0/0과 함께)
+      if (/asrock|애즈락/i.test(mb.name) && b === 'AM5' && /그래니트\s*릿지|라이젠\s*\d\s*-\s*6세대|\b9\d{3}X3D2?\b|\b9\d{3}[XF]?\b(?=.*라이젠|.*AMD)/i.test(cpu.name) && /라이젠|ryzen|AMD/i.test(cpu.name))
+        add('bad', '애즈락 AM5 메인보드 + 라이젠 9000번대: CPU 손상(번) 보고 다수 조합', `${mb.name}와(과) ${cpu.name} 조합에서 CPU가 손상됐다는 보고가 많습니다. 다른 제조사 메인보드를 권장합니다.`);
       // 전원부
       const need = ampOf(spec(cpu, '소비 전력 / 권장 전원부')), needCls = vrmClass(spec(cpu, '소비 전력 / 권장 전원부'));
       const have = ampOf(spec(mb, '전원부 성능')), haveCls = vrmClass(spec(mb, '전원부 성능'));
@@ -1177,8 +1201,9 @@ const PCC = (() => {
         }
       }
     }
-    // 케이스 ↔ 쿨러
-    if (cool) {
+    // 케이스 ↔ 쿨러 (케이스 동봉 수랭은 이미 장착돼 있어 장착 검사 생략)
+    if (cool && cs && cool.bundleOf === cs.name) add('ok', `케이스 동봉 수랭 쿨러 (미리 장착, 라디 장착 검사 생략)`);
+    else if (cool) {
       const type = spec(cool, '분류'), val = spec(cool, '수치');
       const water = /수랭/.test(type) && !/공랭/.test(type);
       if (cs && !water) {
@@ -1261,12 +1286,16 @@ const PCC = (() => {
           `이 그래픽카드는 PCIe 5.0 x8로 설계되어 메인보드 메인 슬롯이 PCIe ${gen}.0 x16이면 대역폭이 ${gen === 4 ? '절반' : '1/4'} 수준으로 줄어듭니다. 특히 VRAM이 부족해지는 고사양 게임과 VRAM 8GB 모델에서 두드러질 수 있습니다.`);
       }
     }
-    // 쿨러 동봉 메인보드
-    if (mb && mb.bundleCooler) {
-      const coolers = rows.filter(r => r.it && r.it.cat === 'CPU쿨러').map(r => r.it);
-      const other = coolers.filter(c => !c.bundleOf);
-      if (other.length) add('note', '메인보드에 수랭 쿨러가 동봉돼 있음', `${mb.name}에는 쿨러가 포함돼 있어 ${other.map(c => c.name).join(', ')}은(는) 따로 사지 않아도 됩니다. 동봉 쿨러는 스펙 정보가 없어 쿨러 관련 호환성은 확인하지 못합니다.`);
-      else add('note', '메인보드 동봉 쿨러 사용', '동봉 쿨러는 스펙 정보가 없어 케이스 라디에이터 장착·램 간섭은 확인하지 못합니다. 360mm 라디에이터 자리가 있는지 확인해 주세요.');
+    // 동봉 부품 (쿨러 동봉 메인보드, 수랭·파워 동봉 케이스)
+    for (const host of [mb, cs].filter(h => h && h.bundleKeys)) {
+      for (const cat of ['CPU쿨러', '파워서플라이']) {
+        const inc = host.bundleKeys.find(k => k.startsWith(cat + '|')); if (!inc) continue;
+        const word = cat === 'CPU쿨러' ? '쿨러' : '파워';
+        const other = rows.filter(r => r.it && r.it.cat === cat && !r.it.bundleOf).map(r => r.it.name);
+        if (other.length) add('note', `${host.cat}에 ${word}가 동봉돼 있음`, `${host.name}에는 ${inc.slice(cat.length + 1)}이(가) 포함돼 있어 ${other.join(', ')}은(는) 따로 사지 않아도 됩니다.`);
+        else if (host.cat === '메인보드') add('note', '메인보드 동봉 쿨러 사용', '동봉 쿨러는 스펙 정보가 없어 케이스 라디에이터 장착·램 간섭은 확인하지 못합니다. 360mm 라디에이터 자리가 있는지 확인해 주세요.');
+        else add('note', `케이스 동봉 ${word} 사용`, `${inc.slice(cat.length + 1)} (가격은 케이스에 포함, 점수는 정보가 없어 평균에서 빠짐)`);
+      }
     }
     // 파워 용량 (파워 계산기: 부품별 예상 소비 전력 + 마진 %)
     if (psu) {
@@ -2236,7 +2265,7 @@ const PCC = (() => {
 (function () {
   'use strict';
   const CACHE_KEY = 'pcc_cache_v1', PARTIAL_KEY = 'pcc_partial_v1', BUILD_KEY = 'pcc_build_v1';
-  const FAB_KEY = 'pcc_show_fab', KEY_KEY = 'pcc_shortcut';
+  const FAB_KEY = 'pcc_show_fab', KEY_KEY = 'pcc_shortcut', FABSTYLE_KEY = 'pcc_fab_style';
   const CACHE_HOURS = 6;
   const CATS = ['전체', 'CPU', '메인보드', 'RAM', '그래픽카드', 'SSD', '파워서플라이', '케이스', 'CPU쿨러', '시스템팬'];
   const CAT_ORDER = CATS.slice(1);
@@ -2365,6 +2394,7 @@ const PCC = (() => {
   const NOTES_SHEET_URL = 'https://docs.google.com/spreadsheets/d/' + PCC.SHEET_ID + '/htmlview?gid=1908038046';   // 보기 전용 (편집 권한 요청 버튼 안 뜸)
   // 스크립트 패치노트: 1.0 배포부터 기록 (판올림할 때 맨 위에 ['버전', '추가|수정|삭제', '내용'] 추가)
   const SCRIPT_NOTES = [
+    ['1.1.13', '추가', '애즈락 AM5 메인보드 + 라이젠 9000번대 조합 빨간 경고(CPU 손상 보고 다수), 유튜브 등 Trusted Types 사이트에서 패널이 안 뜨던 문제 대응, 설정에 화면 버튼 꾸미기(문구·색상·크기·투명도), 수랭 쿨러·파워가 들어 있는 케이스(DeepCool CL6600, 쿨러마스터 NR200P MAX)를 담으면 동봉 쿨러·파워도 같이 담기고 안내(가격 0, 라디 장착 검사 생략, 파워 계산 반영)'],
     ['1.1.12', '수정', '데이터를 새로 받는 동안 "이전 데이터"·"가격 갱신 안 됨" 경고가 뜨던 문제 수정: 받기에 실패하면 저장된 데이터를 그대로 쓰면서 뒤에서 자동으로 다시 받고(30초·2분·5분), 끝내 못 받았는데 가격이 24시간 넘게 지났을 때만 안내'],
     ['1.1.11', '추가', '견적의 시스템팬 판단: 케이스 팬 자리(크기별·라디에이터 팬 포함, 기본 팬 교체 필요 안내), 메인보드 팬 헤더 부족(데이지체인·팬 허브 반영), ARGB 헤더 없음, 3핀·2핀·MOLEX 팬 안내, 파워 계산에 담은 시스템팬 수(팩 옵션 포함) 반영'],
     ['1.1.10', '수정/추가', '휴대폰 등에서 데이터를 받는 동안 "다나와 가격이 갱신되지 않았습니다"가 잘못 뜨던 문제 수정(받기가 끝난 뒤 판단), 그래픽카드 없는 견적에 나중에 그래픽카드 고를 때 확인할 것 안내(케이스 길이·두께, 파워 12V-2x6·8핀, 메인보드 슬롯 규격)'],
@@ -2415,6 +2445,25 @@ const PCC = (() => {
             el('div', { class: 'hint', text: canHideFab() ? '숨기면 단축키나 Tampermonkey 메뉴로만 열 수 있습니다.' : '휴대폰이나 AdGuard처럼 메뉴가 없는 환경에서는 패널을 열 방법이 없어지므로 숨길 수 없습니다.' })),
           row('버튼 위치', el('button', { class: 'btn ghost sm', text: '처음 위치로', onclick: () => { GM_setValue(FABPOS_KEY, null); placeFab(); showToast('화면 버튼을 오른쪽 아래로 옮겼습니다.', 1500); } }),
             el('div', { class: 'hint', text: '버튼은 끌어서 옮길 수 있고, 옮긴 위치를 기억합니다. 캡처할 때는 버튼을 길게 누르면 15초 동안 숨' + (isTouch ? '깁니다.' : '기고, Alt+Shift+H로 숨기기/다시 보이기를 할 수 있습니다.') })),
+          (() => {
+            const st = fabStyle(), save = patch => { GM_setValue(FABSTYLE_KEY, Object.assign(fabStyle(), patch)); styleFab(); if (typeof placeFab === 'function') placeFab(); };
+            const txt = el('input', { type: 'text', value: st.text || '', placeholder: '완본체 계산기', maxlength: '12', style: 'width:130px' });
+            txt.addEventListener('input', () => save({ text: txt.value }));
+            const COLORS = [['#375623', '기본 초록'], ['#1f6feb', '파랑'], ['#8250df', '보라'], ['#cf222e', '빨강'], ['#d4a72c', '노랑'], ['#24292f', '검정'], ['#ffffff', '흰색']];
+            const pick = el('input', { type: 'color', value: /^#[0-9a-f]{6}$/i.test(st.color || '') ? st.color : '#375623', title: '직접 고르기', style: 'width:32px;height:24px;padding:0;border:none;background:none' });
+            pick.addEventListener('input', () => save({ color: pick.value }));
+            const sw = COLORS.map(([c, n]) => el('button', { class: 'btn ghost sm', title: n, style: `width:24px;height:24px;padding:0;background:${c};border:1px solid #d0d7de`, onclick: () => { pick.value = c; save({ color: c === '#375623' ? '' : c }); } }));
+            const size = el('select', {}, ...[['s', '작게'], ['m', '보통'], ['l', '크게']].map(([v, n]) => el('option', { value: v, text: n })));
+            size.value = st.size || 'm'; size.addEventListener('change', () => save({ size: size.value === 'm' ? '' : size.value }));
+            const alpha = el('input', { type: 'range', min: '40', max: '100', step: '10', value: String(st.alpha || 100), style: 'width:110px;vertical-align:middle' });
+            alpha.addEventListener('input', () => save({ alpha: Number(alpha.value) }));
+            return row('버튼 꾸미기',
+              el('div', {}, '문구 ', txt),
+              el('div', { style: 'margin-top:6px;display:flex;gap:4px;align-items:center;flex-wrap:wrap' }, '색상 ', ...sw, pick),
+              el('div', { style: 'margin-top:6px' }, '크기 ', size, '  투명도 ', alpha),
+              el('div', { style: 'margin-top:6px' }, el('button', { class: 'btn ghost sm', text: '기본으로', onclick: () => { GM_setValue(FABSTYLE_KEY, null); txt.value = ''; pick.value = '#375623'; size.value = 'm'; alpha.value = '100'; styleFab(); if (typeof placeFab === 'function') placeFab(); } })),
+              el('div', { class: 'hint', text: '사이트 색과 겹치거나 휴대폰에서 버튼이 클 때 바꿔 보세요. 바로 적용됩니다.' }));
+          })(),
           isTouch ? null : row('단축키', el('span', {}, '지금: ', keyText, ' '),
             el('button', { class: 'btn ghost sm', text: '바꾸기', onclick: () => { capturing = true; showToast('원하는 단축키를 누르세요. 지금: ' + comboText(getShortcut()) + ' (취소: Esc)'); const t = setInterval(() => { if (!capturing) { clearInterval(t); keyText.textContent = comboText(getShortcut()); } }, 300); } }),
             el('div', { class: 'hint', text: '아무 페이지에서나 이 단축키로 패널을 열고 닫습니다. 다른 기능과 겹치면 바꿔 주세요. (웨일은 Alt+Shift+P가 겹칩니다)' })),
@@ -2467,7 +2516,14 @@ const PCC = (() => {
   const host = document.createElement('div');
   host.id = 'pcc-host';
   const root = host.attachShadow({ mode: 'open' });
-  root.innerHTML = `
+  // 유튜브처럼 Trusted Types를 쓰는 사이트는 innerHTML에 글자를 바로 넣으면 막힘 → 이 스크립트 전용 정책으로 감싸서 넣음
+  // (정책 이름이 막힌 사이트는 예전처럼 그대로 시도. 사이트 전체에 영향을 주는 'default' 정책은 만들지 않음)
+  const ttPolicy = (() => {
+    try { if (window.trustedTypes && trustedTypes.createPolicy) return trustedTypes.createPolicy('pcc-calculator', { createHTML: x => x }); } catch (e) { }
+    return null;
+  })();
+  const setHTML = (node, html) => { node.innerHTML = ttPolicy ? ttPolicy.createHTML(html) : html; };
+  setHTML(root, `
   <style>
     :host { all: initial; }
     * { box-sizing: border-box; font-family: 'Pretendard','Malgun Gothic','Apple SD Gothic Neo',sans-serif; }
@@ -2701,7 +2757,7 @@ const PCC = (() => {
     <div class="notice"></div>
     <div class="controls"></div>
     <div class="body"></div>
-  </div>`;
+  </div>`);
 
   const $ = s => root.querySelector(s);
   const panel = $('.panel'), body = $('.body'), meta = $('.meta'), controls = $('.controls'), fab = $('.fab'), noticeBox = $('.notice');
@@ -3752,7 +3808,19 @@ const PCC = (() => {
   // 화면 버튼을 숨겨도 되는 환경: 메뉴가 있고 휴대폰이 아님 (숨기면 단축키·메뉴로만 열 수 있음)
   const canHideFab = () => HAS_MENU && !(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
   let fabTemp = false, fabTempT = 0;   // 캡처할 때 잠깐 숨기기 (저장 안 함)
-  const applyFab = () => { fab.hidden = !panel.hidden || fabTemp || !GM_getValue(FAB_KEY, fabDefault()); if (!fab.hidden && typeof placeFab === 'function') placeFab(); };
+  // 화면 버튼 꾸미기 (설정): 문구·색상·크기·투명도. 저장값 { text, color, size: 's'|'m'|'l', alpha: 40~100 }
+  const FAB_SIZES = { s: [34, 11, 11], m: [44, 13, 16], l: [52, 15, 20] };   // 높이, 글자, 좌우 여백(px)
+  function fabStyle() { const v = GM_getValue(FABSTYLE_KEY, null); return v && typeof v === 'object' ? v : {}; }
+  function styleFab() {
+    const st = fabStyle(), z = FAB_SIZES[st.size] || null;
+    fab.textContent = String(st.text || '').trim() || '완본체 계산기';
+    fab.style.background = /^#[0-9a-f]{6}$/i.test(st.color || '') ? st.color : '';
+    if (fab.style.background) { const c = st.color.slice(1), y = (parseInt(c.slice(0, 2), 16) * 299 + parseInt(c.slice(2, 4), 16) * 587 + parseInt(c.slice(4, 6), 16) * 114) / 1000; fab.style.color = y > 160 ? '#1f2328' : '#fff'; }
+    else fab.style.color = '';
+    fab.style.height = z ? z[0] + 'px' : ''; fab.style.fontSize = z ? z[1] + 'px' : ''; fab.style.padding = z ? `0 ${z[2]}px` : '';
+    fab.style.opacity = st.alpha && st.alpha < 100 ? String(Math.max(40, st.alpha) / 100) : '';
+  }
+  const applyFab = () => { styleFab(); fab.hidden = !panel.hidden || fabTemp || !GM_getValue(FAB_KEY, fabDefault()); if (!fab.hidden && typeof placeFab === 'function') placeFab(); };
   function openPanel() { panel.hidden = false; applyFab(); if (!state.loading) loadData(false); else render(); }
   function closePanel() { panel.hidden = true; applyFab(); }
   const togglePanel = () => (panel.hidden ? openPanel() : closePanel());
@@ -3896,7 +3964,7 @@ const PCC = (() => {
   // 쿨러 동봉 메인보드: 보드를 담으면 동봉 쿨러를 자동으로 같이 담고, 보드를 빼면 같이 뺌
   function syncBundles() {
     if (!db) return;
-    const boards = new Set(build.rows.map(r => (byKey.get(r.key) || {}).bundleCooler).filter(Boolean));
+    const boards = new Set(build.rows.flatMap(r => (byKey.get(r.key) || {}).bundleKeys || []));   // 담은 본 부품(메인보드·케이스)의 동봉 부품
     let ch = false;
     build.rows = build.rows.filter(r => { const it = byKey.get(r.key); const keep = !(it && it.bundleOf && r.auto && !boards.has(r.key)); if (!keep) ch = true; return keep; });
     for (const k of boards) if (!build.rows.some(r => r.key === k) && byKey.get(k)) { const row = makeRow(byKey.get(k)); row.auto = true; build.rows.push(row); ch = true; }

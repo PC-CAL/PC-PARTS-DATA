@@ -203,16 +203,24 @@ const PCC = (() => {
     }
     blackRamPass(items);
     deriveAll(items);   // 스펙 통합: 검색용 항목 추가
-    // 번들: 쿨러가 동봉된 메인보드 → 쿨러를 가상 부품(가격 0, 스펙 없음)으로 만들어 보드를 담으면 같이 담김
+    // 번들: 동봉 부품을 가상 부품(가격 0)으로 만들어 본 부품을 담으면 같이 담김
     for (const b of BUNDLES) {
-      const board = items.find(it => it.cat === '메인보드' && b.board.test(it.name)); if (!board) continue;
-      const c = b.cooler, name = c.name;
-      const it = { cat: 'CPU쿨러', name, alias: '', allSpecs: [], specs: [], perf: c.perf, rec: c.rec, issue: c.issue, plus: c.plus, minus: c.minus,
-        note: `${board.name}에 동봉 (가격은 메인보드에 포함)`, link: board.link, warranty: '', prices: [{ opt: '', price: 0, bundled: true }],
-        bundleOf: board.name, derived: new Set() };
-      it.search = name.toLowerCase(); it.nameToks = name.toLowerCase().split(/\s+/).filter(t => t.length > 1);
-      board.bundleCooler = 'CPU쿨러|' + name;
-      items.push(it);
+      for (const host of items.filter(it => it.cat === b.host && b.re.test(it.name))) {
+        host.bundleKeys = host.bundleKeys || [];
+        for (const c of b.parts) {
+          const name = c.name;
+          if (!items.some(x => x.cat === c.cat && x.name === name)) {
+            const sp = (c.specs || []).map(x => x.slice());
+            const it = { cat: c.cat, name, alias: '', allSpecs: sp, specs: sp, perf: c.perf, rec: c.rec, issue: c.issue, plus: c.plus, minus: c.minus,
+              note: `${host.name}에 동봉 (가격은 ${b.host}에 포함)`, link: host.link, warranty: '', prices: [{ opt: '', price: 0, bundled: true }],
+              bundleOf: host.name, bundleHost: b.host, noFans: !!c.noFans, derived: new Set() };
+            it.search = name.toLowerCase(); it.nameToks = name.toLowerCase().split(/\s+/).filter(t => t.length > 1);
+            items.push(it);
+          }
+          host.bundleKeys.push(c.cat + '|' + name);
+        }
+        if (b.host === '메인보드') host.bundleCooler = host.bundleKeys[0];   // 예전 이름 (호환)
+      }
     }
     // 데이터 패치노트 (A 버전 | B 날짜 | C 분류 | D 내용, 최신이 위). GitHub 데이터에만 있음
     const noteRows = raw['데이터 패치노트'] ? parseCsv(raw['데이터 패치노트']).slice(1).map(r => ({ ver: norm(r[0]), date: norm(r[1]), kind: norm(r[2]), text: norm(r[3]) })) : [];
@@ -774,8 +782,9 @@ const PCC = (() => {
     let coolFans = 0, pump = false, coolNote = '';
     if (coolR) {
       const it = coolR.it, water = /\//.test(spec(it, '수치')) || /수랭/.test(spec(it, '분류'));
-      pump = water; coolFans = fanCount(spec(it, '팬 사양'));
-      if (!coolFans && water) {
+      pump = water; coolFans = it.noFans ? 0 : fanCount(spec(it, '팬 사양'));
+      if (it.noFans) coolNote = ', 쿨러 팬은 케이스 기본 팬에 포함';
+      else if (!coolFans && water) {
         const m = it.name.match(/(120|140|240|280|360|420|480)/);
         if (m) { const z = Number(m[1]); coolFans = { 120: 1, 140: 1, 240: 2, 280: 2, 360: 3, 420: 3, 480: 4 }[z]; coolNote = ', 팬 미포함 → 라디 크기만큼 단 기준'; }
       }
@@ -802,10 +811,22 @@ const PCC = (() => {
     const merged = tiers[1].w === tiers[2].w;   // 권장 = 스윗스팟이면 한 줄로
     return { load, parts, tiers, merged, vendor: vr, ready: !!(cpuR || gpuR) };
   }
-  // 쿨러 동봉 메인보드 (시트에는 메인보드로만 등록, 가격은 보드에 포함). 쿨러 스펙은 비워 둠 (11/29)
+  // 동봉 부품: 쿨러가 들어 있는 메인보드, 수랭 쿨러·파워가 들어 있는 케이스 (시트에는 본 부품으로만 등록, 가격은 본 부품에 포함)
+  // host = 본 부품 분류, re = 본 부품 이름, parts = 같이 담길 가상 부품 (스펙은 아는 것만, 점수 모르면 빈칸 → 평균에서 빠짐)
+  // noFans: 쿨러 팬이 케이스 기본 팬으로 이미 잡혀 있어 파워 계산에서 쿨러 팬을 따로 세지 않음
   const BUNDLES = [
-    { board: /CROSSHAIR\s*X870E.*류진\s*360.*20주년/i,
-      cooler: { name: 'ASUS ROG 류진 360 20주년 리미티드 에디션 (메인보드 동봉)', perf: '8.3', rec: '10', plus: '커브드 OLED', minus: '없음', issue: '없음' } }
+    { host: '메인보드', re: /CROSSHAIR\s*X870E.*류진\s*360.*20주년/i,
+      parts: [{ cat: 'CPU쿨러', name: 'ASUS ROG 류진 360 20주년 리미티드 에디션 (메인보드 동봉)', perf: '8.3', rec: '10', plus: '커브드 OLED', minus: '없음', issue: '없음' }] },
+    // 12/3: 케이스 탭 부가기능에 수랭 쿨러가 적힌 제품 (DeepCool 공식: 상단 칸에 360mm 수랭 기본 장착)
+    { host: '케이스', re: /^DEEPCOOL\s+CL6600\b/i,
+      parts: [{ cat: 'CPU쿨러', name: 'DeepCool 360mm 수랭 쿨러 (CL6600 케이스 동봉)', perf: '', rec: '', plus: '케이스 상단 칸에 미리 장착', minus: '', issue: '없음', noFans: true,
+        specs: [['분류', '수랭'], ['라디 크기', '360mm']] }] },
+    // 쿨러마스터 공식: 280mm 수랭(140mm 팬 2개) + V850 SFX Gold 파워 동봉
+    { host: '케이스', re: /NR200P\s*MAX/i,
+      parts: [{ cat: 'CPU쿨러', name: '쿨러마스터 280mm 수랭 쿨러 (NR200P MAX 케이스 동봉)', perf: '', rec: '', plus: '케이스 상단에 미리 장착', minus: '', issue: '없음',
+                specs: [['분류', '수랭'], ['라디 크기', '280mm'], ['팬 사양', '140mm*2']] },
+              { cat: '파워서플라이', name: '쿨러마스터 V850 SFX Gold 850W (NR200P MAX 케이스 동봉)', perf: '', rec: '', plus: '80PLUS 골드, SFX', minus: '', issue: '없음',
+                specs: [['정격 출력', '850W'], ['80PLUS', '골드'], ['규격', 'SFX']] }] }
   ];
   // M.2 칸 읽기: '5.0 1개, 4.0 2개' / '5.0 x4 1개, 4.0 x2 1개' / '1번 5.0 x4, 2번 4.0 x2' 모두 → [{gen, lanes}]
   function m2Slots_(v) {
@@ -1038,6 +1059,9 @@ const PCC = (() => {
     if (cpu && mb) {
       const a = cpuSocket(cpu.name), b = mbSocket(mb);
       if (a && b) a === b ? add('ok', `CPU 소켓 일치 (${a})`) : add('bad', 'CPU와 메인보드 소켓이 다름', `CPU ${a}, 메인보드 ${b} → 장착할 수 없습니다.`);
+      // 애즈락 AM5 보드 + 라이젠 9000번대(그래니트 릿지): CPU 손상(번) 보고가 많은 조합 (12/2 결정, 시트 점수 0/0과 함께)
+      if (/asrock|애즈락/i.test(mb.name) && b === 'AM5' && /그래니트\s*릿지|라이젠\s*\d\s*-\s*6세대|\b9\d{3}X3D2?\b|\b9\d{3}[XF]?\b(?=.*라이젠|.*AMD)/i.test(cpu.name) && /라이젠|ryzen|AMD/i.test(cpu.name))
+        add('bad', '애즈락 AM5 메인보드 + 라이젠 9000번대: CPU 손상(번) 보고 다수 조합', `${mb.name}와(과) ${cpu.name} 조합에서 CPU가 손상됐다는 보고가 많습니다. 다른 제조사 메인보드를 권장합니다.`);
       // 전원부
       const need = ampOf(spec(cpu, '소비 전력 / 권장 전원부')), needCls = vrmClass(spec(cpu, '소비 전력 / 권장 전원부'));
       const have = ampOf(spec(mb, '전원부 성능')), haveCls = vrmClass(spec(mb, '전원부 성능'));
@@ -1103,8 +1127,9 @@ const PCC = (() => {
         }
       }
     }
-    // 케이스 ↔ 쿨러
-    if (cool) {
+    // 케이스 ↔ 쿨러 (케이스 동봉 수랭은 이미 장착돼 있어 장착 검사 생략)
+    if (cool && cs && cool.bundleOf === cs.name) add('ok', `케이스 동봉 수랭 쿨러 (미리 장착, 라디 장착 검사 생략)`);
+    else if (cool) {
       const type = spec(cool, '분류'), val = spec(cool, '수치');
       const water = /수랭/.test(type) && !/공랭/.test(type);
       if (cs && !water) {
@@ -1187,12 +1212,16 @@ const PCC = (() => {
           `이 그래픽카드는 PCIe 5.0 x8로 설계되어 메인보드 메인 슬롯이 PCIe ${gen}.0 x16이면 대역폭이 ${gen === 4 ? '절반' : '1/4'} 수준으로 줄어듭니다. 특히 VRAM이 부족해지는 고사양 게임과 VRAM 8GB 모델에서 두드러질 수 있습니다.`);
       }
     }
-    // 쿨러 동봉 메인보드
-    if (mb && mb.bundleCooler) {
-      const coolers = rows.filter(r => r.it && r.it.cat === 'CPU쿨러').map(r => r.it);
-      const other = coolers.filter(c => !c.bundleOf);
-      if (other.length) add('note', '메인보드에 수랭 쿨러가 동봉돼 있음', `${mb.name}에는 쿨러가 포함돼 있어 ${other.map(c => c.name).join(', ')}은(는) 따로 사지 않아도 됩니다. 동봉 쿨러는 스펙 정보가 없어 쿨러 관련 호환성은 확인하지 못합니다.`);
-      else add('note', '메인보드 동봉 쿨러 사용', '동봉 쿨러는 스펙 정보가 없어 케이스 라디에이터 장착·램 간섭은 확인하지 못합니다. 360mm 라디에이터 자리가 있는지 확인해 주세요.');
+    // 동봉 부품 (쿨러 동봉 메인보드, 수랭·파워 동봉 케이스)
+    for (const host of [mb, cs].filter(h => h && h.bundleKeys)) {
+      for (const cat of ['CPU쿨러', '파워서플라이']) {
+        const inc = host.bundleKeys.find(k => k.startsWith(cat + '|')); if (!inc) continue;
+        const word = cat === 'CPU쿨러' ? '쿨러' : '파워';
+        const other = rows.filter(r => r.it && r.it.cat === cat && !r.it.bundleOf).map(r => r.it.name);
+        if (other.length) add('note', `${host.cat}에 ${word}가 동봉돼 있음`, `${host.name}에는 ${inc.slice(cat.length + 1)}이(가) 포함돼 있어 ${other.join(', ')}은(는) 따로 사지 않아도 됩니다.`);
+        else if (host.cat === '메인보드') add('note', '메인보드 동봉 쿨러 사용', '동봉 쿨러는 스펙 정보가 없어 케이스 라디에이터 장착·램 간섭은 확인하지 못합니다. 360mm 라디에이터 자리가 있는지 확인해 주세요.');
+        else add('note', `케이스 동봉 ${word} 사용`, `${inc.slice(cat.length + 1)} (가격은 케이스에 포함, 점수는 정보가 없어 평균에서 빠짐)`);
+      }
     }
     // 파워 용량 (파워 계산기: 부품별 예상 소비 전력 + 마진 %)
     if (psu) {
