@@ -1071,6 +1071,19 @@ const PCC = (() => {
         else if (needCls && haveCls && haveCls < needCls) add('warn', '메인보드 전원부 소자가 권장보다 낮음', `권장 ${VRM_NAME[needCls]}, 메인보드 ${VRM_NAME[haveCls]} (용량은 ${have}A로 충분)`);
         else add('ok', `메인보드 전원부 충분 (${have}A / 권장 ${need}A)`);
       }
+      // 최대 PPT가 정해진 보드 (전원부 성능 칸 "최대 PPT 120W" / "최대 PPT 90W 추정", 12/5): CPU 최대 소비 전력이 더 크면 최대 성능을 못 냄
+      const cw = Number((String(spec(cpu, '소비 전력 / 권장 전원부')).match(/(\d+)\s*W/) || [])[1] || 0);
+      const pm = String(spec(mb, '전원부 성능')).match(/최대\s*PPT\s*(\d+)\s*W(\s*추정)?/i);
+      if (pm && cw && cw > Number(pm[1])) {
+        const est = !!pm[2];
+        add(est ? 'note' : 'warn', `메인보드가 CPU 전력을 제한함 (최대 PPT ${pm[1]}W${est ? ' 추정' : ''})`,
+          `${cpu.name}의 최대 소비 전력은 ${cw}W인데 이 메인보드는 ${pm[1]}W${est ? '(추정)' : ''}까지만 공급합니다. 고부하에서 CPU가 최대 성능을 내지 못합니다.`);
+      }
+      // 전원부 방열판 없음 + 전력 높은 CPU (12/5): 120W 이상 주의, 90~120W 안내
+      if (/^없음$/.test(String(spec(mb, '전원부 방열판 등급')).trim()) && cw > 90) {
+        if (cw >= 120) add('warn', '메인보드 전원부 방열판이 없음', `${cpu.name}(최대 ${cw}W)처럼 전력이 높은 CPU는 방열판 없는 전원부가 뜨거워져 고부하에서 클럭이 떨어질 수 있습니다.`);
+        else add('note', '메인보드 전원부 방열판이 없음', `CPU 최대 ${cw}W: 오래 고부하를 걸면 전원부 온도가 높을 수 있습니다. 케이스 공기 흐름을 확인해 주세요.`);
+      }
     }
     // 내장 그래픽 없는 CPU
     if (cpu && !gpu) {

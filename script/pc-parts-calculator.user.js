@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기
 // @namespace    https://docs.google.com/spreadsheets/d/1BzS5KSx11k-oaLxc37x33lahjWviZfCqObnbBw54D0I
-// @version      1.1.14
+// @version      1.1.15
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
 // @license      MIT
 // @match        *://*/*
@@ -1144,6 +1144,19 @@ const PCC = (() => {
         else if (have < need) add('warn', '메인보드 전원부가 권장보다 약함', `CPU 권장 ${need}A, 메인보드 ${have}A → 고부하에서 클럭이 떨어질 수 있습니다.`);
         else if (needCls && haveCls && haveCls < needCls) add('warn', '메인보드 전원부 소자가 권장보다 낮음', `권장 ${VRM_NAME[needCls]}, 메인보드 ${VRM_NAME[haveCls]} (용량은 ${have}A로 충분)`);
         else add('ok', `메인보드 전원부 충분 (${have}A / 권장 ${need}A)`);
+      }
+      // 최대 PPT가 정해진 보드 (전원부 성능 칸 "최대 PPT 120W" / "최대 PPT 90W 추정", 12/5): CPU 최대 소비 전력이 더 크면 최대 성능을 못 냄
+      const cw = Number((String(spec(cpu, '소비 전력 / 권장 전원부')).match(/(\d+)\s*W/) || [])[1] || 0);
+      const pm = String(spec(mb, '전원부 성능')).match(/최대\s*PPT\s*(\d+)\s*W(\s*추정)?/i);
+      if (pm && cw && cw > Number(pm[1])) {
+        const est = !!pm[2];
+        add(est ? 'note' : 'warn', `메인보드가 CPU 전력을 제한함 (최대 PPT ${pm[1]}W${est ? ' 추정' : ''})`,
+          `${cpu.name}의 최대 소비 전력은 ${cw}W인데 이 메인보드는 ${pm[1]}W${est ? '(추정)' : ''}까지만 공급합니다. 고부하에서 CPU가 최대 성능을 내지 못합니다.`);
+      }
+      // 전원부 방열판 없음 + 전력 높은 CPU (12/5): 120W 이상 주의, 90~120W 안내
+      if (/^없음$/.test(String(spec(mb, '전원부 방열판 등급')).trim()) && cw > 90) {
+        if (cw >= 120) add('warn', '메인보드 전원부 방열판이 없음', `${cpu.name}(최대 ${cw}W)처럼 전력이 높은 CPU는 방열판 없는 전원부가 뜨거워져 고부하에서 클럭이 떨어질 수 있습니다.`);
+        else add('note', '메인보드 전원부 방열판이 없음', `CPU 최대 ${cw}W: 오래 고부하를 걸면 전원부 온도가 높을 수 있습니다. 케이스 공기 흐름을 확인해 주세요.`);
       }
     }
     // 내장 그래픽 없는 CPU
@@ -2308,6 +2321,16 @@ const PCC = (() => {
   // 데이터 받기: ① GitHub에 올라간 파일(빠름, 버전이 바뀔 때만 받음) → ② 실패하면 구글 시트에서 직접(느림)
   const DATA_BASE = 'https://pc-cal.github.io/PC-PARTS-DATA/';
   const CHECK_MIN = 10;   // 버전 확인 간격(분): 이 시간 안에 다시 열면 확인 없이 바로 씀
+  // 스크립트 새 버전 확인 (12/5): GitHub가 스크립트의 @version을 읽어 script/latest.json으로 만들어 둠 → 지금 버전보다 높으면 알림 띠
+  const UPDATE_URL = 'https://greasyfork.org/ko/scripts/607272';
+  const curScriptVer = () => (typeof GM_info !== 'undefined' && GM_info.script && GM_info.script.version) || '';
+  const verCmp = (a, b) => { const x = String(a).split('.').map(Number), y = String(b).split('.').map(Number); for (let i = 0; i < Math.max(x.length, y.length); i++) { const d = (x[i] || 0) - (y[i] || 0); if (d) return d; } return 0; };
+  async function checkScriptUpdate() {
+    try {
+      const j = JSON.parse(await fetchText(DATA_BASE + 'script/latest.json?t=' + Date.now()));
+      if (j && /^\d+(\.\d+)+$/.test(j.version || '') && j.version !== state.latestScript) { state.latestScript = j.version; renderNotice(); }
+    } catch (e) { /* 확인 실패는 조용히 넘어감 */ }
+  }
   async function fromGitHub(cache, force) {
     const v = JSON.parse(await fetchText(DATA_BASE + 'version.json?t=' + Date.now()));
     if (!v || !v.version) throw new Error('버전 정보 없음');
@@ -2352,6 +2375,7 @@ const PCC = (() => {
     if (cache && cache.raw && !db) { try { setDb(PCC.buildDb(cache.raw), cache.ts); } catch (e) { cache = null; } }
     if (!force && cache && db && cache.checked && Date.now() - cache.checked < CHECK_MIN * 60000) { render(); return; }
     state.loading = !db; state.fetching = true; render();
+    checkScriptUpdate();
     try {
       let next = null;
       try {
@@ -2412,6 +2436,7 @@ const PCC = (() => {
   const NOTES_SHEET_URL = 'https://docs.google.com/spreadsheets/d/' + PCC.SHEET_ID + '/htmlview?gid=1908038046';   // 보기 전용 (편집 권한 요청 버튼 안 뜸)
   // 스크립트 패치노트: 1.0 배포부터 기록 (판올림할 때 맨 위에 ['버전', '추가|수정|삭제', '내용'] 추가)
   const SCRIPT_NOTES = [
+    ['1.1.15', '추가', '최대 PPT가 정해진 메인보드(A620 등)에 그보다 전력이 큰 CPU를 담으면 주의(추정값이면 안내), 전원부 방열판 없는 메인보드 + 전력 높은 CPU 주의(120W 이상)·안내(90~120W), 새 스크립트 버전이 있으면 알림 띠, 설정에 업데이트 확인 버튼(그리즈포크)'],
     ['1.1.14', '추가', 'CPU별 권장 쿨러 안내: 코어 울트라 7·9, i7·i9, 라이젠 12코어 이상 → 수랭 / 코어 울트라 5, i5 K, 라이젠 8코어 이상·X3D → 듀얼타워 공랭 / 나머지 → 싱글타워 공랭. 한 단계 낮으면 안내, 두 단계 낮으면 주의'],
     ['1.1.13', '추가', '애즈락 AM5 메인보드 + 라이젠 9000번대 조합 빨간 경고(CPU 손상 보고 다수), 유튜브 등 Trusted Types 사이트에서 패널이 안 뜨던 문제 대응, 설정에 화면 버튼 꾸미기(문구·색상·크기·투명도), 수랭 쿨러·파워가 들어 있는 케이스(DeepCool CL6600, 쿨러마스터 NR200P MAX)를 담으면 동봉 쿨러·파워도 같이 담기고 안내(가격 0, 라디 장착 검사 생략, 파워 계산 반영)'],
     ['1.1.12', '수정', '데이터를 새로 받는 동안 "이전 데이터"·"가격 갱신 안 됨" 경고가 뜨던 문제 수정: 받기에 실패하면 저장된 데이터를 그대로 쓰면서 뒤에서 자동으로 다시 받고(30초·2분·5분), 끝내 못 받았는데 가격이 24시간 넘게 지났을 때만 안내'],
@@ -2464,6 +2489,10 @@ const PCC = (() => {
             el('div', { class: 'hint', text: canHideFab() ? '숨기면 단축키나 Tampermonkey 메뉴로만 열 수 있습니다.' : '휴대폰이나 AdGuard처럼 메뉴가 없는 환경에서는 패널을 열 방법이 없어지므로 숨길 수 없습니다.' })),
           row('버튼 위치', el('button', { class: 'btn ghost sm', text: '처음 위치로', onclick: () => { GM_setValue(FABPOS_KEY, null); placeFab(); showToast('화면 버튼을 오른쪽 아래로 옮겼습니다.', 1500); } }),
             el('div', { class: 'hint', text: '버튼은 끌어서 옮길 수 있고, 옮긴 위치를 기억합니다. 캡처할 때는 버튼을 길게 누르면 15초 동안 숨' + (isTouch ? '깁니다.' : '기고, Alt+Shift+H로 숨기기/다시 보이기를 할 수 있습니다.') })),
+          row('스크립트 업데이트',
+            el('div', {}, `지금 v${curScriptVer() || '?'}` + (state.latestScript ? (verCmp(state.latestScript, curScriptVer()) > 0 ? ` · 새 버전 v${state.latestScript} 있음` : ' · 최신') : ''), ' ',
+              el('button', { class: 'btn sm', text: '업데이트 확인', onclick: () => window.open(UPDATE_URL, '_blank', 'noopener') })),
+            el('div', { class: 'hint', text: '그리즈포크 페이지가 열립니다. 스크립트 관리자(탬퍼몽키 등)가 새 버전이면 업데이트, 같으면 재설치 화면을 보여 줍니다.' })),
           (() => {
             const st = fabStyle(), save = patch => { GM_setValue(FABSTYLE_KEY, Object.assign(fabStyle(), patch)); styleFab(); if (typeof placeFab === 'function') placeFab(); };
             const txt = el('input', { type: 'text', value: st.text || '', placeholder: '완본체 계산기', maxlength: '12', style: 'width:130px' });
@@ -3972,11 +4001,15 @@ const PCC = (() => {
         if (h >= 24) items.push({ id: 'p:' + m[0], kind: 'warn', text: `다나와 가격이 ${h >= 48 ? Math.floor(h / 24) + '일' : h + '시간'}째 갱신되지 않았습니다 (마지막: ${+m[2]}/${+m[3]}${m[4] ? ' ' + m[4] + ':' + m[5] : ''}). 지금 가격과 다를 수 있습니다.` });
       }
     }
+    const cur = curScriptVer();
+    if (state.latestScript && cur && verCmp(state.latestScript, cur) > 0)
+      items.unshift({ id: 'u:' + state.latestScript, kind: 'warn', text: `새 스크립트 버전 ${state.latestScript}이(가) 있습니다 (지금 ${cur}). 고친 문제가 계속 보이면 업데이트해 주세요.`, link: [UPDATE_URL, '업데이트'] });
     const hidden = GM_getValue(NOTICE_HIDE_KEY, []) || [];
     const show = items.filter(x => !hidden.includes(x.id));
     noticeBox.replaceChildren(...show.map(x => el('div', { class: 'nt nt-' + x.kind },
       el('span', { class: 'nt-ic', text: x.kind === 'warn' ? '!' : '공지' }),
       el('span', { class: 'nt-tx', text: x.text + (x.date ? ` (${x.date})` : '') }),
+      x.link ? el('button', { class: 'btn sm', text: x.link[1], style: 'margin-left:6px;flex:none', onclick: () => window.open(x.link[0], '_blank', 'noopener') }) : null,
       el('button', { class: 'nt-x', text: '×', title: '닫기 (내용이 바뀌면 다시 표시)', onclick: () => { GM_setValue(NOTICE_HIDE_KEY, [...hidden.filter(id => items.some(y => y.id === id)), x.id].slice(-20)); renderNotice(); } }))));
   }
 

@@ -1,5 +1,6 @@
 # 스크립트(script/pc-parts-calculator.user.js)가 올라오면 핵심 로직 부분을 잘라 share/core.js로 저장
 # → 견적 공유 페이지(share/v.html)가 항상 최신 스크립트와 같은 계산·호환성 검사를 씀
+# + 스크립트의 @version을 읽어 script/latest.json에 기록 (12/5) → 스크립트가 새 버전 알림 띠에 씀
 name: share-core 동기화
 on:
   push:
@@ -19,11 +20,17 @@ jobs:
           if ! grep -q 'const PCC = ' /tmp/core.js; then echo '핵심 로직 표시를 찾지 못함'; exit 1; fi
           node --check /tmp/core.js
           cp /tmp/core.js share/core.js
+      - name: 최신 스크립트 버전 기록 (script/latest.json)
+        run: |
+          v=$(grep -m1 -oP '^//\s*@version\s+\K[0-9.]+' script/pc-parts-calculator.user.js)
+          if [ -z "$v" ]; then echo '@version을 찾지 못함'; exit 1; fi
+          printf '{"version":"%s"}\n' "$v" > script/latest.json
+          cat script/latest.json
       - name: 바뀌었으면 커밋
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email 'github-actions[bot]@users.noreply.github.com'
-          git add share/core.js
+          git add share/core.js script/latest.json
           if git diff --cached --quiet; then echo '변경 없음'; exit 0; fi
-          git commit -m 'share/core.js 자동 갱신'
+          git commit -m 'share/core.js·script/latest.json 자동 갱신'
           git pull --rebase && git push
