@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기
 // @namespace    https://docs.google.com/spreadsheets/d/1BzS5KSx11k-oaLxc37x33lahjWviZfCqObnbBw54D0I
-// @version      1.1.16
+// @version      1.1.15
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
 // @license      MIT
 // @match        *://*/*
@@ -204,9 +204,6 @@ const PCC = (() => {
     ['하이닉스', 'hynix'], ['슈퍼플라워', 'superflower'], ['에너지옵티머스', 'energy optimus'], ['화이트', 'white'], ['블랙', 'black'], ['벤전스', 'vengeance'], ['렉사', 'lexar'], ['써멀라이트', 'thermalright'], ['에이서', 'acer'],
     ['프레데터', 'predator'], ['지스킬', 'g.skill'], ['팀그룹', 'teamgroup'], ['하이트', 'hyte'], ['리버스', 'reverse'], ['스노우', 'snow'], ['킹덤', 'kingdom'], ['갤럭시', 'galax'], ['조텍', 'zotac']];
   const toEnglish = s => { let o = s; for (const [k, e] of KO_EN) o = o.split(k).join(e); return o === s ? '' : o; };
-  // 판매 페이지·사양표에 자주 쓰는 제조사 줄임말 (12/6): '기가 B850…' = GIGABYTE, '쓰리알' = 3RSYS, '에이수스' = ASUS
-  const KO_SHORT = [[/(^|[\s(\[/:])기가(?=\s+[A-Za-z0-9])/g, '$1GIGABYTE'], [/쓰리알/g, '3RSYS'], [/에이수스/g, 'ASUS']];
-  const expandShort = s => { let o = String(s); for (const [re, e] of KO_SHORT) o = o.replace(re, e); return o; };
 
   function buildDb(raw) {
     const sum = parseCsv(raw[SUMMARY_TAB]);
@@ -552,7 +549,7 @@ const PCC = (() => {
     return g.length ? { ...p, cat: 'RAM', cands: g.slice(0, 8).map(it => ({ it, s: 0.5 })), guess: true } : null;
   }
   function matchLine(db, line) {
-    const p = parseLine(expandShort(line));
+    const p = parseLine(line);
     if (!p.text || p.text.length < 2) return null;
     const toks = tokenize(p.text), stoks = toks.map(shape);
     // [AMD], [ASUS], [COOLER MASTER] 처럼 제조사 이름만 있는 줄은 제품이 아님 (다음 줄과 합쳐서 판단)
@@ -2439,7 +2436,6 @@ const PCC = (() => {
   const NOTES_SHEET_URL = 'https://docs.google.com/spreadsheets/d/' + PCC.SHEET_ID + '/htmlview?gid=1908038046';   // 보기 전용 (편집 권한 요청 버튼 안 뜸)
   // 스크립트 패치노트: 1.0 배포부터 기록 (판올림할 때 맨 위에 ['버전', '추가|수정|삭제', '내용'] 추가)
   const SCRIPT_NOTES = [
-    ['1.1.16', '추가', 'G마켓 상품 페이지에서 "판매 페이지 읽기": 판매가·쿠폰가·결제할인가·적립을 읽어 판매가 칸에 쿠폰가 입력(결제할인·적립 반영 버튼), 상세 이미지를 모아 눌러서 바로 읽기, 옵션(메인보드·파워 변경, 쿨러·케이스 추가 구성 등)마다 시트 부품을 찾아 다나와 부품값 차이와 옵션가 비교·"이 옵션으로 바꾸기". 부품 찾기에서 "기가 B850…"(GIGABYTE)·"쓰리알"(3RSYS)·"에이수스" 줄임말 인식'],
     ['1.1.15', '추가', '최대 PPT가 정해진 메인보드(A620 등)에 그보다 전력이 큰 CPU를 담으면 주의(추정값이면 안내), 전원부 방열판 없는 메인보드 + 전력 높은 CPU 주의(120W 이상)·안내(90~120W), 새 스크립트 버전이 있으면 알림 띠, 설정에 업데이트 확인 버튼(그리즈포크)'],
     ['1.1.14', '추가', 'CPU별 권장 쿨러 안내: 코어 울트라 7·9, i7·i9, 라이젠 12코어 이상 → 수랭 / 코어 울트라 5, i5 K, 라이젠 8코어 이상·X3D → 듀얼타워 공랭 / 나머지 → 싱글타워 공랭. 한 단계 낮으면 안내, 두 단계 낮으면 주의'],
     ['1.1.13', '추가', '애즈락 AM5 메인보드 + 라이젠 9000번대 조합 빨간 경고(CPU 손상 보고 다수), 유튜브 등 Trusted Types 사이트에서 패널이 안 뜨던 문제 대응, 설정에 화면 버튼 꾸미기(문구·색상·크기·투명도), 수랭 쿨러·파워가 들어 있는 케이스(DeepCool CL6600, 쿨러마스터 NR200P MAX)를 담으면 동봉 쿨러·파워도 같이 담기고 안내(가격 0, 라디 장착 검사 생략, 파워 계산 반영)'],
@@ -4796,128 +4792,6 @@ const PCC = (() => {
   }
 
   // 견적 화면
-  // ===== 판매 페이지 자동 읽기 (12/6~, 오픈마켓 1단계: G마켓 → 11번가 → 롯데온 순) =====
-  // 사이트마다 { name, test(), read() } → read()는 { site, title, origin, coupon, pay, reward, groups:[{name, cat, values:[{label, price}]}], images:() => Promise<[src]> }
-  const numOf2 = s => Number(String(s == null ? '' : s).replace(/[^\d.]/g, '')) || 0;
-  const OPT_CAT = [[/그래픽|VGA|글카|RTX|RX\s?\d/i, '그래픽카드'], [/CPU\s*쿨러|쿨러/i, 'CPU쿨러'], [/CPU|프로세서/i, 'CPU'], [/메인\s*보드|보드/, '메인보드'],
-    [/RAM|램|메모리/i, 'RAM'], [/SSD|저장\s*장치|NVMe/i, 'SSD'], [/파워|PSU/i, '파워서플라이'], [/케이스/, '케이스'], [/시스템\s*팬|팬/, '시스템팬']];
-  const optCat = name => (OPT_CAT.find(([re]) => re.test(name)) || [])[1] || '';
-  const saleOptLabel = s => String(s || '').replace(/^\s*(변경|추가|선택|옵션)?\s*\d+\s*[).:]\s*/, '').trim();
-  // 페이지 스크립트 안의 JSON 배열을 괄호 짝으로 잘라 읽기
-  function jsonArrayAfter(text, key) {
-    const i = text.indexOf(key); if (i < 0) return null;
-    const st = text.indexOf('[', i); if (st < 0) return null;
-    let d = 0, q = false, esc = false;
-    for (let k = st; k < text.length; k++) {
-      const c = text[k];
-      if (q) { if (esc) esc = false; else if (c === '\\') esc = true; else if (c === '"') q = false; continue; }
-      if (c === '"') q = true; else if (c === '[') d++; else if (c === ']' && --d === 0) { try { return JSON.parse(text.slice(st, k + 1)); } catch (e) { return null; } }
-    }
-    return null;
-  }
-  function readGmarket() {
-    let cp = {}; try { cp = JSON.parse((document.querySelector('meta[name="aplus-cpvdata"]') || {}).content || '{}'); } catch (e) { }
-    let pay = 0; try { const pp = JSON.parse(cp.payment_price || '{}'); const v = Object.values(pp).map(x => numOf2(x.price)).filter(Boolean); if (v.length) pay = Math.min(...v); } catch (e) { }
-    const reward = numOf2((document.querySelector('.box__payment-discount--reward .text__price') || {}).textContent);
-    const groups = [];
-    document.querySelectorAll('[id^="optOrderSel_"]').forEach(box => {
-      const nm = ((box.querySelector('input[id^="optOrderSelOptNm_"]') || {}).value || (box.querySelector('.select-item_option .txt') || {}).textContent || '').trim();
-      const values = [...box.querySelectorAll('a[data-optionvalue1]')].map(a => ({ label: a.getAttribute('data-optionvalue1') || '', price: numOf2(a.getAttribute('data-optionprice')) }));
-      if (nm && values.length) groups.push({ name: nm, kind: '선택', values });
-    });
-    // 추가 구성 옵션 (쿨러·케이스 변경, 운영체제 등): 페이지 스크립트의 PlusSelOptions
-    for (const sc of document.scripts) {
-      const t = sc.textContent || ''; if (t.indexOf('PlusSelOptions') < 0) continue;
-      const arr = jsonArrayAfter(t, 'PlusSelOptions:') || jsonArrayAfter(t, '"PlusSelOptions"');
-      if (!arr || !arr.length || !arr[0].OptionName) continue;   // 이름만 쓰는 스크립트는 건너뜀
-      arr.forEach(g => groups.push({ name: g.OptionName || '', kind: '추가', values: (g.OptionValues || []).map(v => ({ label: v.OptionValue1 || '', price: numOf2(v.OptionPrice) })) }));
-      break;
-    }
-    groups.forEach(g => { g.cat = optCat(g.name); });
-    const title = (document.title || '').replace(/^\s*G마켓\s*-\s*/, '').trim();
-    // 상세 이미지: 같은 사이트의 상세 iframe(#detail1) 안 이미지 (안 열렸으면 주소로 받아서 읽음)
-    const images = async () => {
-      const fr = document.querySelector('iframe#detail1');
-      const pick = doc => [...doc.querySelectorAll('img')].map(i => i.getAttribute('data-src') || i.getAttribute('src') || '').filter(u => u && !/^data:|\.gif(\?|$)|blank|spacer/i.test(u));
-      let list = [];
-      try { if (fr && fr.contentDocument && fr.contentDocument.images.length) list = pick(fr.contentDocument); } catch (e) { }
-      if (!list.length && fr && fr.src) { try { const html = await (await fetch(fr.src, { credentials: 'include' })).text(); list = pick(new DOMParser().parseFromString(ttPolicy ? ttPolicy.createHTML(html) : html, 'text/html')); } catch (e) { } }
-      return [...new Set(list.map(u => new URL(u, fr ? fr.src || location.href : location.href).href))];
-    };
-    return { site: 'G마켓', title, origin: numOf2(cp.origin_price), coupon: numOf2(cp.coupon_price) || numOf2(cp.promotion_price), pay, reward, groups, images };
-  }
-  const SITE_READERS = [
-    { name: 'G마켓', test: () => /(^|\.)gmarket\.co\.kr$/i.test(location.hostname) && /\/item/i.test(location.pathname), read: readGmarket }
-  ];
-  const siteReader = () => SITE_READERS.find(r => { try { return r.test(); } catch (e) { return false; } });
-  let siteInfo = null;   // 이 페이지에서 읽은 판매 정보 (저장 안 함)
-  async function readSalePage() {
-    const r = siteReader(); if (!r) return;
-    try { siteInfo = r.read(); } catch (e) { showToast('판매 페이지를 읽지 못했습니다: ' + (e && e.message || e), 3000); return; }
-    if (siteInfo.coupon || siteInfo.origin) { build.sale = String(siteInfo.coupon || siteInfo.origin); saveBuild(); }
-    siteInfo.imgList = null; render();
-    siteInfo.imgList = await siteInfo.images().catch(() => []); render();
-  }
-  // 옵션 한 줄 판단: 옵션 부품을 찾아 지금 견적의 같은 분류 부품과 다나와 가격 차이를 비교
-  function judgeOption(g, v) {
-    const label = saleOptLabel(v.label);
-    if (!g.cat || !label || /변경\s*없음|선택\s*안\s*함|^없음$/.test(label)) return null;
-    const m = rematch(label, g.cat); if (!m) return { label, miss: true };
-    const row = rowFromMatch(m); if (row.cat !== g.cat) return { label, miss: true };
-    const base = build.rows.find(r => r.cat === g.cat);
-    const np = rowPrice(row), bp = base ? rowPrice(base) : null;
-    const diff = np != null && bp != null ? np - bp : null;   // 부품 다나와 가격 차이
-    return { label, row, base, np, bp, diff, gap: diff != null ? v.price - diff : null };   // gap > 0: 옵션가가 부품값 차이보다 비쌈
-  }
-  function renderSiteBox() {
-    const r = siteReader(); if (!r) return null;
-    const won = n => n ? n.toLocaleString() + '원' : '-';
-    if (!siteInfo) return el('div', { class: 'ocrbar' }, el('span', { class: 'hint', text: `${r.name} 상품 페이지:` }),
-      el('button', { class: 'btn sm', text: '판매 페이지 읽기', title: '판매가·옵션·상세 이미지를 읽어 옵니다', onclick: readSalePage }));
-    const S = siteInfo, kids = [];
-    kids.push(el('div', { class: 'hint', text: `${S.site} · 판매가 ${won(S.origin)} / 쿠폰가 ${won(S.coupon)}` + (S.pay ? ` / 결제할인가 ${won(S.pay)}(카드 조건)` : '') + (S.reward ? ` / 최대 적립 ${won(S.reward)}` : '') + ' → 판매가 칸에 쿠폰가를 넣었습니다.' }));
-    const btns = [];
-    if (S.pay && S.coupon > S.pay) btns.push(el('button', { class: 'btn ghost sm', text: '결제할인 반영', onclick: () => { build.discount = String(S.coupon - S.pay + (numOf2(build.discount) && build.discountSrc === 'reward' ? S.reward : 0)); build.discountSrc = 'pay'; saveBuild(); render(); } }));
-    if (S.reward) btns.push(el('button', { class: 'btn ghost sm', text: '적립 반영', onclick: () => { build.discount = String((build.discountSrc === 'pay' ? S.coupon - S.pay : 0) + S.reward); build.discountSrc = 'reward'; saveBuild(); render(); } }));
-    if (btns.length) kids.push(el('div', { class: 'btnrow' }, ...btns));
-    // 상세 이미지 고르기
-    if (S.imgList === null) kids.push(el('div', { class: 'hint', text: '상세 이미지 찾는 중…' }));
-    else if (S.imgList && S.imgList.length) kids.push(el('div', { class: 'hint', text: `상세 이미지 ${S.imgList.length}장 — 사양표가 있는 이미지를 누르면 읽습니다` }),
-      el('div', { style: 'display:flex;gap:6px;overflow-x:auto;padding:4px 0' }, ...S.imgList.slice(0, 40).map(u => el('img', { src: u, loading: 'lazy', title: '이 이미지 읽기', style: 'height:72px;max-width:110px;object-fit:cover;object-position:top;border:1px solid #d0d7de;border-radius:4px;cursor:pointer;flex:none',
-        onclick: () => GM_xmlhttpRequest({ method: 'GET', url: u, responseType: 'blob', timeout: 30000, onload: x => { if (x.status >= 200 && x.status < 300 && x.response) openCrop(x.response); else showToast('이미지를 받지 못했습니다.', 2000); }, onerror: () => showToast('이미지를 받지 못했습니다.', 2000) }) }))));
-    else kids.push(el('div', { class: 'hint', text: '상세 이미지를 찾지 못했습니다. 페이지를 아래로 내려 상세정보를 연 뒤 다시 읽거나, "페이지 이미지 고르기"를 써 주세요.' }));
-    // 옵션별 판단
-    const gs = S.groups.filter(g => g.cat && g.values.some(v => judgeOption(g, v)));
-    if (gs.length) {
-      if (!build.rows.length) kids.push(el('div', { class: 'hint', text: '옵션 비교는 견적(기본 사양)을 먼저 읽은 뒤에 보입니다.' }));
-      else gs.forEach(g => {
-        kids.push(el('div', { style: 'font-weight:700;margin-top:6px', text: `${g.name}${g.kind === '추가' ? ' (추가 구성)' : ''}` }));
-        g.values.forEach(v => {
-          const j = judgeOption(g, v); if (!j) return;
-          const it = j.row && byKey.get(j.row.key);
-          let verdict = '', color = '#57606a';
-          if (j.miss) verdict = '시트에서 부품을 찾지 못함';
-          else if (j.gap == null) verdict = '가격 비교 불가 (다나와 가격 없음)';
-          else if (j.gap <= 10000) { verdict = `적정 (부품값 차이 ${j.diff >= 0 ? '+' : ''}${j.diff.toLocaleString()}원)`; color = '#1a7f37'; }
-          else { verdict = `부품값 차이 ${j.diff >= 0 ? '+' : ''}${j.diff.toLocaleString()}원 → ${j.gap.toLocaleString()}원 더 받음`; color = j.gap > 50000 ? '#cf222e' : '#9a6700'; }
-          kids.push(el('div', { style: 'display:flex;gap:6px;align-items:baseline;flex-wrap:wrap;font-size:12.5px;padding:2px 0;border-bottom:1px dashed #d8dee4' },
-            el('span', { style: 'flex:1;min-width:160px', text: `${j.label} (+${v.price.toLocaleString()}원)` + (it ? ` → ${it.name}` : '') }),
-            el('span', { style: `color:${color};font-weight:600`, text: verdict }),
-            j.row ? el('button', { class: 'btn ghost sm', text: '이 옵션으로 바꾸기', onclick: () => {
-              const idx = build.rows.findIndex(r => r.cat === g.cat);
-              const nr = Object.assign(j.row, { line: j.label });
-              if (idx >= 0) build.rows[idx] = nr; else build.rows.push(nr);
-              build.sale = String(numOf2(build.sale) + v.price);
-              build.rows.sort((a, b) => CAT_ORDER.indexOf(a.cat) - CAT_ORDER.indexOf(b.cat)); saveBuild(); render();
-              showToast(`${g.name}: ${it ? it.name : j.label}로 바꾸고 판매가에 옵션가 ${v.price.toLocaleString()}원을 더했습니다.`, 2500);
-            } }) : null));
-        });
-      });
-    }
-    return el('div', { class: 'sitebox', style: 'margin:6px 0;padding:8px 10px;border:1px solid #d0d7de;border-radius:6px;background:#f6f8fa' },
-      el('div', { style: 'display:flex;justify-content:space-between;align-items:center' }, el('strong', { text: `판매 페이지 (${S.site})` }),
-        el('button', { class: 'btn ghost sm', text: '다시 읽기', onclick: readSalePage })), ...kids);
-  }
   function renderBuild() {
     const ta = el('textarea', { placeholder: '판매 페이지의 사양을 복사해서 붙여넣으세요. 한 줄에 부품 하나씩 찾습니다.\n예) CPU : AMD 라이젠5 7500F\n     메모리 : 삼성 DDR5-5600 16GB x2' });
     ta.value = build.text;
@@ -4932,7 +4806,7 @@ const PCC = (() => {
       el('span', { class: 'hint onlymouse', text: '또는 캡처(Win+Shift+S) 후 여기서 Ctrl+V' }),
       el('span', { class: 'hint onlytouch', text: '휴대폰: 판매 페이지를 캡처한 뒤 "이미지 파일"로 고르세요' }), fileIn);
     const taLabel = el('div', { class: 'hint', text: build.text.trim() ? '읽은 글자 (틀린 글자를 고치고 "부품 찾기"를 다시 누르거나, 아래 부품의 "읽은 글자"를 눌러 한 줄씩 고칠 수 있습니다)' : '' });
-    controls.replaceChildren(taLabel, ta, ocrBar, renderSiteBox() || '', el('div', { class: 'ocrstat', text: ocrStatus }), el('div', { class: 'btnrow' },
+    controls.replaceChildren(taLabel, ta, ocrBar, el('div', { class: 'ocrstat', text: ocrStatus }), el('div', { class: 'btnrow' },
       el('button', { class: 'btn', text: '부품 찾기', onclick: () => { build.text = ta.value; runMatch(); } }),
       el('button', { class: 'btn ghost', text: '부품 직접 추가', onclick: () => { state.mode = 'search'; render(); } }),
       el('button', { class: 'btn ghost', text: '비우기', onclick: () => { build = { text: '', rows: [], misses: [], sale: '', discount: '' }; ocrShots = []; saveBuild(); render(); } }),
