@@ -226,8 +226,8 @@
         D = JSON.parse(new TextDecoder().decode(await new Response(new Blob([az]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer()));
       } else D = JSON.parse(decodeURIComponent(escape(atob(b64d))));
       var byIdD = new Map(); db.items.forEach(function (it) { var k = PCC.partId(it.cat + '|' + it.name); if (!byIdD.has(k)) byIdD.set(k, it); });
-      // 행: [부품ID, 개수, 당시 가격, 옵션, 램 기준, 직접 입력 여부, 이름(못 찾을 때 표시용)]
-      d = { rows: (D.r || []).map(function (q) { var it = byIdD.get(q[0]); var o = { k: it ? it.cat + '|' + it.name : '?|' + (q[6] || '알 수 없는 부품'), c: q[1] || 1, p: q[2] == null ? null : q[2] }; if (q[3]) o.o = q[3]; if (q[4]) o.rm = q[4]; if (q[5]) o.cu = 1; return o; }),
+      // 행: [부품ID, 개수, 당시 가격, 옵션, 램 기준, 직접 입력 여부, 이름(못 찾을 때 표시용), 가격 메모(예: 품절, 칩셋 최저가로 계산)]
+      d = { rows: (D.r || []).map(function (q) { var it = byIdD.get(q[0]); var o = { k: it ? it.cat + '|' + it.name : '?|' + (q[6] || '알 수 없는 부품'), c: q[1] || 1, p: q[2] == null ? null : q[2] }; if (q[3]) o.o = q[3]; if (q[4]) o.rm = q[4]; if (q[5]) o.cu = 1; if (q[7]) o.nt = String(q[7]); return o; }),
         asm: D.a ? { fee: D.a[0], label: D.a[1] || '조립비' } : null, psu: D.u || null, date: D.t || '', ts: D.s || Date.now() };
       if (D.k && D.k[0]) d.sale = { s: D.k[0], d: D.k[1] || 0 };   // 1.1.8: 직접 입력한 완본체 판매가·할인
       if (D.p) d.spec = { only: !!D.p[0], full: !!D.p[1], note: '', parts: d.rows.filter(function (r) { return byKey.get(r.k); }).map(function (r) {
@@ -252,7 +252,7 @@
       var diff = (np != null && r.p != null) ? np - r.p : null;
       var dt = diff == null ? '' : diff > 0 ? '<div class="up">+' + won(diff) + '</div>' : diff < 0 ? '<div class="dn">' + won(diff) + '</div>' : '<div class="same">변동 없음</div>';
       if (it) rows.push({ it: it, count: r.c || 1, opt: r.o });
-      html += '<tr><td><span class="cat">' + esc(cat) + '</span></td><td>' + esc(name) + (r.o && name.indexOf(r.o) < 0 ? ' <span class="same">' + esc(r.o) + '</span>' : '') + (r.cu ? ' <span class="same">(가격 직접 입력)</span>' : '') + (it ? '' : ' <span class="up">(지금 목록에 없음)</span>') +
+      html += '<tr><td><span class="cat">' + esc(cat) + '</span></td><td>' + esc(name) + (r.o && name.indexOf(r.o) < 0 ? ' <span class="same">' + esc(r.o) + '</span>' : '') + (r.nt ? ' <span class="same">(' + esc(r.nt) + ')</span>' : r.cu ? ' <span class="same">(가격 직접 입력)</span>' : '') + (it ? '' : ' <span class="up">(지금 목록에 없음)</span>') +
         '</td><td>' + (r.c || 1) + '</td><td class="n">' + won(r.p) + '</td><td class="n">' + (np == null ? '-' : won(np)) + dt + '</td><td class="sc">' + (it ? pill(it.perf) : '-') + '</td><td class="sc">' + (it ? pill(it.rec) : '-') + '</td></tr>';
     });
     html += '</table>';
