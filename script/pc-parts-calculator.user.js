@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기
 // @namespace    https://docs.google.com/spreadsheets/d/1BzS5KSx11k-oaLxc37x33lahjWviZfCqObnbBw54D0I
-// @version      1.1.17
+// @version      1.1.18
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
 // @license      MIT
 // @match        *://*/*
@@ -203,6 +203,10 @@ const PCC = (() => {
     ['리안리', 'lianli lian li'], ['앱코', 'abko'], ['다크플래쉬', 'darkflash'], ['에센코어', 'essencore'], ['웨스턴디지털', 'wd'], ['마이크론', 'micron'], ['크루셜', 'crucial'],
     ['하이닉스', 'hynix'], ['슈퍼플라워', 'superflower'], ['에너지옵티머스', 'energy optimus'], ['화이트', 'white'], ['블랙', 'black'], ['벤전스', 'vengeance'], ['렉사', 'lexar'], ['써멀라이트', 'thermalright'], ['에이서', 'acer'],
     ['프레데터', 'predator'], ['지스킬', 'g.skill'], ['팀그룹', 'teamgroup'], ['하이트', 'hyte'], ['리버스', 'reverse'], ['스노우', 'snow'], ['킹덤', 'kingdom'], ['갤럭시', 'galax'], ['조텍', 'zotac']];
+  // 판매 페이지·사양표에 자주 쓰는 제조사 줄임말·영문 표기 (12/6 크롤러에서 옮김): '기가 B850…' = GIGABYTE, '쓰리알' = 3RSYS, '에이수스' = ASUS,
+  //   'TAMMUZ' = 타무즈 (시트 이름·별명이 한글뿐이라 영문이면 같은 규격의 다른 제조사와 점수가 같아짐, 12/7)
+  const KO_SHORT = [[/(^|[\s(\[/:])기가(?=\s+[A-Za-z0-9])/g, '$1GIGABYTE'], [/쓰리알/g, '3RSYS'], [/에이수스/g, 'ASUS'], [/\bTAMMUZ\b/gi, '타무즈']];
+  const expandShort = s => { let o = String(s); for (const [re, e] of KO_SHORT) o = o.replace(re, e); return o; };
   const toEnglish = s => { let o = s; for (const [k, e] of KO_EN) o = o.split(k).join(e); return o === s ? '' : o; };
 
   function buildDb(raw) {
@@ -549,7 +553,7 @@ const PCC = (() => {
     return g.length ? { ...p, cat: 'RAM', cands: g.slice(0, 8).map(it => ({ it, s: 0.5 })), guess: true } : null;
   }
   function matchLine(db, line) {
-    const p = parseLine(line);
+    const p = parseLine(expandShort(line));
     if (!p.text || p.text.length < 2) return null;
     const toks = tokenize(p.text), stoks = toks.map(shape);
     // [AMD], [ASUS], [COOLER MASTER] 처럼 제조사 이름만 있는 줄은 제품이 아님 (다음 줄과 합쳐서 판단)
@@ -2445,6 +2449,7 @@ const PCC = (() => {
   const NOTES_SHEET_URL = 'https://docs.google.com/spreadsheets/d/' + PCC.SHEET_ID + '/htmlview?gid=1908038046';   // 보기 전용 (편집 권한 요청 버튼 안 뜸)
   // 스크립트 패치노트: 1.0 배포부터 기록 (판올림할 때 맨 위에 ['버전', '추가|수정|삭제', '내용'] 추가)
   const SCRIPT_NOTES = [
+    ['1.1.18', '수정', 'OCR·붙여넣기 인식에서 제조사 줄임말과 영문 표기를 알아듣게 함: "기가"(GIGABYTE), "쓰리알"(3RSYS), "에이수스"(ASUS), "TAMMUZ"(타무즈)'],
     ['1.1.17', '수정', '파워가 그래픽카드 칩셋 공식 권장 용량(예: RTX 5080 850W) 이상이면 계산상 여유가 조금 모자라도 빨간 "파워 용량 부족" 대신 "여유가 적음" 주의로 표시'],
     ['1.1.16', '수정', '이름에 D4가 없는 DDR4 메인보드(예: COLORFUL H610M-D V20A)를 DDR5로 보던 문제 수정: 인텔 12~14세대(LGA1700) 보드는 이름에 D4/D5가 없으면 최대 램 속도로 구분(5333 이하 DDR4)'],
     ['1.1.15', '추가', '최대 PPT가 정해진 메인보드(A620 등)에 그보다 전력이 큰 CPU를 담으면 주의(추정값이면 안내), 전원부 방열판 없는 메인보드 + 전력 높은 CPU 주의(120W 이상)·안내(90~120W), 새 스크립트 버전이 있으면 알림 띠, 설정에 업데이트 확인 버튼(그리즈포크)'],
