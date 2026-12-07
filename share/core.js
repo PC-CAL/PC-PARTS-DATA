@@ -884,7 +884,13 @@ const PCC = (() => {
     const s = mbSocket(it);
     if (s === 'AM4') return 'DDR4';
     if (s === 'AM5' || s === '1851') return 'DDR5';
-    if (s === '1700') return /\bD4\b|DDR4/i.test(it.name) ? 'DDR4' : 'DDR5';
+    if (s === '1700') {
+      // 이름에 D4/D5가 없으면 최대 램 속도로 구분 (12/7: COLORFUL H610M-D V20A가 DDR5로 잡히던 문제) — 시트 1700 보드는 DDR4 3200~5333, DDR5 5600 이상
+      if (/\bD4\b|DDR4/i.test(it.name)) return 'DDR4';
+      if (/\bD5\b|DDR5/i.test(it.name)) return 'DDR5';
+      const sp = Number(spec(it, '램 속도')) || 0;
+      return sp && sp <= 5333 ? 'DDR4' : 'DDR5';
+    }
     return '';
   }
   // 메인보드 규격: 이름의 칩셋 표기(B850M → M-ATX, B850I / B650ITX → ITX)와 감점 요소의 규격 표기로 정함 (시트 전체 대조 완료)

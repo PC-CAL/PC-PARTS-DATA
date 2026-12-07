@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기
 // @namespace    https://docs.google.com/spreadsheets/d/1BzS5KSx11k-oaLxc37x33lahjWviZfCqObnbBw54D0I
-// @version      1.1.15
+// @version      1.1.16
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
 // @license      MIT
 // @match        *://*/*
@@ -958,7 +958,13 @@ const PCC = (() => {
     const s = mbSocket(it);
     if (s === 'AM4') return 'DDR4';
     if (s === 'AM5' || s === '1851') return 'DDR5';
-    if (s === '1700') return /\bD4\b|DDR4/i.test(it.name) ? 'DDR4' : 'DDR5';
+    if (s === '1700') {
+      // 이름에 D4/D5가 없으면 최대 램 속도로 구분 (12/7: COLORFUL H610M-D V20A가 DDR5로 잡히던 문제) — 시트 1700 보드는 DDR4 3200~5333, DDR5 5600 이상
+      if (/\bD4\b|DDR4/i.test(it.name)) return 'DDR4';
+      if (/\bD5\b|DDR5/i.test(it.name)) return 'DDR5';
+      const sp = Number(spec(it, '램 속도')) || 0;
+      return sp && sp <= 5333 ? 'DDR4' : 'DDR5';
+    }
     return '';
   }
   // 메인보드 규격: 이름의 칩셋 표기(B850M → M-ATX, B850I / B650ITX → ITX)와 감점 요소의 규격 표기로 정함 (시트 전체 대조 완료)
@@ -2436,6 +2442,7 @@ const PCC = (() => {
   const NOTES_SHEET_URL = 'https://docs.google.com/spreadsheets/d/' + PCC.SHEET_ID + '/htmlview?gid=1908038046';   // 보기 전용 (편집 권한 요청 버튼 안 뜸)
   // 스크립트 패치노트: 1.0 배포부터 기록 (판올림할 때 맨 위에 ['버전', '추가|수정|삭제', '내용'] 추가)
   const SCRIPT_NOTES = [
+    ['1.1.16', '수정', '이름에 D4가 없는 DDR4 메인보드(예: COLORFUL H610M-D V20A)를 DDR5로 보던 문제 수정: 인텔 12~14세대(LGA1700) 보드는 이름에 D4/D5가 없으면 최대 램 속도로 구분(5333 이하 DDR4)'],
     ['1.1.15', '추가', '최대 PPT가 정해진 메인보드(A620 등)에 그보다 전력이 큰 CPU를 담으면 주의(추정값이면 안내), 전원부 방열판 없는 메인보드 + 전력 높은 CPU 주의(120W 이상)·안내(90~120W), 새 스크립트 버전이 있으면 알림 띠, 설정에 업데이트 확인 버튼(그리즈포크)'],
     ['1.1.14', '추가', 'CPU별 권장 쿨러 안내: 코어 울트라 7·9, i7·i9, 라이젠 12코어 이상 → 수랭 / 코어 울트라 5, i5 K, 라이젠 8코어 이상·X3D → 듀얼타워 공랭 / 나머지 → 싱글타워 공랭. 한 단계 낮으면 안내, 두 단계 낮으면 주의'],
     ['1.1.13', '추가', '애즈락 AM5 메인보드 + 라이젠 9000번대 조합 빨간 경고(CPU 손상 보고 다수), 유튜브 등 Trusted Types 사이트에서 패널이 안 뜨던 문제 대응, 설정에 화면 버튼 꾸미기(문구·색상·크기·투명도), 수랭 쿨러·파워가 들어 있는 케이스(DeepCool CL6600, 쿨러마스터 NR200P MAX)를 담으면 동봉 쿨러·파워도 같이 담기고 안내(가격 0, 라디 장착 검사 생략, 파워 계산 반영)'],
