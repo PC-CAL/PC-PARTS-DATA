@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기
 // @namespace    https://docs.google.com/spreadsheets/d/1BzS5KSx11k-oaLxc37x33lahjWviZfCqObnbBw54D0I
-// @version      1.1.16
+// @version      1.1.17
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
 // @license      MIT
 // @match        *://*/*
@@ -1340,7 +1340,10 @@ const PCC = (() => {
       const pc = psuCalc(rows, opt && opt.psu);
       if (pw && pc.ready) {
         const [mn, rc, sw] = pc.tiers, t = psuTier(pc, pw), rate = Math.round(pc.load / pw * 100);
-        if (t === 'low') add('bad', '파워 용량 부족', `예상 최대 소비 ${pc.load}W → 최소 ${mn.w}W 이상 필요 (파워 ${pw}W)`);
+        // 그래픽카드 칩셋 공식 권장 파워(5080 850W 등) 이상이면 빨간 경고 대신 주의 (12/7: 270K Plus + 5080 + 850W가 741W×1.15=852W로 '부족'이던 문제)
+        const gr = gpuPsuRec(gpu);
+        if (t === 'low' && gr && pw >= gr.w) add('warn', '파워 용량 여유가 적음', `예상 최대 소비 ${pc.load}W, 파워 ${pw}W (부하율 약 ${rate}%) → ${gr.maker} 공식 권장(${gr.chip} ${gr.w}W${gr.est ? ' 추정' : ''})은 충족하지만, CPU와 그래픽카드를 동시에 최대로 쓰면 여유가 적습니다. 권장 ${rc.w}W`);
+        else if (t === 'low') add('bad', '파워 용량 부족', `예상 최대 소비 ${pc.load}W → 최소 ${mn.w}W 이상 필요 (파워 ${pw}W)`);
         else if (t === 'min') add('warn', '파워 용량 여유가 적음', `예상 최대 소비 ${pc.load}W, 파워 ${pw}W (부하율 약 ${rate}%) → 사용은 가능하지만 권장 ${rc.w}W보다 작습니다.`);
         else add('ok', `파워 용량 ${t === 'sweet' ? '충분 · 스윗스팟' : '충분'} (예상 ${pc.load}W / ${pw}W, 부하율 약 ${rate}%)`);
       }
@@ -2442,6 +2445,7 @@ const PCC = (() => {
   const NOTES_SHEET_URL = 'https://docs.google.com/spreadsheets/d/' + PCC.SHEET_ID + '/htmlview?gid=1908038046';   // 보기 전용 (편집 권한 요청 버튼 안 뜸)
   // 스크립트 패치노트: 1.0 배포부터 기록 (판올림할 때 맨 위에 ['버전', '추가|수정|삭제', '내용'] 추가)
   const SCRIPT_NOTES = [
+    ['1.1.17', '수정', '파워가 그래픽카드 칩셋 공식 권장 용량(예: RTX 5080 850W) 이상이면 계산상 여유가 조금 모자라도 빨간 "파워 용량 부족" 대신 "여유가 적음" 주의로 표시'],
     ['1.1.16', '수정', '이름에 D4가 없는 DDR4 메인보드(예: COLORFUL H610M-D V20A)를 DDR5로 보던 문제 수정: 인텔 12~14세대(LGA1700) 보드는 이름에 D4/D5가 없으면 최대 램 속도로 구분(5333 이하 DDR4)'],
     ['1.1.15', '추가', '최대 PPT가 정해진 메인보드(A620 등)에 그보다 전력이 큰 CPU를 담으면 주의(추정값이면 안내), 전원부 방열판 없는 메인보드 + 전력 높은 CPU 주의(120W 이상)·안내(90~120W), 새 스크립트 버전이 있으면 알림 띠, 설정에 업데이트 확인 버튼(그리즈포크)'],
     ['1.1.14', '추가', 'CPU별 권장 쿨러 안내: 코어 울트라 7·9, i7·i9, 라이젠 12코어 이상 → 수랭 / 코어 울트라 5, i5 K, 라이젠 8코어 이상·X3D → 듀얼타워 공랭 / 나머지 → 싱글타워 공랭. 한 단계 낮으면 안내, 두 단계 낮으면 주의'],
