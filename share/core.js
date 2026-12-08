@@ -192,7 +192,10 @@ const PCC = (() => {
           const wifi = (wl.match(/WIFI\s*(\d+E?)/i) || [])[1] || '', bt = (wl.match(/블루투스\s*(\d+(?:\.\d+)?)/) || [])[1] || '';
           const wadd = [['무선랜·블루투스', wifi || bt ? '있음' : '없음'], ['WIFI 규격', wifi ? 'WIFI ' + wifi.toUpperCase() : '없음'], ['블루투스 버전', bt || '없음']];
           for (const arr of [it.allSpecs, it.specs]) { const k = arr.findIndex(([h]) => /^WIFI/i.test(h)); arr.splice(k >= 0 ? k + 1 : arr.length, 0, ...wadd); }
-          it.derived = new Set(['규격', '레인 공유 분류', 'x8/x8 지원', '무선랜·블루투스', 'WIFI 규격', '블루투스 버전']);
+          // 후면 커넥터(BTF) 여부 (규격 바로 뒤, 검색용, 1.1.20~)
+          const bf = ['BTF', isBtf(it) ? 'BTF' : '일반'];
+          for (const arr of [it.allSpecs, it.specs]) { const k = arr.findIndex(([h]) => h === '규격'); arr.splice(k >= 0 ? k + 1 : 0, 0, bf); }
+          it.derived = new Set(['규격', 'BTF', '레인 공유 분류', 'x8/x8 지원', '무선랜·블루투스', 'WIFI 규격', '블루투스 버전']);
         }
         if (cols.priceOpts >= 0) {   // 시스템팬: '옵션=가격 | 옵션=가격' (크롤러가 채움)
           it.prices = get(cols.priceOpts).split('|').map(s => s.trim()).filter(Boolean).map(s => { const i = s.lastIndexOf('='); return { opt: norm(s.slice(0, i)), price: num(s.slice(i + 1)) }; }).filter(o => o.opt);
@@ -1009,7 +1012,9 @@ const PCC = (() => {
     }
     return 'ATX';
   }
-  const isBtf = name => /BTF|프로젝트\s*제로|project\s*zero/i.test(name);
+  // 후면 커넥터(BTF) 보드: 이름(BTF·프로젝트 제로) 또는 가점·부가기능의 'BTF 보드' (AORUS STEALTH, 토마호크 PZ 등 이름에 BTF가 없는 보드)
+  const isBtf = x => typeof x === 'string' ? /BTF|프로젝트\s*제로|project\s*zero/i.test(x)
+    : !!x && (/BTF|프로젝트\s*제로|project\s*zero/i.test(x.name || '') || /BTF\s*보드/i.test((x.plus || '') + ' ' + ((x.allSpecs || x.specs || []).find(([h]) => h === '부가기능') || [])[1]));
   // 전원부: "12+2페이즈, 총 600A Dr.MOS" / CPU "250W / 600A Dr.MOS"
   const ampOf = s => { const m = String(s || '').match(/(\d+)\s*A\b/); return m ? Number(m[1]) : null; };
   const vrmClass = s => (/SPS/i.test(s) ? 3 : /Dr\.?\s*MOS/i.test(s) ? 2 : /모스펫|mosfet/i.test(s) ? 1 : 0);
@@ -1116,7 +1121,7 @@ const PCC = (() => {
       const sup = FORM.filter(f => new RegExp('(^|[^-])' + f.replace('-', '\\-') + '(?![A-Z])', 'i').test(supTxt.replace(/\(BTF\)/gi, '')));
       const maxIdx = Math.max(-1, ...sup.map(f => FORM.indexOf(f)));
       if (maxIdx >= 0) FORM.indexOf(form) <= maxIdx ? add('ok', `메인보드 규격 장착 가능 (${form} → 케이스 최대 ${FORM[maxIdx]})`) : add('bad', '케이스가 메인보드 규격보다 작음', `메인보드 ${form}, 케이스 최대 ${supTxt}`);
-      if (isBtf(mb.name)) {
+      if (isBtf(mb)) {
         // 'ATX(BTF)'처럼 적힌 BTF 지원 규격 이하만 장착 가능, 주의사항에 'M-ATX(BTF)는 미지원' 등이 있으면 그 규격은 불가
         const btfForms = [...supTxt.matchAll(/([A-Z-]+)\s*\(BTF\)/gi)].map(m => m[1].toUpperCase()).filter(f => FORM.includes(f));
         const btfMax = Math.max(-1, ...btfForms.map(f => FORM.indexOf(f)));
