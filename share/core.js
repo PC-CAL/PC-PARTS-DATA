@@ -1966,7 +1966,23 @@ const PCC = (() => {
         const mm = nt.match(/멀티[^,]*?2\.5"\s*(?:최대\s*)?(\d+)\s*개[^,]*?3\.5"\s*(?:최대\s*)?(\d+)\s*개/);
         if (mm) { s25 += multi * Number(mm[1]); s35 += multi * Number(mm[2]); } else mNote = ' (멀티 브라켓 별도, 상세페이지 확인)';
       }
-      putAfter(it, '확장', [['2.5" 최대', s25 + '개' + mNote], ['3.5" 최대', s35 + '개' + mNote]]);
+      // 별매 브라켓: 주의사항의 '별매 브라켓(2.5" +N개, 3.5" +N개, 겸용 +N개, 멀티 +N개)' → 추가 구매 시 최대 개수 함께 표시
+      let x25 = 0, x35 = 0, xNote = '';
+      const nt2 = sv(it, '주의사항') || '';
+      const opt = nt2.match(/별매\s*브라켓\s*\(([^)]*)\)/);
+      if (opt) {
+        const o = opt[1];
+        x25 += sumCnt(o, /2\.5"\s*\+\s*(\d+)\s*개/g); x35 += sumCnt(o, /3\.5"\s*\+\s*(\d+)\s*개/g);
+        const ob = sumCnt(o, /겸용\s*\+\s*(\d+)\s*개/g); x25 += ob; x35 += ob;
+        const om = sumCnt(o, /멀티\s*\+\s*(\d+)\s*개/g);
+        if (om) {
+          const mm = nt2.match(/멀티[^,]*?2\.5"\s*(?:최대\s*)?(\d+)\s*개[^,]*?3\.5"\s*(?:최대\s*)?(\d+)\s*개/);
+          if (mm) { x25 += om * Number(mm[1]); x35 += om * Number(mm[2]); }
+        }
+        if (!x25 && !x35) xNote = ' (별매 브라켓으로 추가 가능, 상세페이지 확인)';
+      }
+      const fmt = (b, x) => b + '개' + mNote + (x ? ' (별매 브라켓 포함 ' + (b + x) + '개)' : xNote);
+      putAfter(it, '확장', [['2.5" 최대', fmt(s25, x25)], ['3.5" 최대', fmt(s35, x35)]]);
     }
     const ex = sv(it, '부가기능');
     if (ex) {

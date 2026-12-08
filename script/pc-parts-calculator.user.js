@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기
 // @namespace    https://docs.google.com/spreadsheets/d/1BzS5KSx11k-oaLxc37x33lahjWviZfCqObnbBw54D0I
-// @version      1.1.18
+// @version      1.1.19
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
 // @license      MIT
 // @match        *://*/*
@@ -2040,7 +2040,23 @@ const PCC = (() => {
         const mm = nt.match(/멀티[^,]*?2\.5"\s*(?:최대\s*)?(\d+)\s*개[^,]*?3\.5"\s*(?:최대\s*)?(\d+)\s*개/);
         if (mm) { s25 += multi * Number(mm[1]); s35 += multi * Number(mm[2]); } else mNote = ' (멀티 브라켓 별도, 상세페이지 확인)';
       }
-      putAfter(it, '확장', [['2.5" 최대', s25 + '개' + mNote], ['3.5" 최대', s35 + '개' + mNote]]);
+      // 별매 브라켓: 주의사항의 '별매 브라켓(2.5" +N개, 3.5" +N개, 겸용 +N개, 멀티 +N개)' → 추가 구매 시 최대 개수 함께 표시
+      let x25 = 0, x35 = 0, xNote = '';
+      const nt2 = sv(it, '주의사항') || '';
+      const opt = nt2.match(/별매\s*브라켓\s*\(([^)]*)\)/);
+      if (opt) {
+        const o = opt[1];
+        x25 += sumCnt(o, /2\.5"\s*\+\s*(\d+)\s*개/g); x35 += sumCnt(o, /3\.5"\s*\+\s*(\d+)\s*개/g);
+        const ob = sumCnt(o, /겸용\s*\+\s*(\d+)\s*개/g); x25 += ob; x35 += ob;
+        const om = sumCnt(o, /멀티\s*\+\s*(\d+)\s*개/g);
+        if (om) {
+          const mm = nt2.match(/멀티[^,]*?2\.5"\s*(?:최대\s*)?(\d+)\s*개[^,]*?3\.5"\s*(?:최대\s*)?(\d+)\s*개/);
+          if (mm) { x25 += om * Number(mm[1]); x35 += om * Number(mm[2]); }
+        }
+        if (!x25 && !x35) xNote = ' (별매 브라켓으로 추가 가능, 상세페이지 확인)';
+      }
+      const fmt = (b, x) => b + '개' + mNote + (x ? ' (별매 브라켓 포함 ' + (b + x) + '개)' : xNote);
+      putAfter(it, '확장', [['2.5" 최대', fmt(s25, x25)], ['3.5" 최대', fmt(s35, x35)]]);
     }
     const ex = sv(it, '부가기능');
     if (ex) {
@@ -2449,6 +2465,7 @@ const PCC = (() => {
   const NOTES_SHEET_URL = 'https://docs.google.com/spreadsheets/d/' + PCC.SHEET_ID + '/htmlview?gid=1908038046';   // 보기 전용 (편집 권한 요청 버튼 안 뜸)
   // 스크립트 패치노트: 1.0 배포부터 기록 (판올림할 때 맨 위에 ['버전', '추가|수정|삭제', '내용'] 추가)
   const SCRIPT_NOTES = [
+    ['1.1.19', '추가', '케이스 2.5"·3.5" 최대 개수에 별매 브라켓을 샀을 때의 개수도 함께 표시 (예: 2개 (별매 브라켓 포함 4개))'],
     ['1.1.18', '수정', 'OCR·붙여넣기 인식에서 제조사 줄임말과 영문 표기를 알아듣게 함: "기가"(GIGABYTE), "쓰리알"(3RSYS), "에이수스"(ASUS), "TAMMUZ"(타무즈)'],
     ['1.1.17', '수정', '파워가 그래픽카드 칩셋 공식 권장 용량(예: RTX 5080 850W) 이상이면 계산상 여유가 조금 모자라도 빨간 "파워 용량 부족" 대신 "여유가 적음" 주의로 표시'],
     ['1.1.16', '수정', '이름에 D4가 없는 DDR4 메인보드(예: COLORFUL H610M-D V20A)를 DDR5로 보던 문제 수정: 인텔 12~14세대(LGA1700) 보드는 이름에 D4/D5가 없으면 최대 램 속도로 구분(5333 이하 DDR4)'],
