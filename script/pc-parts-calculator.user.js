@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기
 // @namespace    https://docs.google.com/spreadsheets/d/1BzS5KSx11k-oaLxc37x33lahjWviZfCqObnbBw54D0I
-// @version      1.1.19
+// @version      1.1.20
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
 // @license      MIT
 // @match        *://*/*
@@ -266,7 +266,10 @@ const PCC = (() => {
           const wifi = (wl.match(/WIFI\s*(\d+E?)/i) || [])[1] || '', bt = (wl.match(/블루투스\s*(\d+(?:\.\d+)?)/) || [])[1] || '';
           const wadd = [['무선랜·블루투스', wifi || bt ? '있음' : '없음'], ['WIFI 규격', wifi ? 'WIFI ' + wifi.toUpperCase() : '없음'], ['블루투스 버전', bt || '없음']];
           for (const arr of [it.allSpecs, it.specs]) { const k = arr.findIndex(([h]) => /^WIFI/i.test(h)); arr.splice(k >= 0 ? k + 1 : arr.length, 0, ...wadd); }
-          it.derived = new Set(['규격', '레인 공유 분류', 'x8/x8 지원', '무선랜·블루투스', 'WIFI 규격', '블루투스 버전']);
+          // 후면 커넥터(BTF) 여부 (규격 바로 뒤, 검색용, 1.1.20~)
+          const bf = ['BTF', isBtf(it) ? 'BTF' : '일반'];
+          for (const arr of [it.allSpecs, it.specs]) { const k = arr.findIndex(([h]) => h === '규격'); arr.splice(k >= 0 ? k + 1 : 0, 0, bf); }
+          it.derived = new Set(['규격', 'BTF', '레인 공유 분류', 'x8/x8 지원', '무선랜·블루투스', 'WIFI 규격', '블루투스 버전']);
         }
         if (cols.priceOpts >= 0) {   // 시스템팬: '옵션=가격 | 옵션=가격' (크롤러가 채움)
           it.prices = get(cols.priceOpts).split('|').map(s => s.trim()).filter(Boolean).map(s => { const i = s.lastIndexOf('='); return { opt: norm(s.slice(0, i)), price: num(s.slice(i + 1)) }; }).filter(o => o.opt);
@@ -1083,7 +1086,9 @@ const PCC = (() => {
     }
     return 'ATX';
   }
-  const isBtf = name => /BTF|프로젝트\s*제로|project\s*zero/i.test(name);
+  // 후면 커넥터(BTF) 보드: 이름(BTF·프로젝트 제로) 또는 가점·부가기능의 'BTF 보드' (AORUS STEALTH, 토마호크 PZ 등 이름에 BTF가 없는 보드)
+  const isBtf = x => typeof x === 'string' ? /BTF|프로젝트\s*제로|project\s*zero/i.test(x)
+    : !!x && (/BTF|프로젝트\s*제로|project\s*zero/i.test(x.name || '') || /BTF\s*보드/i.test((x.plus || '') + ' ' + ((x.allSpecs || x.specs || []).find(([h]) => h === '부가기능') || [])[1]));
   // 전원부: "12+2페이즈, 총 600A Dr.MOS" / CPU "250W / 600A Dr.MOS"
   const ampOf = s => { const m = String(s || '').match(/(\d+)\s*A\b/); return m ? Number(m[1]) : null; };
   const vrmClass = s => (/SPS/i.test(s) ? 3 : /Dr\.?\s*MOS/i.test(s) ? 2 : /모스펫|mosfet/i.test(s) ? 1 : 0);
@@ -1190,7 +1195,7 @@ const PCC = (() => {
       const sup = FORM.filter(f => new RegExp('(^|[^-])' + f.replace('-', '\\-') + '(?![A-Z])', 'i').test(supTxt.replace(/\(BTF\)/gi, '')));
       const maxIdx = Math.max(-1, ...sup.map(f => FORM.indexOf(f)));
       if (maxIdx >= 0) FORM.indexOf(form) <= maxIdx ? add('ok', `메인보드 규격 장착 가능 (${form} → 케이스 최대 ${FORM[maxIdx]})`) : add('bad', '케이스가 메인보드 규격보다 작음', `메인보드 ${form}, 케이스 최대 ${supTxt}`);
-      if (isBtf(mb.name)) {
+      if (isBtf(mb)) {
         // 'ATX(BTF)'처럼 적힌 BTF 지원 규격 이하만 장착 가능, 주의사항에 'M-ATX(BTF)는 미지원' 등이 있으면 그 규격은 불가
         const btfForms = [...supTxt.matchAll(/([A-Z-]+)\s*\(BTF\)/gi)].map(m => m[1].toUpperCase()).filter(f => FORM.includes(f));
         const btfMax = Math.max(-1, ...btfForms.map(f => FORM.indexOf(f)));
@@ -2465,6 +2470,7 @@ const PCC = (() => {
   const NOTES_SHEET_URL = 'https://docs.google.com/spreadsheets/d/' + PCC.SHEET_ID + '/htmlview?gid=1908038046';   // 보기 전용 (편집 권한 요청 버튼 안 뜸)
   // 스크립트 패치노트: 1.0 배포부터 기록 (판올림할 때 맨 위에 ['버전', '추가|수정|삭제', '내용'] 추가)
   const SCRIPT_NOTES = [
+    ['1.1.20', '추가', "메인보드 'BTF' 항목(BTF / 일반)으로 후면 커넥터 보드 검색. 이름에 BTF가 없어도 가점·부가기능에 'BTF 보드'가 있으면 BTF로 보고 케이스 호환성 검사에도 반영 (AORUS STEALTH, 토마호크 PZ 등)"],
     ['1.1.19', '추가', '케이스 2.5"·3.5" 최대 개수에 별매 브라켓을 샀을 때의 개수도 함께 표시 (예: 2개 (별매 브라켓 포함 4개))'],
     ['1.1.18', '수정', 'OCR·붙여넣기 인식에서 제조사 줄임말과 영문 표기를 알아듣게 함: "기가"(GIGABYTE), "쓰리알"(3RSYS), "에이수스"(ASUS), "TAMMUZ"(타무즈)'],
     ['1.1.17', '수정', '파워가 그래픽카드 칩셋 공식 권장 용량(예: RTX 5080 850W) 이상이면 계산상 여유가 조금 모자라도 빨간 "파워 용량 부족" 대신 "여유가 적음" 주의로 표시'],
@@ -4146,7 +4152,7 @@ const PCC = (() => {
     'CPU': { hide: ['코어/스레드', '소비 전력 / 권장 전원부', 'L3 캐시'],
       ops: { '제조사': EN, '소켓': EN, '코어 수': EGL, '스레드 수': EGL, '소비 전력': GL, '권장 전원부': GL, '최대 클럭': GL, 'CCD당 L3 캐시': EGL } },
     '메인보드': { hide: ['전원부 성능', '방열판', 'M.2 방열판 여부', 'M.2 이지 클립', 'PCIe 슬롯', '팬/RGB 헤더', '전면 USB 헤더', '후면 USB 포트', '레인 공유 여부', '유선랜 속도', 'WIFI, 블루투스', '부가기능', 'M.2'],
-      ops: { '소켓': EN, '제조사': EN, '칩셋': 'eq,not,ge,le', '규격': 'eq,not,ge,le', '전원부 총 전류': GL, '모스펫 종류': EGL, '전원부 방열판 등급': EGL, 'PCB': GL, '보조전원': EGL,
+      ops: { '소켓': EN, '제조사': EN, '칩셋': 'eq,not,ge,le', '규격': 'eq,not,ge,le', 'BTF': 'eq,not', '전원부 총 전류': GL, '모스펫 종류': EGL, '전원부 방열판 등급': EGL, 'PCB': GL, '보조전원': EGL,
         '램 슬롯': 'eq', '램 용량': GL, '램 속도': GL, 'SATA': GL, '메인 슬롯': EGL, '레거시 PCI': 'eq', 'PCIE 슬롯 이지 래치': 'eq,has',
         '전면 C타입 헤더 속도': GL, '후면 C타입 최고 속도': GL, '랜 속도': GL, '썬더볼트': EG, '레인 공유 분류': HAN, 'x8/x8 지원': 'eq', '무선랜·블루투스': 'eq',
         '랜 포트 수': EG, 'WIFI 규격': EG, '블루투스 버전': EG, '사운드칩셋': 'has', '사운드 등급': EG, '디버그 표시': EG, '부가기능 태그': HAN },
