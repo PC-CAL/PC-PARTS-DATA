@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기
 // @namespace    https://docs.google.com/spreadsheets/d/1BzS5KSx11k-oaLxc37x33lahjWviZfCqObnbBw54D0I
-// @version      1.1.21
+// @version      1.1.22
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
 // @license      MIT
 // @match        *://*/*
@@ -2309,9 +2309,15 @@ const PCC = (() => {
     row('최저가', items.map(minP), { dir: 'min', score: v => (v == null ? null : Number(v)) }, (p, i) => (p == null ? '가격 없음' : wonF(p) + (optOf(i) ? ` (${optOf(i)})` : items[i].prices.length > 1 ? '~' : '')));
     if (items[0].cat !== '케이스') { row('성능 점수', items.map(it => it.perf), { dir: 'max', score: v => (v == null || v === '' ? null : parseFloat(v)) }); row('추천 점수', items.map(it => it.rec), { dir: 'max', score: v => (v == null || v === '' ? null : parseFloat(v)) }); }
     row('이슈', items.map(it => it.issue || '없음')); row('가점 요소', items.map(it => it.plus || '없음')); row('감점 요소', items.map(it => it.minus || '없음'));
-    const heads = [];
-    items.forEach(it => { let at = 0; (it.allSpecs || it.specs).forEach(([h]) => { if (!h) return; const k = heads.indexOf(h); if (k < 0) heads.splice(at++, 0, h); else at = k + 1; }); });
-    heads.forEach(h => { const meta = FIELD_META[h]; row(h, items.map(it => allOf(it, h)), meta && meta.type === 'rank' ? { dir: 'max', score: v => rankOf(h, v) } : null); });
+    // 스펙 줄: 상세 스펙 '전체 항목'과 같은 정리본 (검색용으로만 만든 중복 항목은 빼고, 합친 칸은 나눈 항목으로, 1.1.21~)
+    //   최고값 표시는 원래 값으로 계산 (정리본은 '8레이어'처럼 단위가 붙음)
+    const pairs = items.map(it => specPairsBody(it, {}, true)), heads = [];
+    pairs.forEach(ps => { let at = 0; ps.forEach(([h]) => { if (!h) return; const k = heads.indexOf(h); if (k < 0) heads.splice(at++, 0, h); else at = k + 1; }); });
+    heads.forEach(h => {
+      const meta = FIELD_META[h], vals = pairs.map(ps => { const x = ps.find(([k]) => k === h); return x && x[1] !== '-' ? x[1] : ''; });
+      const raw = items.map(it => allOf(it, h));
+      row(h, vals, meta && meta.type === 'rank' ? { dir: 'max', score: (v, i) => rankOf(h, raw[i]) } : null);
+    });
     return out;
   }
   // ----- 부품 짧은 ID (링크 공유용): '분류|제품명'의 FNV-1a 해시 → base62 6글자 -----
@@ -2470,6 +2476,7 @@ const PCC = (() => {
   const NOTES_SHEET_URL = 'https://docs.google.com/spreadsheets/d/' + PCC.SHEET_ID + '/htmlview?gid=1908038046';   // 보기 전용 (편집 권한 요청 버튼 안 뜸)
   // 스크립트 패치노트: 1.0 배포부터 기록 (판올림할 때 맨 위에 ['버전', '추가|수정|삭제', '내용'] 추가)
   const SCRIPT_NOTES = [
+    ['1.1.22', '변경', "부품 비교 표도 같은 정리본으로 (후면 USB A·C타입 수, 슬롯 위치, 사운드 등급, 부가기능 태그 같은 검색용 항목 빼고, 팬/RGB 헤더·WIFI는 나눠서). 최고값 표시는 그대로"],
     ['1.1.21', '변경', "부품 검색의 제품 상세 '스펙'을 견적 공유 '전체 항목'과 같은 정리본으로 (전원부 총 전류·M.2 슬롯 수·후면 A타입 수처럼 다른 칸을 다시 적은 검색용 항목은 빼고, 팬/RGB 헤더·WIFI 같은 합친 칸은 나눠서). 검색 조건에는 지금처럼 모든 항목 사용"],
     ['1.1.20', '추가', "메인보드 'BTF' 항목(BTF / 일반)으로 후면 커넥터 보드 검색. 이름에 BTF가 없어도 가점·부가기능에 'BTF 보드'가 있으면 BTF로 보고 케이스 호환성 검사에도 반영 (AORUS STEALTH, 토마호크 PZ 등)"],
     ['1.1.19', '추가', '케이스 2.5"·3.5" 최대 개수에 별매 브라켓을 샀을 때의 개수도 함께 표시 (예: 2개 (별매 브라켓 포함 4개))'],
