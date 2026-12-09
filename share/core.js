@@ -2235,9 +2235,15 @@ const PCC = (() => {
     row('최저가', items.map(minP), { dir: 'min', score: v => (v == null ? null : Number(v)) }, (p, i) => (p == null ? '가격 없음' : wonF(p) + (optOf(i) ? ` (${optOf(i)})` : items[i].prices.length > 1 ? '~' : '')));
     if (items[0].cat !== '케이스') { row('성능 점수', items.map(it => it.perf), { dir: 'max', score: v => (v == null || v === '' ? null : parseFloat(v)) }); row('추천 점수', items.map(it => it.rec), { dir: 'max', score: v => (v == null || v === '' ? null : parseFloat(v)) }); }
     row('이슈', items.map(it => it.issue || '없음')); row('가점 요소', items.map(it => it.plus || '없음')); row('감점 요소', items.map(it => it.minus || '없음'));
-    const heads = [];
-    items.forEach(it => { let at = 0; (it.allSpecs || it.specs).forEach(([h]) => { if (!h) return; const k = heads.indexOf(h); if (k < 0) heads.splice(at++, 0, h); else at = k + 1; }); });
-    heads.forEach(h => { const meta = FIELD_META[h]; row(h, items.map(it => allOf(it, h)), meta && meta.type === 'rank' ? { dir: 'max', score: v => rankOf(h, v) } : null); });
+    // 스펙 줄: 상세 스펙 '전체 항목'과 같은 정리본 (검색용으로만 만든 중복 항목은 빼고, 합친 칸은 나눈 항목으로, 1.1.21~)
+    //   최고값 표시는 원래 값으로 계산 (정리본은 '8레이어'처럼 단위가 붙음)
+    const pairs = items.map(it => specPairsBody(it, {}, true)), heads = [];
+    pairs.forEach(ps => { let at = 0; ps.forEach(([h]) => { if (!h) return; const k = heads.indexOf(h); if (k < 0) heads.splice(at++, 0, h); else at = k + 1; }); });
+    heads.forEach(h => {
+      const meta = FIELD_META[h], vals = pairs.map(ps => { const x = ps.find(([k]) => k === h); return x && x[1] !== '-' ? x[1] : ''; });
+      const raw = items.map(it => allOf(it, h));
+      row(h, vals, meta && meta.type === 'rank' ? { dir: 'max', score: (v, i) => rankOf(h, raw[i]) } : null);
+    });
     return out;
   }
   // ----- 부품 짧은 ID (링크 공유용): '분류|제품명'의 FNV-1a 해시 → base62 6글자 -----
