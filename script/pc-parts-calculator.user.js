@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기
 // @namespace    https://docs.google.com/spreadsheets/d/1BzS5KSx11k-oaLxc37x33lahjWviZfCqObnbBw54D0I
-// @version      1.1.20
+// @version      1.1.21
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
 // @license      MIT
 // @match        *://*/*
@@ -2162,7 +2162,7 @@ const PCC = (() => {
     'CPU쿨러': [['분류'], ['팬 사양'], ['수치', '높이 / 라디'], ['수랭 호스'], ['램 높이', '램 간섭 높이'], ['보증 기간']]
   };
   // 상세 스펙 '전체 항목': 남길 검색용 항목 / 여러 값을 합친 시트 칸 → 나눠서 보여 줄 항목 (11/27 결정)
-  const SPEC_KEEP = { 'CPU': ['소켓'], '메인보드': ['규격', 'x8/x8 지원'], 'RAM': ['클럭÷CL', '보증 기간'], '그래픽카드': ['슬롯 수'], 'SSD': ['TB당 TBW', '보증 기간'],
+  const SPEC_KEEP = { 'CPU': ['소켓'], '메인보드': ['규격', 'BTF', 'x8/x8 지원'], 'RAM': ['클럭÷CL', '보증 기간'], '그래픽카드': ['슬롯 수'], 'SSD': ['TB당 TBW', '보증 기간'],
     '파워서플라이': ['정격 출력'], '케이스': ['부피'], 'CPU쿨러': [] };
   const SPEC_SPLIT = {
     'CPU': { '코어/스레드': ['코어 수', '스레드 수'], '소비 전력 / 권장 전원부': ['소비 전력', '권장 전원부'] },
@@ -2470,6 +2470,7 @@ const PCC = (() => {
   const NOTES_SHEET_URL = 'https://docs.google.com/spreadsheets/d/' + PCC.SHEET_ID + '/htmlview?gid=1908038046';   // 보기 전용 (편집 권한 요청 버튼 안 뜸)
   // 스크립트 패치노트: 1.0 배포부터 기록 (판올림할 때 맨 위에 ['버전', '추가|수정|삭제', '내용'] 추가)
   const SCRIPT_NOTES = [
+    ['1.1.21', '변경', "부품 검색의 제품 상세 '스펙'을 견적 공유 '전체 항목'과 같은 정리본으로 (전원부 총 전류·M.2 슬롯 수·후면 A타입 수처럼 다른 칸을 다시 적은 검색용 항목은 빼고, 팬/RGB 헤더·WIFI 같은 합친 칸은 나눠서). 검색 조건에는 지금처럼 모든 항목 사용"],
     ['1.1.20', '추가', "메인보드 'BTF' 항목(BTF / 일반)으로 후면 커넥터 보드 검색. 이름에 BTF가 없어도 가점·부가기능에 'BTF 보드'가 있으면 BTF로 보고 케이스 호환성 검사에도 반영 (AORUS STEALTH, 토마호크 PZ 등)"],
     ['1.1.19', '추가', '케이스 2.5"·3.5" 최대 개수에 별매 브라켓을 샀을 때의 개수도 함께 표시 (예: 2개 (별매 브라켓 포함 4개))'],
     ['1.1.18', '수정', 'OCR·붙여넣기 인식에서 제조사 줄임말과 영문 표기를 알아듣게 함: "기가"(GIGABYTE), "쓰리알"(3RSYS), "에이수스"(ASUS), "TAMMUZ"(타무즈)'],
@@ -5196,14 +5197,11 @@ const PCC = (() => {
     const evals = [['이슈', it.issue], ['가점 요소', it.plus], ['감점 요소', it.minus]];
     { d.append(el('div', { class: 'sec', text: '평가' })); const t = el('table', {}); evals.forEach(([k, v]) => t.append(el('tr', {}, el('th', { text: k }), el('td', { text: v || '없음' })))); d.append(t); }
     if (it.note) d.append(el('div', { class: 'sec', text: '주의사항' }), el('div', { class: 'note', text: it.note }));
-    const allSpecs = it.allSpecs || it.specs;
-    if (allSpecs.length) {
-      d.append(el('div', { class: 'sec', text: '스펙' })); const t = el('table', {}); let prev = '';
-      allSpecs.forEach(([k, v]) => {
-        const label = /^[AC]$/.test(k) ? `${/전면/.test(prev) ? '전면' : '후면'} USB ${k}타입` : k;   // A·C 열 이름을 알아보기 쉽게
-        if (!/^[AC]$/.test(k)) prev = k;
-        t.append(el('tr', {}, el('th', { text: label }), el('td', { text: v || '-' })));
-      });
+    // 스펙: 견적 공유 '전체 항목'과 같은 정리본 (시트 원래 칸 + 새 정보를 주는 검색용 항목만, 합친 칸은 나눈 항목으로). 검색 조건은 그대로 모든 항목 사용 (1.1.21~)
+    const specRows = PCC.specPairsFor(it, {}, true).slice(3);
+    if (specRows.length) {
+      d.append(el('div', { class: 'sec', text: '스펙' })); const t = el('table', {});
+      specRows.forEach(([k, v]) => t.append(el('tr', {}, el('th', { text: k }), el('td', { text: v || '-' }))));
       d.append(t);
     }
     if (it.cat === 'RAM' && spec(it, '다이')) d.append(el('div', { class: 'hint', style: 'padding:6px 0', text: '다이 정보는 유통사·제조사 공지나 수율을 보고 판단한 값이라 실제 제품과 다를 수 있습니다.' }));
