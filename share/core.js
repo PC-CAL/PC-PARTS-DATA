@@ -835,10 +835,11 @@ const PCC = (() => {
               { cat: '파워서플라이', name: '쿨러마스터 V850 SFX Gold 850W (NR200P MAX 케이스 동봉)', perf: '', rec: '', plus: '80PLUS 골드, SFX', minus: '', issue: '없음',
                 specs: [['정격 출력', '850W'], ['80PLUS', '골드'], ['규격', 'SFX']] }] }
   ];
-  // M.2 칸 읽기: '5.0 1개, 4.0 2개' / '5.0 x4 1개, 4.0 x2 1개' / '1번 5.0 x4, 2번 4.0 x2' 모두 → [{gen, lanes}]
+  // M.2 칸 읽기: '5.0 1개, 4.0 2개' / '5.0 x4 1개, 4.0 x2 1개' / '1번 5.0 x4, 2번 4.0 x2(SATA)' 모두 → [{gen, lanes, sata}]
+  //   (SATA) = 그 슬롯이 M.2 SATA SSD도 지원 (12/10 시트 표기)
   function m2Slots_(v) {
     const out = [];
-    for (const m of String(v || '').matchAll(/([345]\.0)\s*(?:x(\d))?(?:\s*\(조건부[^)]*\))?\s*(?:(\d+)\s*개)?/gi)) for (let i = 0; i < (Number(m[3]) || 1); i++) out.push({ gen: Number(m[1]), lanes: Number(m[2]) || 4 });
+    for (const m of String(v || '').matchAll(/([345]\.0)\s*(?:x(\d))?(\s*\(SATA\))?(?:\s*\(조건부[^)]*\))?\s*(?:(\d+)\s*개)?/gi)) for (let i = 0; i < (Number(m[4]) || 1); i++) out.push({ gen: Number(m[1]), lanes: Number(m[2]) || 4, sata: !!m[3] });
     return out;
   }
   // 파워 정격 출력: 시트 '정격 출력'(용량 구간 + 이름 숫자로 만든 값) → 이름의 '1000W' → 없음
@@ -1588,7 +1589,7 @@ const PCC = (() => {
   // ----- 메인보드 -----
   function deriveMainboard(it) {
     const m2 = sv(it, 'M.2');
-    if (m2) { const ms = m2Slots_(m2); putAfter(it, 'M.2', [['M.2 전체 슬롯 수', ms.length + '개'], ['M.2 5.0 슬롯 수', ms.filter(x => x.gen === 5).length + '개']]); }
+    if (m2) { const ms = m2Slots_(m2); putAfter(it, 'M.2', [['M.2 전체 슬롯 수', ms.length + '개'], ['M.2 5.0 슬롯 수', ms.filter(x => x.gen === 5).length + '개'], ['M.2 SATA 지원 슬롯 수', ms.filter(x => x.sata).length + '개']]); }
     const ra = sv(it, 'A'), rc = sv(it, 'C');
     if (ra !== '' || rc !== '') putAfter(it, 'C', [['후면 A타입 수', ra !== '' ? Number(ra) + '개' : ''], ['후면 C타입 수', rc !== '' ? Number(rc) + '개' : '']]);
     // 팬/RGB 헤더
@@ -2140,6 +2141,7 @@ const PCC = (() => {
         else if (k === '램 속도') v = v && v !== '-' ? unit(v, 'MT/s') + BIOS_MARK : v;
         else if (k === 'PCB') v = unit(v, '레이어');
         else if (/^PCIe 슬롯$/i.test(k)) v = v.replace(/\s*\[(\d)\]/g, ' ($1번 칸)');   // 시트의 칸 번호 [2] → (2번 칸)
+        else if (k === 'M.2') v = v.replace(/(^|,\s*)(\d+)\s*:\s*/g, '$1$2번 ').replace(/\s*\(SATA\)/gi, ' (SATA 겸용)');   // '1번 4.0 x4(SATA)' → '1번 4.0 x4 (SATA 겸용)' (예전 '1: ' 표기도)
         else if (k === 'x8/x8 지원' && v === '지원') {   // 듀얼 그래픽카드에 쓰는 두 슬롯(CPU 연결 5.0 x16 형태) 위치가 있으면 함께 표시
           const pc = String(((it.allSpecs || it.specs).find(([h]) => /^PCIe 슬롯$/i.test(h)) || [])[1] || '');
           const two = pc.split(/,\s*/).map(q => ({ m: q.match(/5\.0\s*x16(?:\s*\(@(\d+)\))?/i), n: (q.match(/\[(\d)\]/) || [])[1] })).filter(o => o.m && o.n && (!o.m[1] || o.m[1] === '8')).slice(0, 2);
