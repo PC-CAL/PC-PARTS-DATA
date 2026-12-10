@@ -987,6 +987,11 @@ class DanawaCrawler:
                     Path(str(base)+'.html').write_text(snippet,encoding='utf-8')
                 except Exception as err: report['html_error']=repr(err)
             Path(str(base)+'.json').write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding='utf-8')
+            if browser is not None:
+                try:
+                    body=browser.execute_script("return (document.body&&document.body.innerText||'').slice(0,300)")
+                    print(f"[진단] url={report.get('url')} title={report.get('title')} body={body!r}")
+                except Exception as err: print(f'[진단] 본문 읽기 실패 {err!r}')
             print(f'[진단 저장] {base}.json (가능한 경우 PNG/부분 HTML도 저장)')
         except Exception as err: print(f'[진단 저장 실패] {err}')
 
