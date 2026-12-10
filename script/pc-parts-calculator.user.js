@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기
 // @namespace    https://docs.google.com/spreadsheets/d/1BzS5KSx11k-oaLxc37x33lahjWviZfCqObnbBw54D0I
-// @version      1.1.22
+// @version      1.1.23
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
 // @license      MIT
 // @match        *://*/*
@@ -2235,6 +2235,17 @@ const PCC = (() => {
       }
       return [k, v];
     }).filter(Boolean);
+    // 메인보드 M.2 (1.1.23): 'M.2' = 속도·레인별 개수 (빠른 순, SATA 겸용 수), 'M.2 상세' = 위쪽 슬롯부터 순서
+    if (cat === '메인보드') {
+      const i = out.findIndex(([k]) => k === 'M.2');
+      if (i >= 0 && /\d+번/.test(out[i][1])) {
+        const ms = m2Slots_(out[i][1].replace(/\s*\(SATA 겸용\)/g, '(SATA)')), cnt = new Map();
+        ms.slice().sort((a, b) => b.gen - a.gen || b.lanes - a.lanes).forEach(x => { const t = `${x.gen.toFixed(1)} x${x.lanes}`; cnt.set(t, (cnt.get(t) || 0) + 1); });
+        const sata = ms.filter(x => x.sata).length;
+        const sum = [...cnt].map(([t, n]) => `${t} ${n}개`).join(', ') + (sata ? ` (SATA 겸용 ${sata}개)` : '');
+        if (ms.length) out.splice(i, 1, ['M.2', sum], ['M.2 상세', out[i][1]]);
+      }
+    }
     if (cat === '메인보드') {
       const i = out.findIndex(([k]) => k === '후면 USB 포트');
       if (i >= 0) {
@@ -2478,6 +2489,7 @@ const PCC = (() => {
   const NOTES_SHEET_URL = 'https://docs.google.com/spreadsheets/d/' + PCC.SHEET_ID + '/htmlview?gid=1908038046';   // 보기 전용 (편집 권한 요청 버튼 안 뜸)
   // 스크립트 패치노트: 1.0 배포부터 기록 (판올림할 때 맨 위에 ['버전', '추가|수정|삭제', '내용'] 추가)
   const SCRIPT_NOTES = [
+    ['1.1.23', '변경', "메인보드 M.2를 두 줄로: 'M.2'는 속도별 개수 (예: 5.0 x4 2개, 4.0 x4 1개 (SATA 겸용 1개)), 'M.2 상세'는 위쪽 슬롯부터 순서"],
     ['1.1.22', '추가', "메인보드 M.2를 위쪽 슬롯부터 순서대로 표시 (예: 1번 5.0 x4, 2번 4.0 x4 (SATA 겸용)), 부품 검색에 'M.2 SATA 지원 슬롯 수' 항목 추가 (M.2 SATA SSD를 꽂을 수 있는 슬롯)"],
     ['1.1.21', '변경', "부품 검색의 제품 상세 '스펙'과 부품 비교 표를 견적 공유 '전체 항목'과 같은 정리본으로 (후면 USB A·C타입 수, 전원부 총 전류, M.2 슬롯 수, 슬롯 위치, 사운드 등급, 부가기능 태그처럼 다른 칸을 다시 적거나 검색용으로만 만든 항목은 빼고, 팬/RGB 헤더·WIFI 같은 합친 칸은 나눠서). 검색 조건과 비교 표의 최고값 표시는 그대로"],
     ['1.1.20', '추가', "메인보드 'BTF' 항목(BTF / 일반)으로 후면 커넥터 보드 검색. 이름에 BTF가 없어도 가점·부가기능에 'BTF 보드'가 있으면 BTF로 보고 케이스 호환성 검사에도 반영 (AORUS STEALTH, 토마호크 PZ 등)"],
