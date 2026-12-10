@@ -2161,6 +2161,17 @@ const PCC = (() => {
       }
       return [k, v];
     }).filter(Boolean);
+    // 메인보드 M.2 (1.1.23): 'M.2' = 속도·레인별 개수 (빠른 순, SATA 겸용 수), 'M.2 상세' = 위쪽 슬롯부터 순서
+    if (cat === '메인보드') {
+      const i = out.findIndex(([k]) => k === 'M.2');
+      if (i >= 0 && /\d+번/.test(out[i][1])) {
+        const ms = m2Slots_(out[i][1].replace(/\s*\(SATA 겸용\)/g, '(SATA)')), cnt = new Map();
+        ms.slice().sort((a, b) => b.gen - a.gen || b.lanes - a.lanes).forEach(x => { const t = `${x.gen.toFixed(1)} x${x.lanes}`; cnt.set(t, (cnt.get(t) || 0) + 1); });
+        const sata = ms.filter(x => x.sata).length;
+        const sum = [...cnt].map(([t, n]) => `${t} ${n}개`).join(', ') + (sata ? ` (SATA 겸용 ${sata}개)` : '');
+        if (ms.length) out.splice(i, 1, ['M.2', sum], ['M.2 상세', out[i][1]]);
+      }
+    }
     if (cat === '메인보드') {
       const i = out.findIndex(([k]) => k === '후면 USB 포트');
       if (i >= 0) {
