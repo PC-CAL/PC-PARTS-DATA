@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기
 // @namespace    https://docs.google.com/spreadsheets/d/1BzS5KSx11k-oaLxc37x33lahjWviZfCqObnbBw54D0I
-// @version      1.1.21
+// @version      1.1.22
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
 // @license      MIT
 // @match        *://*/*
@@ -909,10 +909,11 @@ const PCC = (() => {
               { cat: '파워서플라이', name: '쿨러마스터 V850 SFX Gold 850W (NR200P MAX 케이스 동봉)', perf: '', rec: '', plus: '80PLUS 골드, SFX', minus: '', issue: '없음',
                 specs: [['정격 출력', '850W'], ['80PLUS', '골드'], ['규격', 'SFX']] }] }
   ];
-  // M.2 칸 읽기: '5.0 1개, 4.0 2개' / '5.0 x4 1개, 4.0 x2 1개' / '1번 5.0 x4, 2번 4.0 x2' 모두 → [{gen, lanes}]
+  // M.2 칸 읽기: '5.0 1개, 4.0 2개' / '5.0 x4 1개, 4.0 x2 1개' / '1번 5.0 x4, 2번 4.0 x2(SATA)' 모두 → [{gen, lanes, sata}]
+  //   (SATA) = 그 슬롯이 M.2 SATA SSD도 지원 (12/10 시트 표기)
   function m2Slots_(v) {
     const out = [];
-    for (const m of String(v || '').matchAll(/([345]\.0)\s*(?:x(\d))?(?:\s*\(조건부[^)]*\))?\s*(?:(\d+)\s*개)?/gi)) for (let i = 0; i < (Number(m[3]) || 1); i++) out.push({ gen: Number(m[1]), lanes: Number(m[2]) || 4 });
+    for (const m of String(v || '').matchAll(/([345]\.0)\s*(?:x(\d))?(\s*\(SATA\))?(?:\s*\(조건부[^)]*\))?\s*(?:(\d+)\s*개)?/gi)) for (let i = 0; i < (Number(m[4]) || 1); i++) out.push({ gen: Number(m[1]), lanes: Number(m[2]) || 4, sata: !!m[3] });
     return out;
   }
   // 파워 정격 출력: 시트 '정격 출력'(용량 구간 + 이름 숫자로 만든 값) → 이름의 '1000W' → 없음
@@ -1662,7 +1663,7 @@ const PCC = (() => {
   // ----- 메인보드 -----
   function deriveMainboard(it) {
     const m2 = sv(it, 'M.2');
-    if (m2) { const ms = m2Slots_(m2); putAfter(it, 'M.2', [['M.2 전체 슬롯 수', ms.length + '개'], ['M.2 5.0 슬롯 수', ms.filter(x => x.gen === 5).length + '개']]); }
+    if (m2) { const ms = m2Slots_(m2); putAfter(it, 'M.2', [['M.2 전체 슬롯 수', ms.length + '개'], ['M.2 5.0 슬롯 수', ms.filter(x => x.gen === 5).length + '개'], ['M.2 SATA 지원 슬롯 수', ms.filter(x => x.sata).length + '개']]); }
     const ra = sv(it, 'A'), rc = sv(it, 'C');
     if (ra !== '' || rc !== '') putAfter(it, 'C', [['후면 A타입 수', ra !== '' ? Number(ra) + '개' : ''], ['후면 C타입 수', rc !== '' ? Number(rc) + '개' : '']]);
     // 팬/RGB 헤더
@@ -2214,6 +2215,7 @@ const PCC = (() => {
         else if (k === '램 속도') v = v && v !== '-' ? unit(v, 'MT/s') + BIOS_MARK : v;
         else if (k === 'PCB') v = unit(v, '레이어');
         else if (/^PCIe 슬롯$/i.test(k)) v = v.replace(/\s*\[(\d)\]/g, ' ($1번 칸)');   // 시트의 칸 번호 [2] → (2번 칸)
+        else if (k === 'M.2') v = v.replace(/(^|,\s*)(\d+)\s*:\s*/g, '$1$2번 ').replace(/\s*\(SATA\)/gi, ' (SATA 겸용)');   // '1번 4.0 x4(SATA)' → '1번 4.0 x4 (SATA 겸용)' (예전 '1: ' 표기도)
         else if (k === 'x8/x8 지원' && v === '지원') {   // 듀얼 그래픽카드에 쓰는 두 슬롯(CPU 연결 5.0 x16 형태) 위치가 있으면 함께 표시
           const pc = String(((it.allSpecs || it.specs).find(([h]) => /^PCIe 슬롯$/i.test(h)) || [])[1] || '');
           const two = pc.split(/,\s*/).map(q => ({ m: q.match(/5\.0\s*x16(?:\s*\(@(\d+)\))?/i), n: (q.match(/\[(\d)\]/) || [])[1] })).filter(o => o.m && o.n && (!o.m[1] || o.m[1] === '8')).slice(0, 2);
@@ -2476,6 +2478,7 @@ const PCC = (() => {
   const NOTES_SHEET_URL = 'https://docs.google.com/spreadsheets/d/' + PCC.SHEET_ID + '/htmlview?gid=1908038046';   // 보기 전용 (편집 권한 요청 버튼 안 뜸)
   // 스크립트 패치노트: 1.0 배포부터 기록 (판올림할 때 맨 위에 ['버전', '추가|수정|삭제', '내용'] 추가)
   const SCRIPT_NOTES = [
+    ['1.1.22', '추가', "메인보드 M.2를 위쪽 슬롯부터 순서대로 표시 (예: 1번 5.0 x4, 2번 4.0 x4 (SATA 겸용)), 부품 검색에 'M.2 SATA 지원 슬롯 수' 항목 추가 (M.2 SATA SSD를 꽂을 수 있는 슬롯)"],
     ['1.1.21', '변경', "부품 검색의 제품 상세 '스펙'과 부품 비교 표를 견적 공유 '전체 항목'과 같은 정리본으로 (후면 USB A·C타입 수, 전원부 총 전류, M.2 슬롯 수, 슬롯 위치, 사운드 등급, 부가기능 태그처럼 다른 칸을 다시 적거나 검색용으로만 만든 항목은 빼고, 팬/RGB 헤더·WIFI 같은 합친 칸은 나눠서). 검색 조건과 비교 표의 최고값 표시는 그대로"],
     ['1.1.20', '추가', "메인보드 'BTF' 항목(BTF / 일반)으로 후면 커넥터 보드 검색. 이름에 BTF가 없어도 가점·부가기능에 'BTF 보드'가 있으면 BTF로 보고 케이스 호환성 검사에도 반영 (AORUS STEALTH, 토마호크 PZ 등)"],
     ['1.1.19', '추가', '케이스 2.5"·3.5" 최대 개수에 별매 브라켓을 샀을 때의 개수도 함께 표시 (예: 2개 (별매 브라켓 포함 4개))'],
