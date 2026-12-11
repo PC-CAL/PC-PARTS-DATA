@@ -5,7 +5,7 @@ crawl_data/Fan.csv(다나와 이름·옵션·가격)를 제품별로 묶어 craw
 → 시트 '시스템팬 CSV' 탭 → 확장 데이터 최저가 표. '시스템팬' 탭(제품·스펙·점수)은 사용자가 직접 관리 (12/3 결정, 자동 생성 없음)
 
 규칙
-- 제품명 끝 괄호의 팩·개입·색상은 옵션으로 ('ARCTIC P12 Pro PST (5팩, 블랙)' → 'ARCTIC P12 Pro PST' / '5팩, 블랙')
+- 제품명 끝 ' | 옵션'(12/11~)과 끝 괄호의 팩·개입·색상은 옵션으로 ('ARCTIC P12 Pro PST (5팩, 블랙)' → 'ARCTIC P12 Pro PST' / '5팩, 블랙')
 - 유통사만 다른 같은 제품은 한 줄로 (옵션별 최저가). 해외구매·벌크 제외
 - 시트 제품명은 여기서 만든 이름(유통사 뗀 다나와 이름)과 같아야 가격이 붙음
 """
@@ -23,6 +23,11 @@ EXCLUDE_RE = re.compile(r"해외구매|벌크")
 
 def split_name(name):
     name = re.sub(r"\s+", " ", name or "").strip()
+    # 12/11~ 다나와가 색상·팩 옵션을 '제품명 | 3팩, 화이트'처럼 붙여 줌 → 옵션으로
+    if " | " in name:
+        base, tail = name.split(" | ", 1)
+        b2, inner = split_name(base)
+        return b2, ", ".join(x for x in (inner, tail.strip()) if x)
     m = PACK_RE.search(name)
     return (name[:m.start()].strip(), m.group(1).strip()) if m else (name, "")
 
