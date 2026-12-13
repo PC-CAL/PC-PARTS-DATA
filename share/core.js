@@ -314,6 +314,16 @@ const PCC = (() => {
         const cl = (it.name.match(/CL(\d+)/) || [])[1] || '';
         // 튜닝램 동일스펙: 세대·클럭·CL·용량(+패키지) 같은 다나와 매물 최저가 (흑금치는 buildDb 끝에서 따로 계산)
         const pkg = /패키지/.test(it.name) ? '_패키지' : '';
+        // 1.1.24: 일시 품절로 제품 가격이 하나도 없으면 동일스펙 표의 용량들로 줄을 만들어 동일스펙 최저가라도 보이게 (예: PNY DDR5-5600 CL46)
+        if (!out.length && ddr && cl) {
+          const pre = `${ddr}_${cl}_`;
+          for (const k of Object.keys(same)) {
+            if (!k.startsWith(pre)) continue;
+            const rest = k.slice(pre.length), isP = rest.endsWith('_패키지');
+            if (isP !== !!pkg) continue;
+            out.push({ opt: isP ? rest.slice(0, -'_패키지'.length) : rest, price: null });
+          }
+        }
         return out.map(({ opt, price: pr }) => {
           const o = { opt, price: pr ?? null };
           const key = `${ddr}_${cl}_${opt}`;
@@ -381,14 +391,14 @@ const PCC = (() => {
   const VENDORS = /(?<![가-힣A-Za-z])(피씨디렉트|제이씨현|대원씨티에스|이엠텍|인텍앤컴퍼니|아이보라|코잇|디앤디컴|에즈윈|웨이코스|STCOM|서린|파인인포|아스크텍|도우정보|명인일렉트로닉스)(?![가-힣A-Za-z])/gi;
   function parseLine(line) {
     const rawLine = norm(line);
-    let cat = '';
+    let cat = '', hinted = false;
     const lab = rawLine.match(LABEL);
     if (lab) {   // "파워 : …"처럼 앞에 부품 종류가 적혀 있으면 그걸 우선
       const l = lab[1].toLowerCase().replace(/\s+/g, '');
       cat = /시스템\s*(팬|쿨러)|케이스\s*팬|쿨링\s*팬|^팬$|^fans?$/.test(l) ? '시스템팬' : /쿨러|cooler/.test(l) ? 'CPU쿨러' : /^(cpu|프로세서)$/.test(l) ? 'CPU' : /보드|m\/b|mainboard|motherboard/.test(l) ? '메인보드' : /^(ram|램|메모리|memory)$/.test(l) ? 'RAM'
         : /그래픽|vga|gpu/.test(l) ? '그래픽카드' : /ssd|저장|하드|storage/.test(l) ? 'SSD' : /파워|psu|power/.test(l) ? '파워서플라이' : /케이스|case/.test(l) ? '케이스' : '';
     }
-    if (!cat) for (const [c, re] of CAT_HINTS) { if (re.test(rawLine)) { cat = c; break; } }
+    if (!cat) for (const [c, re] of CAT_HINTS) { if (re.test(rawLine)) { cat = c; hinted = true; break; } }
     let kitM = rawLine.match(/(\d+)\s?GB?\s?[x×*]\s?(\d)(?!\d)/i);          // 32GB(16GBx2), 16GX2 → 16GB 2개
     if (!kitM) {   // OCR이 G를 6으로 읽은 경우: 64GB (326BX 2) → 32GB×2 (적힌 전체 용량과 맞을 때만)
       const k6 = rawLine.match(/(\d{1,3})\s?6\s?B\s?[x×*]\s?(\d)(?!\d)/i), tot = rawLine.match(/(\d+)\s?GB\b/i);
@@ -418,7 +428,7 @@ const PCC = (() => {
       .replace(VENDORS, ' ')
       .replace(/(미들|미니|빅|풀)\s?타워/g, ' ')                                 // 케이스 크기 표기                                                   // 유통사명(피씨디렉트 등)
       .replace(/\(?(화이트|블랙|white|black|흰색|검정)\)?/gi, ' ');      // 색상은 따로 읽음
-    return { line: rawLine, text: norm(text), cat, cap, count, color };
+    return { line: rawLine, text: norm(text), cat, cap, count, color, hinted };
   }
 
   const KEY_TOKENS = new Set(['xt', 'xtx', 'ti', 'super', 'gre', 'x3d', 'xe', 'pro', 'plus', 'max', 'evo', 'oc', 'v2', 'v3', 'ii', 'iii', 'ice']);
@@ -495,6 +505,13 @@ const PCC = (() => {
     }
     const pool = p.cat ? db.items.filter(it => it.cat === p.cat) : db.items;
     let cands = pool.map(it => ({ it, s: scoreItem(it, toks, stoks) })).filter(x => x.s > 0.25);
+    // 1.1.24: 이름 글자만 보고 짐작한 분류(예: 'FROZN A620'의 A620 → 메인보드)에서 못 찾으면 전체에서 다시 찾음
+    //   (짐작한 분류의 최고점보다 다른 분류 제품이 훨씬 잘 맞으면 그쪽으로)
+    if (p.hinted && pool !== db.items) {
+      const all = db.items.filter(it => it.cat !== p.cat).map(it => ({ it, s: scoreItem(it, toks, stoks) })).filter(x => x.s > 0.25);
+      const top = a => a.reduce((m, x) => Math.max(m, x.s), 0);
+      if (all.length && top(all) >= 0.8 && top(all) > top(cands) + 0.2) { cands = all; p.cat = all.reduce((m, x) => x.s > m.s ? x : m).it.cat; }
+    }
     // SSD는 용량까지 맞는 행을 우선 (OCR로 1TB가 118처럼 읽혀도 모양으로 비교)
     cands.forEach(x => { if (x.it.cat !== 'SSD') return; const c = (x.it.specs.find(([h]) => h === '용량') || [])[1]; if (c && (c === p.cap || stoks.includes(shape(c)))) x.s += 0.15; });
     cands.forEach(x => { if (x.it.cat !== 'SSD' && x.it.prices.some(q => q.price !== null)) x.s += 0.02; });
@@ -1090,7 +1107,8 @@ const PCC = (() => {
       // 최대 PPT가 정해진 보드 (전원부 성능 칸 "최대 PPT 120W" / "최대 PPT 90W 추정", 12/5): CPU 최대 소비 전력이 더 크면 최대 성능을 못 냄
       const cw = Number((String(spec(cpu, '소비 전력 / 권장 전원부')).match(/(\d+)\s*W/) || [])[1] || 0);
       const pm = String(spec(mb, '전원부 성능')).match(/최대\s*PPT\s*(\d+)\s*W(\s*추정)?/i);
-      if (pm && cw && cw > Number(pm[1])) {
+      // 1.1.24: 10W 또는 5% 중 큰 값까지 넘는 건 차이가 작아 경고하지 않음
+      if (pm && cw && cw > Number(pm[1]) + Math.max(10, Number(pm[1]) * 0.05)) {
         const est = !!pm[2];
         add(est ? 'note' : 'warn', `메인보드가 CPU 전력을 제한함 (최대 PPT ${pm[1]}W${est ? ' 추정' : ''})`,
           `${cpu.name}의 최대 소비 전력은 ${cw}W인데 이 메인보드는 ${pm[1]}W${est ? '(추정)' : ''}까지만 공급합니다. 고부하에서 CPU가 최대 성능을 내지 못합니다.`);
@@ -1115,6 +1133,17 @@ const PCC = (() => {
       const speed = Number((spec(ram, '클럭-CL').match(/^(\d{4,5})/) || [])[1] || (ram.name.match(/-(\d{4,5})/) || [])[1] || 0);
       const maxSp = Number(spec(mb, '램 속도')) || 0;
       if (speed && maxSp && speed > maxSp) add('warn', '램 속도가 메인보드 최대보다 빠름', `램 ${speed}, 메인보드 최대 ${maxSp} → ${maxSp} 이하로 동작합니다.`);
+    }
+    // 램 이슈 '인텔 15세대 호환 X' + 15세대(LGA1851) CPU·메인보드 (1.1.24). '32GB 모델 인텔 15세대 호환 X'처럼 용량이 적힌 이슈는 그 용량일 때만
+    if (ram && ((cpu && cpuSocket(cpu.name) === '1851') || (mb && mbSocket(mb) === '1851'))) {
+      const optGb = Number((String(ramRow.opt || '').match(/(\d+)\s*GB/i) || [])[1] || 0);
+      for (const t of String(ram.issue || '').split(/\s*,\s*/)) {
+        const m = t.match(/^(?:(\d+)\s*GB\s*모델\s*)?인텔\s*15\s*세대\s*호환\s*X/i);
+        if (!m) continue;
+        if (m[1] && optGb && Number(m[1]) !== optGb) continue;
+        add(m[1] && !optGb ? 'warn' : 'bad', '램이 인텔 15세대(코어 울트라 200S)와 호환되지 않음',
+          `${ram.name}${m[1] ? ` ${m[1]}GB 모델` : ''}은 인텔 15세대 플랫폼에서 호환 문제가 보고된 제품입니다.${m[1] && !optGb ? ' 고른 용량을 확인해 주세요.' : ' 다른 램을 권장합니다.'}`);
+      }
     }
     // 케이스 ↔ 메인보드 규격
     if (cs && mb) {
@@ -2141,7 +2170,8 @@ const PCC = (() => {
         else if (k === '램 속도') v = v && v !== '-' ? unit(v, 'MT/s') + BIOS_MARK : v;
         else if (k === 'PCB') v = unit(v, '레이어');
         else if (/^PCIe 슬롯$/i.test(k)) v = v.replace(/\s*\[(\d)\]/g, ' ($1번 칸)');   // 시트의 칸 번호 [2] → (2번 칸)
-        else if (k === 'M.2') v = v.replace(/(^|,\s*)(\d+)\s*:\s*/g, '$1$2번 ').replace(/\s*\(SATA\)/gi, ' (SATA 겸용)');   // '1번 4.0 x4(SATA)' → '1번 4.0 x4 (SATA 겸용)' (예전 '1: ' 표기도)
+        else if (k === 'M.2') v = v.replace(/(^|,\s*)(\d+)\s*:\s*/g, '$1$2번 ').replace(/\s*\(SATA\)/gi, ' (SATA 겸용)')
+          .replace(/\s*\(뒤\)/g, ' (뒷면)').replace(/\s*\(DIMM\.2\)/gi, ' (DIMM.2 카드)').replace(/\s*\(확장카드\)/g, ' (확장 카드)').replace(/\s*\(램 옆\)/g, ' (램 옆)');   // '1번 4.0 x4(SATA)' → '1번 4.0 x4 (SATA 겸용)' (예전 '1: ' 표기도), 1.1.24: (뒤)·(DIMM.2)·(확장카드)·(램 옆) 띄어 쓰고 풀어 씀
         else if (k === 'x8/x8 지원' && v === '지원') {   // 듀얼 그래픽카드에 쓰는 두 슬롯(CPU 연결 5.0 x16 형태) 위치가 있으면 함께 표시
           const pc = String(((it.allSpecs || it.specs).find(([h]) => /^PCIe 슬롯$/i.test(h)) || [])[1] || '');
           const two = pc.split(/,\s*/).map(q => ({ m: q.match(/5\.0\s*x16(?:\s*\(@(\d+)\))?/i), n: (q.match(/\[(\d)\]/) || [])[1] })).filter(o => o.m && o.n && (!o.m[1] || o.m[1] === '8')).slice(0, 2);
