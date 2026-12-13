@@ -2520,7 +2520,7 @@ const PCC = (() => {
   // 스크립트 패치노트: 1.0 배포부터 기록 (판올림할 때 맨 위에 ['버전', '추가|수정|삭제', '내용'] 추가)
   const SCRIPT_NOTES = [
     ['1.1.24', '추가', "램 이슈 '인텔 15세대 호환 X' + 15세대(코어 울트라 200S) CPU·메인보드 조합 경고(용량이 적힌 이슈는 그 용량일 때만), 일시 품절로 제품 가격이 없는 튜닝램도 동일스펙 최저가로 계산(예: PNY DDR5-5600 CL46)"],
-    ['1.1.24', '변경', "공유 버튼을 '이미지 복사/저장'과 '링크로 공유'로 나눔, 화면 버튼 투명도 슬라이더를 오른쪽으로 갈수록 투명하게, 메인보드 최대 PPT보다 CPU 전력이 10W 또는 5% 이내로만 크면 경고하지 않음, 메인보드 'M.2 상세'의 (뒤)·(DIMM.2)·(확장카드) 표기를 (뒷면)·(DIMM.2 카드)·(확장 카드)로"],
+    ['1.1.24', '변경', "공유 버튼을 '이미지 복사/저장'과 '링크로 공유'로 나눔(저장한 견적 비교 화면 포함), 화면 버튼 투명도 슬라이더를 오른쪽으로 갈수록 투명하게, 메인보드 최대 PPT보다 CPU 전력이 10W 또는 5% 이내로만 크면 경고하지 않음, 메인보드 'M.2 상세'의 (뒤)·(DIMM.2)·(확장카드) 표기를 (뒷면)·(DIMM.2 카드)·(확장 카드)로"],
     ['1.1.24', '수정', "이름에 칩셋 같은 글자가 들어간 부품(예: ID-COOLING FROZN A620 PRO XE ARGB의 A620)을 메인보드로 잘못 짐작해 못 찾던 문제"],
     ['1.1.23', '변경', "메인보드 M.2를 두 줄로: 'M.2'는 속도별 개수 (예: 5.0 x4 2개, 4.0 x4 1개 (SATA 겸용 1개)), 'M.2 상세'는 위쪽 슬롯부터 순서"],
     ['1.1.22', '추가', "메인보드 M.2를 위쪽 슬롯부터 순서대로 표시 (예: 1번 5.0 x4, 2번 4.0 x4 (SATA 겸용)), 부품 검색에 'M.2 SATA 지원 슬롯 수' 항목 추가 (M.2 SATA SSD를 꽂을 수 있는 슬롯)"],
@@ -4691,7 +4691,8 @@ const PCC = (() => {
     controls.replaceChildren(el('div', { class: 'btnrow', style: 'align-items:center' },
       el('button', { class: 'btn ghost sm', text: '← 목록으로', onclick: () => { state.compare = null; render(); } }),
       el('button', { class: 'btn sm', text: '비교표 복사', title: '커뮤니티 글쓰기 편집기에 표로 붙여넣기', onclick: () => { copyText(compareText(items, stats), compareHtml(items, stats)); showToast('비교표를 복사했습니다.', 1800); } }),
-      el('button', { class: 'btn ghost sm', text: '이미지·링크', title: '견적 비교표·상세 스펙 비교를 이미지로 저장/복사하거나 링크로 공유', onclick: () => estShareMenu(items, stats) }),
+      el('button', { class: 'btn ghost sm', text: '이미지 복사/저장', title: '견적 비교표·상세 스펙 비교를 이미지로 저장/복사', onclick: () => estShareMenu(items, stats) }),
+      el('button', { class: 'btn ghost sm', text: '링크로 공유', title: '견적 비교표·상세 스펙 비교를 만료 없는 링크로', onclick: () => estShareMenu(items, stats, 'link') }),
       el('span', { class: 'hint', text: '초록색: 가장 좋은 값 · 굵은 글씨: 견적마다 다른 부품' })));
     const t = el('table', { class: 'cmp' });
     t.append(el('tr', {}, el('th', { text: '' }), ...items.map(s => el('th', { text: s.name }))));
@@ -4840,7 +4841,9 @@ const PCC = (() => {
     } catch (e) { /* 압축 실패 시 ?g= 그대로 */ }
     shareResult(url, copyText(url), 0, { title: '견적 비교 링크', note: '이 링크는 만료되지 않고, 열 때마다 최신 가격으로 비교표를 그립니다. 직접 입력한 가격은 담기지 않습니다.' });
   }
-  function estShareMenu(items, stats) {
+  // 저장한 견적 비교 공유 창 (1.1.24: '이미지 복사/저장'과 '링크로 공유'를 따로, mode 'link'면 링크만)
+  function estShareMenu(items, stats, mode) {
+    const link = mode === 'link', canCopy = !!(window.ClipboardItem && navigator.clipboard && navigator.clipboard.write) && !isTouch;
     const old = root.querySelector('.notes-modal'); if (old) old.remove();
     const close = () => m.remove();
     const specItems = estSpecItems(stats);
@@ -4848,16 +4851,19 @@ const PCC = (() => {
     const sec = (title, desc, ...btns) => el('div', { style: 'margin-bottom:12px' }, el('b', { text: title }), el('div', { class: 'hint', style: 'margin:2px 0 6px', text: desc }), el('div', { class: 'btnrow' }, ...btns));
     const m = el('div', { class: 'notes-modal', onclick: e => { if (e.target === m) close(); } },
       el('div', { class: 'notes-box' },
-        el('div', { class: 'notes-hd' }, el('b', { text: '견적 비교 이미지·링크' }), el('button', { class: 'x', text: '×', title: '닫기', onclick: close })),
-        el('div', { class: 'notes-list' },
+        el('div', { class: 'notes-hd' }, el('b', { text: link ? '견적 비교 링크로 공유' : '견적 비교 이미지 복사/저장' }), el('button', { class: 'x', text: '×', title: '닫기', onclick: close })),
+        link ? el('div', { class: 'notes-list' },
+          sec('견적 비교표', '견적별 부품·가격·평균 점수·호환성 (만료 없음, 열 때마다 지금 가격)',
+            act('링크 만들기', () => estCmpLink(items))),
+          sec('상세 스펙 비교', `견적에 들어 있는 부품 ${specItems.length}개를 분류별로 비교 (만료 없음)`,
+            act('링크 만들기', () => compareLink(specItems))))
+        : el('div', { class: 'notes-list' },
           sec('견적 비교표', '견적별 부품·가격·평균 점수·호환성',
-            act('이미지 저장', () => canvasOut(estCmpCanvas(items, stats), 'save', '견적비교', '견적 비교표')),
-            act('이미지 복사', () => canvasOut(estCmpCanvas(items, stats), 'copy', '견적비교', '견적 비교표'), true),
-            act('링크', () => estCmpLink(items), true)),
+            canCopy ? act('복사', () => canvasOut(estCmpCanvas(items, stats), 'copy', '견적비교', '견적 비교표'), true) : '',
+            act('저장', () => canvasOut(estCmpCanvas(items, stats), 'save', '견적비교', '견적 비교표'))),
           sec('상세 스펙 비교', `견적에 들어 있는 부품 ${specItems.length}개를 분류별로 비교` + (state.pcmpDiff ? ' (다른 항목만)' : ''),
-            act('이미지 저장', () => canvasOut(compareCanvas(specItems, !!state.pcmpDiff), 'save', '견적스펙비교', '상세 스펙 비교')),
-            act('이미지 복사', () => canvasOut(compareCanvas(specItems, !!state.pcmpDiff), 'copy', '견적스펙비교', '상세 스펙 비교'), true),
-            act('링크', () => compareLink(specItems), true)),
+            canCopy ? act('복사', () => canvasOut(compareCanvas(specItems, !!state.pcmpDiff), 'copy', '견적스펙비교', '상세 스펙 비교'), true) : '',
+            act('저장', () => canvasOut(compareCanvas(specItems, !!state.pcmpDiff), 'save', '견적스펙비교', '상세 스펙 비교'))),
           el('label', { class: 'hint', style: 'display:flex;gap:6px;align-items:center' },
             (() => { const cb = el('input', { type: 'checkbox' }); cb.checked = !!state.pcmpDiff; cb.addEventListener('change', () => { state.pcmpDiff = cb.checked; close(); estShareMenu(items, stats); }); return cb; })(),
             '상세 스펙 비교는 견적마다 다른 항목만')))) ;
