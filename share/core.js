@@ -775,10 +775,16 @@ const PCC = (() => {
     return hit ? { chip: hit[0], w: hit[1], est: !!hit[2], maker: /^RX/.test(hit[0]) ? 'AMD' : 'NVIDIA' } : null;
   };
   const PSU_SIZES = [450, 500, 550, 600, 650, 700, 750, 800, 850, 1000, 1200, 1300, 1500, 1600, 2000];
-  const fanCount = s => { const t = String(s || ''); if (/^\s*(x|없음|-)?\s*$/i.test(t)) return 0; return [...t.matchAll(/\*\s*(\d+)/g)].reduce((a, m) => a + Number(m[1]), 0); };
+  const fanCount = s => { const t = String(s || ''); if (/^\s*(x|없음|-)?\s*$/i.test(t)) return 0; return [...t.matchAll(/\*\s*(\d+)\s*(?:\([^)]*\)\s*)?(?:\*\s*(\d+))?/g)].reduce((a, m) => a + Number(m[1]) * Number(m[2] || 1), 0); };   // '120mm*3(일체형)*2' = 3연팬 2세트 = 6개
   // 시스템팬 실제 장수: 개수 × 옵션 팩 수('3팩' → 3)
   const fanPack = opt => Number((String(opt || '').match(/(\d+)\s*팩/) || [])[1] || 1);
   const fanUnits = r => (r.count || 1) * fanPack(r.opt);
+  // 팬갈이: 케이스 기본 팬 중 남겨 쓰는 개수 (케이스를 바꾸면 다시 전부 사용으로)
+  function caseKeepOf(cs, all, opt) {
+    if (!cs || !opt) return all;
+    if (opt.caseKeep != null && opt.caseKeepFor === cs.name) return Math.max(0, Math.min(all, Math.round(Number(opt.caseKeep) || 0)));
+    return opt.noCaseFans ? 0 : all;
+  }
   function psuCalc(rows, opt) {
     opt = opt || {};
     const one = cat => rows.find(r => r.it && r.it.cat === cat);
@@ -813,10 +819,12 @@ const PCC = (() => {
         if (m) { const z = Number(m[1]); coolFans = { 120: 1, 140: 1, 240: 2, 280: 2, 360: 3, 420: 3, 480: 4 }[z]; coolNote = ', 팬 미포함 → 라디 크기만큼 단 기준'; }
       }
     }
-    const caseFans = caseR && !opt.noCaseFans ? fanCount(spec(caseR.it, '기본 제공 팬')) : 0;   // 1.1.25: 팬갈이로 케이스 기본 팬을 떼면 0
+    // 1.1.25: 팬갈이 = '케이스 기본 팬 N개 중 몇 개 사용'(opt.caseKeep, 고를 때의 케이스 이름 opt.caseKeepFor와 같을 때만)
+    const caseAll = caseR ? fanCount(spec(caseR.it, '기본 제공 팬')) : 0;
+    const caseFans = caseKeepOf(caseR && caseR.it, caseAll, opt);
     const sysFans = rows.filter(r => r.it && r.it.cat === '시스템팬').reduce((a, r) => a + fanUnits(r), 0);   // 견적에 담은 시스템팬
     const extra = Math.round(Number(opt.fans) || 0), fans = Math.max(0, coolFans + caseFans + sysFans + extra);
-    if (fans) parts.push(['팬', fans * PSU_W.fan, `${fans}개 × ${PSU_W.fan}W (쿨러 ${coolFans}${coolNote} · 케이스 기본 ${opt.noCaseFans ? '0 (뗌)' : caseFans}${sysFans ? ` · 시스템팬 ${sysFans}` : ''}${extra ? ` · 추가 ${extra > 0 ? '+' : ''}${extra}` : ''})`]);
+    if (fans) parts.push(['팬', fans * PSU_W.fan, `${fans}개 × ${PSU_W.fan}W (쿨러 ${coolFans}${coolNote} · 케이스 기본 ${caseFans < caseAll ? `${caseFans}/${caseAll}` : caseFans}${sysFans ? ` · 시스템팬 ${sysFans}` : ''}${extra ? ` · 추가 ${extra > 0 ? '+' : ''}${extra}` : ''})`]);
     if (pump) parts.push(['수랭 펌프', PSU_W.pump, '']);
     const hdd = Math.max(0, Math.round(Number(opt.hdd) || 0));
     if (hdd) parts.push(['HDD', hdd * PSU_W.hdd, `${hdd}개 × ${PSU_W.hdd}W`]);
@@ -1358,7 +1366,7 @@ const PCC = (() => {
         const pos = ['전면', '상단', '후면', '하단', '측면'];
         const cap = { 120: n(spec(cs, '120mm 팬 장착 수')), 140: n(spec(cs, '140mm 팬 장착 수')) };
         const total = pos.reduce((a, p) => a + Math.max(n(spec(cs, p + ' 120mm 팬')), n(spec(cs, p + ' 140mm 팬'))), 0);
-        const def = opt && opt.psu && opt.psu.noCaseFans ? 0 : n(spec(cs, '기본 팬 개수'));   // 1.1.25: 파워 계산에서 '케이스 기본 팬 뗌'(팬갈이)을 체크하면 기본 팬은 빼고 셈
+        const def = caseKeepOf(cs, n(spec(cs, '기본 팬 개수')), opt && opt.psu);   // 1.1.25: 파워 계산에서 남길 기본 팬 수를 정하면(팬갈이) 그만큼만 셈
         const lack = Object.entries(bySize).filter(([z, k]) => (z === '120' || z === '140') && k > cap[z]);
         const odd = Object.keys(bySize).filter(z => z !== '120' && z !== '140');
         if (lack.length) add('bad', '케이스에 시스템팬 자리가 부족함', lack.map(([z, k]) => `${z}mm 팬 ${k}개, 케이스 ${z}mm 자리 ${cap[z]}개`).join(' / '));
@@ -1371,7 +1379,7 @@ const PCC = (() => {
         const heads = n(spec(mb, '팬헤더 수')), argbH = n(spec(mb, 'ARGB 헤더 수'));
         // 데이지체인 팬은 한 묶음(줄)당 헤더 1개, 아니면 팬마다 1개 + CPU 쿨러 1개 + 수랭 펌프 1개
         //   1.1.25: 무선 팬(리안리 UNI FAN Wireless 등)은 무선 컨트롤러로 연결해 메인보드 헤더를 쓰지 않음
-        const need = fanRows.reduce((a, r) => a + (/wireless|무선/i.test(r.it.name) ? 0 : /데이지체인/.test(spec(r.it, '부가기능')) ? (r.count || 1) : fanUnits(r)), 0) + (cool ? 1 : 0) + (radFans ? 1 : 0);
+        const need = fanRows.reduce((a, r) => a + (/데이지체인/.test(spec(r.it, '부가기능')) ? (r.count || 1) : fanUnits(r)), 0) + (cool ? 1 : 0) + (radFans ? 1 : 0);
         if (heads && need > heads) {
           if (fanHub) add('note', `팬 헤더 ${heads}개보다 연결할 팬이 많음 (팬 허브 사용)`, `${hubOpt ? '팬 컨트롤러(허브)' : '케이스 팬 허브'}로 연결하면 됩니다. 필요 헤더 약 ${need}개 (CPU 쿨러·펌프 포함)`);
           else add('warn', '메인보드 팬 헤더 부족', `필요 약 ${need}개 (시스템팬·CPU 쿨러${radFans ? '·펌프' : ''}), 메인보드 팬 헤더 ${heads}개 → 팬 분배(Y자) 케이블이나 팬 허브가 필요합니다.`);
@@ -1944,8 +1952,10 @@ const PCC = (() => {
     }
     const df = sv(it, '기본 제공 팬');
     if (df) {
-      const fans = [...df.matchAll(/(\d+)\s*mm(R?)\s*\*\s*(\d*)/g)];
-      const n = fans.reduce((s, m) => s + Number(m[3] || 1), 0), r = fans.filter(m => m[2]).reduce((s, m) => s + Number(m[3] || 1), 0);
+      // '120mm*3(일체형)*2'처럼 일체형 묶음이 여러 세트면 곱함 (1.1.25)
+      const fans = [...df.matchAll(/(\d+)\s*mm(R?)\s*\*\s*(\d*)\s*(?:\([^)]*\)\s*)?(?:\*\s*(\d+))?/g)];
+      const cnt = m => Number(m[3] || 1) * Number(m[4] || 1);
+      const n = fans.reduce((s, m) => s + cnt(m), 0), r = fans.filter(m => m[2]).reduce((s, m) => s + cnt(m), 0);
       putAfter(it, '기본 제공 팬', [['기본 팬 개수', /^X$/i.test(df) ? '0개' : n + '개'], ['리버스팬 개수', r + '개'], ['기본 팬 크기', fans.length ? Math.max(...fans.map(m => Number(m[1]))) + 'mm' : ''], ['팬 MOLEX 연결', /MOLEX/i.test(df) ? '예' : '아니오']]);
     }
     // 위치마다 '200mm*2, 140mm*3, 120mm*4'는 크기 중 하나를 고르는 값 → 크기끼리 더하지 않고 크기별로 위치를 더함
@@ -2299,6 +2309,6 @@ const PCC = (() => {
     for (let i = 0; i < 5; i++) { s = A[n % 62] + s; n = Math.floor(n / 62); }
     return s + A[h2 % 62];
   }
-  return { compareRows, partId, specPairsFor, ramCapText, SPEC_KEYS, BIOS_MARK, SHEET_ID, SUMMARY_TAB, PARTS, GPU_CHIP_ORDER, gpuChipRank, pkgSticks, sticksFor, FIELD_META, rankOf, ramCapView, coolerSocketOk, m2Heatsinks, laneClass, chipRank, LANE_ORDER, askSpec, averageScores, checkBuild, psuCalc, psuTier, psuWatt, gpuPsuRec, PSU_W, mbForm, isPkg, ramPack, PKG_STICKS, cpuSocket, radFits, psuEps, psuPcie, fetchAll, buildDb, search, parseCsv, num, matchText, matchLine, parseLine, looksLikePart, wordsToText };
+  return { compareRows, partId, specPairsFor, ramCapText, SPEC_KEYS, BIOS_MARK, SHEET_ID, SUMMARY_TAB, PARTS, GPU_CHIP_ORDER, gpuChipRank, pkgSticks, sticksFor, FIELD_META, rankOf, ramCapView, coolerSocketOk, m2Heatsinks, laneClass, chipRank, LANE_ORDER, askSpec, averageScores, checkBuild, psuCalc, caseKeepOf, psuTier, psuWatt, gpuPsuRec, PSU_W, mbForm, isPkg, ramPack, PKG_STICKS, cpuSocket, radFits, psuEps, psuPcie, fetchAll, buildDb, search, parseCsv, num, matchText, matchLine, parseLine, looksLikePart, wordsToText };
 })();
 
