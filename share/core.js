@@ -813,10 +813,10 @@ const PCC = (() => {
         if (m) { const z = Number(m[1]); coolFans = { 120: 1, 140: 1, 240: 2, 280: 2, 360: 3, 420: 3, 480: 4 }[z]; coolNote = ', 팬 미포함 → 라디 크기만큼 단 기준'; }
       }
     }
-    const caseFans = caseR ? fanCount(spec(caseR.it, '기본 제공 팬')) : 0;
+    const caseFans = caseR && !opt.noCaseFans ? fanCount(spec(caseR.it, '기본 제공 팬')) : 0;   // 1.1.25: 팬갈이로 케이스 기본 팬을 떼면 0
     const sysFans = rows.filter(r => r.it && r.it.cat === '시스템팬').reduce((a, r) => a + fanUnits(r), 0);   // 견적에 담은 시스템팬
     const extra = Math.round(Number(opt.fans) || 0), fans = Math.max(0, coolFans + caseFans + sysFans + extra);
-    if (fans) parts.push(['팬', fans * PSU_W.fan, `${fans}개 × ${PSU_W.fan}W (쿨러 ${coolFans}${coolNote} · 케이스 기본 ${caseFans}${sysFans ? ` · 시스템팬 ${sysFans}` : ''}${extra ? ` · 추가 ${extra > 0 ? '+' : ''}${extra}` : ''})`]);
+    if (fans) parts.push(['팬', fans * PSU_W.fan, `${fans}개 × ${PSU_W.fan}W (쿨러 ${coolFans}${coolNote} · 케이스 기본 ${opt.noCaseFans ? '0 (뗌)' : caseFans}${sysFans ? ` · 시스템팬 ${sysFans}` : ''}${extra ? ` · 추가 ${extra > 0 ? '+' : ''}${extra}` : ''})`]);
     if (pump) parts.push(['수랭 펌프', PSU_W.pump, '']);
     const hdd = Math.max(0, Math.round(Number(opt.hdd) || 0));
     if (hdd) parts.push(['HDD', hdd * PSU_W.hdd, `${hdd}개 × ${PSU_W.hdd}W`]);
@@ -1358,7 +1358,7 @@ const PCC = (() => {
         const pos = ['전면', '상단', '후면', '하단', '측면'];
         const cap = { 120: n(spec(cs, '120mm 팬 장착 수')), 140: n(spec(cs, '140mm 팬 장착 수')) };
         const total = pos.reduce((a, p) => a + Math.max(n(spec(cs, p + ' 120mm 팬')), n(spec(cs, p + ' 140mm 팬'))), 0);
-        const def = n(spec(cs, '기본 팬 개수'));
+        const def = opt && opt.psu && opt.psu.noCaseFans ? 0 : n(spec(cs, '기본 팬 개수'));   // 1.1.25: 파워 계산에서 '케이스 기본 팬 뗌'(팬갈이)을 체크하면 기본 팬은 빼고 셈
         const lack = Object.entries(bySize).filter(([z, k]) => (z === '120' || z === '140') && k > cap[z]);
         const odd = Object.keys(bySize).filter(z => z !== '120' && z !== '140');
         if (lack.length) add('bad', '케이스에 시스템팬 자리가 부족함', lack.map(([z, k]) => `${z}mm 팬 ${k}개, 케이스 ${z}mm 자리 ${cap[z]}개`).join(' / '));
@@ -1370,7 +1370,8 @@ const PCC = (() => {
       if (mb) {
         const heads = n(spec(mb, '팬헤더 수')), argbH = n(spec(mb, 'ARGB 헤더 수'));
         // 데이지체인 팬은 한 묶음(줄)당 헤더 1개, 아니면 팬마다 1개 + CPU 쿨러 1개 + 수랭 펌프 1개
-        const need = fanRows.reduce((a, r) => a + (/데이지체인/.test(spec(r.it, '부가기능')) ? (r.count || 1) : fanUnits(r)), 0) + (cool ? 1 : 0) + (radFans ? 1 : 0);
+        //   1.1.25: 무선 팬(리안리 UNI FAN Wireless 등)은 무선 컨트롤러로 연결해 메인보드 헤더를 쓰지 않음
+        const need = fanRows.reduce((a, r) => a + (/wireless|무선/i.test(r.it.name) ? 0 : /데이지체인/.test(spec(r.it, '부가기능')) ? (r.count || 1) : fanUnits(r)), 0) + (cool ? 1 : 0) + (radFans ? 1 : 0);
         if (heads && need > heads) {
           if (fanHub) add('note', `팬 헤더 ${heads}개보다 연결할 팬이 많음 (팬 허브 사용)`, `${hubOpt ? '팬 컨트롤러(허브)' : '케이스 팬 허브'}로 연결하면 됩니다. 필요 헤더 약 ${need}개 (CPU 쿨러·펌프 포함)`);
           else add('warn', '메인보드 팬 헤더 부족', `필요 약 ${need}개 (시스템팬·CPU 쿨러${radFans ? '·펌프' : ''}), 메인보드 팬 헤더 ${heads}개 → 팬 분배(Y자) 케이블이나 팬 허브가 필요합니다.`);
