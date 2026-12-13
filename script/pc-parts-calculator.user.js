@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기
 // @namespace    https://docs.google.com/spreadsheets/d/1BzS5KSx11k-oaLxc37x33lahjWviZfCqObnbBw54D0I
-// @version      1.1.24
+// @version      1.1.25
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
 // @license      MIT
 // @match        *://*/*
@@ -887,10 +887,10 @@ const PCC = (() => {
         if (m) { const z = Number(m[1]); coolFans = { 120: 1, 140: 1, 240: 2, 280: 2, 360: 3, 420: 3, 480: 4 }[z]; coolNote = ', 팬 미포함 → 라디 크기만큼 단 기준'; }
       }
     }
-    const caseFans = caseR ? fanCount(spec(caseR.it, '기본 제공 팬')) : 0;
+    const caseFans = caseR && !opt.noCaseFans ? fanCount(spec(caseR.it, '기본 제공 팬')) : 0;   // 1.1.25: 팬갈이로 케이스 기본 팬을 떼면 0
     const sysFans = rows.filter(r => r.it && r.it.cat === '시스템팬').reduce((a, r) => a + fanUnits(r), 0);   // 견적에 담은 시스템팬
     const extra = Math.round(Number(opt.fans) || 0), fans = Math.max(0, coolFans + caseFans + sysFans + extra);
-    if (fans) parts.push(['팬', fans * PSU_W.fan, `${fans}개 × ${PSU_W.fan}W (쿨러 ${coolFans}${coolNote} · 케이스 기본 ${caseFans}${sysFans ? ` · 시스템팬 ${sysFans}` : ''}${extra ? ` · 추가 ${extra > 0 ? '+' : ''}${extra}` : ''})`]);
+    if (fans) parts.push(['팬', fans * PSU_W.fan, `${fans}개 × ${PSU_W.fan}W (쿨러 ${coolFans}${coolNote} · 케이스 기본 ${opt.noCaseFans ? '0 (뗌)' : caseFans}${sysFans ? ` · 시스템팬 ${sysFans}` : ''}${extra ? ` · 추가 ${extra > 0 ? '+' : ''}${extra}` : ''})`]);
     if (pump) parts.push(['수랭 펌프', PSU_W.pump, '']);
     const hdd = Math.max(0, Math.round(Number(opt.hdd) || 0));
     if (hdd) parts.push(['HDD', hdd * PSU_W.hdd, `${hdd}개 × ${PSU_W.hdd}W`]);
@@ -1432,7 +1432,7 @@ const PCC = (() => {
         const pos = ['전면', '상단', '후면', '하단', '측면'];
         const cap = { 120: n(spec(cs, '120mm 팬 장착 수')), 140: n(spec(cs, '140mm 팬 장착 수')) };
         const total = pos.reduce((a, p) => a + Math.max(n(spec(cs, p + ' 120mm 팬')), n(spec(cs, p + ' 140mm 팬'))), 0);
-        const def = n(spec(cs, '기본 팬 개수'));
+        const def = opt && opt.psu && opt.psu.noCaseFans ? 0 : n(spec(cs, '기본 팬 개수'));   // 1.1.25: 파워 계산에서 '케이스 기본 팬 뗌'(팬갈이)을 체크하면 기본 팬은 빼고 셈
         const lack = Object.entries(bySize).filter(([z, k]) => (z === '120' || z === '140') && k > cap[z]);
         const odd = Object.keys(bySize).filter(z => z !== '120' && z !== '140');
         if (lack.length) add('bad', '케이스에 시스템팬 자리가 부족함', lack.map(([z, k]) => `${z}mm 팬 ${k}개, 케이스 ${z}mm 자리 ${cap[z]}개`).join(' / '));
@@ -1444,7 +1444,8 @@ const PCC = (() => {
       if (mb) {
         const heads = n(spec(mb, '팬헤더 수')), argbH = n(spec(mb, 'ARGB 헤더 수'));
         // 데이지체인 팬은 한 묶음(줄)당 헤더 1개, 아니면 팬마다 1개 + CPU 쿨러 1개 + 수랭 펌프 1개
-        const need = fanRows.reduce((a, r) => a + (/데이지체인/.test(spec(r.it, '부가기능')) ? (r.count || 1) : fanUnits(r)), 0) + (cool ? 1 : 0) + (radFans ? 1 : 0);
+        //   1.1.25: 무선 팬(리안리 UNI FAN Wireless 등)은 무선 컨트롤러로 연결해 메인보드 헤더를 쓰지 않음
+        const need = fanRows.reduce((a, r) => a + (/wireless|무선/i.test(r.it.name) ? 0 : /데이지체인/.test(spec(r.it, '부가기능')) ? (r.count || 1) : fanUnits(r)), 0) + (cool ? 1 : 0) + (radFans ? 1 : 0);
         if (heads && need > heads) {
           if (fanHub) add('note', `팬 헤더 ${heads}개보다 연결할 팬이 많음 (팬 허브 사용)`, `${hubOpt ? '팬 컨트롤러(허브)' : '케이스 팬 허브'}로 연결하면 됩니다. 필요 헤더 약 ${need}개 (CPU 쿨러·펌프 포함)`);
           else add('warn', '메인보드 팬 헤더 부족', `필요 약 ${need}개 (시스템팬·CPU 쿨러${radFans ? '·펌프' : ''}), 메인보드 팬 헤더 ${heads}개 → 팬 분배(Y자) 케이블이나 팬 허브가 필요합니다.`);
@@ -2519,6 +2520,8 @@ const PCC = (() => {
   const NOTES_SHEET_URL = 'https://docs.google.com/spreadsheets/d/' + PCC.SHEET_ID + '/htmlview?gid=1908038046';   // 보기 전용 (편집 권한 요청 버튼 안 뜸)
   // 스크립트 패치노트: 1.0 배포부터 기록 (판올림할 때 맨 위에 ['버전', '추가|수정|삭제', '내용'] 추가)
   const SCRIPT_NOTES = [
+    ['1.1.25', '수정', "메인보드 팬 헤더 부족 판단에서 무선 팬(리안리 UNI FAN Wireless 등)은 헤더를 쓰지 않는 것으로 셈"],
+    ['1.1.25', '변경', "파워 계산: 견적에 담은 시스템팬은 자동으로 세고, 시스템팬을 담으면 칸 이름이 '그 외 추가 팬'(견적에 없는 팬만), 팬갈이용 '케이스 기본 팬 뗌' 체크 추가(체크하면 케이스 팬 자리 판단에서도 기본 팬을 뺌)"],
     ['1.1.24', '추가', "램 이슈 '인텔 15세대 호환 X' + 15세대(코어 울트라 200S) CPU·메인보드 조합 경고(용량이 적힌 이슈는 그 용량일 때만), 일시 품절로 제품 가격이 없는 튜닝램도 동일스펙 최저가로 계산(예: PNY DDR5-5600 CL46)"],
     ['1.1.24', '변경', "공유 버튼을 '이미지 복사/저장'과 '링크로 공유'로 나눔(저장한 견적 비교 화면 포함), 화면 버튼 투명도 슬라이더를 오른쪽으로 갈수록 투명하게, 메인보드 최대 PPT보다 CPU 전력이 10W 또는 5% 이내로만 크면 경고하지 않음, 메인보드 'M.2 상세'의 (뒤)·(DIMM.2)·(확장카드) 표기를 (뒷면)·(DIMM.2 카드)·(확장 카드)로"],
     ['1.1.24', '수정', "이름에 칩셋 같은 글자가 들어간 부품(예: ID-COOLING FROZN A620 PRO XE ARGB의 A620)을 메인보드로 잘못 짐작해 못 찾던 문제"],
@@ -5102,7 +5105,7 @@ const PCC = (() => {
   }
   // 파워 계산기: 예상 최대 소비 전력 + 세 단계 용량(사용 가능·권장·스윗스팟) + 담은 파워 판정
   function renderPower() {
-    const po = build.psu = build.psu || { fans: 0, hdd: 0, gpuMax: false };
+    const po = build.psu = build.psu || { fans: 0, hdd: 0, gpuMax: false, noCaseFans: false };
     const rows = checkRows(), pc = PCC.psuCalc(rows, po);
     if (!pc.ready) return null;
     const psuR = rows.find(r => r.it.cat === '파워서플라이');
@@ -5138,11 +5141,17 @@ const PCC = (() => {
     const caseFans = caseR ? ((spec(caseR.it, '기본 제공 팬').match(/\*\s*\d+/g) || []).reduce((a, x) => a + Number(x.replace(/\D/g, '')), 0)) : 0;
     const gChk = el('input', { type: 'checkbox' }); gChk.checked = !!po.gpuMax;
     gChk.addEventListener('change', () => { po.gpuMax = gChk.checked; saveBuild(); render(); });
+    // 1.1.25: 견적에 담은 시스템팬은 자동으로 셈 → 칸은 '그 외 추가 팬'(견적에 없는 팬), 팬갈이는 '케이스 기본 팬 뗌' 체크
+    const sysN = rows.filter(r => r.it.cat === '시스템팬').reduce((a, r) => a + (r.count || 1) * Number((String(r.opt || '').match(/(\d+)\s*팩/) || [])[1] || 1), 0);
+    const nChk = el('input', { type: 'checkbox' }); nChk.checked = !!po.noCaseFans;
+    nChk.addEventListener('change', () => { po.noCaseFans = nChk.checked; if (po.noCaseFans && po.fans < 0) po.fans = 0; saveBuild(); render(); });
     box.append(el('div', { class: 'popts' },
-      el('label', {}, '추가 팬 ', num('fans', -caseFans), '개'),
+      el('label', {}, sysN ? '그 외 추가 팬 ' : '추가 팬 ', num('fans', po.noCaseFans ? 0 : -caseFans), '개'),
       el('label', {}, 'HDD ', num('hdd', 0), '개'),
-      el('label', {}, gChk, ' 그래픽카드 최대 제한 전력 기준')));
-    box.append(el('div', { class: 'hint', text: `팬갈이를 하면 추가 팬 수 = 총 장착할 팬 개수 − 케이스 기본 팬 개수(${caseFans}개)로 넣어 주세요. 기본 팬을 떼면 음수도 됩니다.` }),
+      el('label', {}, gChk, ' 그래픽카드 최대 제한 전력 기준'),
+      caseFans ? el('label', {}, nChk, ` 케이스 기본 팬(${caseFans}개) 뗌 (팬갈이)`) : ''));
+    box.append(el('div', { class: 'hint', text: sysN ? `견적에 담은 시스템팬 ${sysN}개는 자동으로 들어갑니다. '그 외 추가 팬'에는 견적에 없는 팬만 넣어 주세요.` : `시스템팬을 견적에 담으면 자동으로 셉니다. 견적에 없는 팬은 '추가 팬'에 넣어 주세요.` }),
+      el('div', { class: 'hint', text: `팬갈이를 하면 '케이스 기본 팬 뗌'을 체크하세요. 기본 팬 일부만 떼면 추가 팬에 음수로 넣어도 됩니다.` }),
       el('div', { class: 'hint', text: '팬 미포함 수랭 쿨러는 라디에이터 크기만큼 팬을 단 기준(360 → 3개)으로 셉니다.' }));
     return box;
   }
