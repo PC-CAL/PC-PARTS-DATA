@@ -150,7 +150,7 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
-      # 차단이면 새 실행을 띄움 (새 러너 = 대개 새 IP·다른 클라우드). 최대 10번
+      # 차단이면 새 실행을 띄움 (새 러너 = 대개 새 IP·다른 클라우드). 최대 50번
       - name: 차단 → 새 IP로 다시 시도
         if: always() && steps.crawl.outputs.blocked == '1'
         env:
@@ -159,7 +159,7 @@ jobs:
           ATTEMPT: ${{ github.event.inputs.attempt || '1' }}
           CATEGORIES: ${{ github.event.inputs.categories }}
         run: |
-          max=10
+          max=50
           if [ "$ATTEMPT" -ge "$max" ]; then echo "차단 재시도 ${max}번 모두 실패 → 다음 예약 실행 때 다시"; exit 1; fi
           next=$((ATTEMPT + 1))
           gh workflow run crawl.yml -R "$REPO" --ref main -f attempt="$next" -f categories="$CATEGORIES"
