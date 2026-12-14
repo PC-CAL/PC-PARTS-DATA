@@ -27,6 +27,11 @@
 // @run-at       document-idle
 // ==/UserScript==
 
+// ===== 웹 버전(pc-cal.github.io/PC-PARTS-DATA/app/): 이 파일을 그대로 불러와 실행 (1.1.25) =====
+// 웹 페이지가 넣은 <script data-pcc-site-run>로 실행됐으면 웹 버전. 웹 페이지에 설치된 스크립트(탬퍼몽키 등)가 또 뜨면 그쪽은 물러남
+const __pccSiteRun = !!(document.currentScript && document.currentScript.dataset && document.currentScript.dataset.pccSiteRun);
+const __pccSitePage = document.documentElement.dataset.pccSite === '1';
+
 // ===== 호환층: iOS Safari 'Userscripts' 앱처럼 GM.*(비동기)만 있는 환경에서도 동작 =====
 // Tampermonkey·AdGuard처럼 GM_* 가 있으면 그대로 쓰고, 없으면 시작할 때 저장값을 한 번에 읽어 두고(메모리) 저장은 GM.setValue로 함
 const __pccGM = (() => {
@@ -56,7 +61,10 @@ const __pccGM = (() => {
     getValue: old.get || ((k, d) => hasNew ? (k in cache ? cache[k] : d) : ls.get(k, d)),
     setValue: old.set || ((k, v) => { if (hasNew) { cache[k] = v; try { g.setValue(k, v); } catch (e) {} } else ls.set(k, v); }),
     xhr: old.xhr || (typeof g.xmlHttpRequest === 'function' ? (d => g.xmlHttpRequest(d)) : (d => {   // 둘 다 없으면 fetch (같은 출처·CORS 허용 주소만)
-      fetch(d.url, { method: d.method || 'GET' }).then(async r => {
+      const o = { method: d.method || 'GET' };
+      if (d.data != null) o.body = d.data;
+      if (d.headers) o.headers = d.headers;
+      fetch(d.url, o).then(async r => {
         const resp = d.responseType === 'blob' ? await r.blob() : await r.text();
         d.onload && d.onload({ status: r.status, response: resp, responseText: typeof resp === 'string' ? resp : '' });
       }).catch(e => d.onerror && d.onerror(e));
@@ -68,6 +76,7 @@ const __pccGM = (() => {
 })();
 
 (async () => {
+if (__pccSitePage && !__pccSiteRun) return;   // 웹 버전 페이지에서는 설치된 스크립트 대신 페이지가 불러온 최신본만 동작
 await __pccGM.ready;
 const GM_getValue = __pccGM.getValue, GM_setValue = __pccGM.setValue, GM_xmlhttpRequest = __pccGM.xhr,
   GM_setClipboard = __pccGM.clip, GM_registerMenuCommand = __pccGM.menu, GM_info = __pccGM.info;
@@ -2531,6 +2540,7 @@ const PCC = (() => {
   // 스크립트 패치노트: 1.0 배포부터 기록 (판올림할 때 맨 위에 ['버전', '추가|수정|삭제', '내용'] 추가)
   const SCRIPT_NOTES = [
     ['1.1.25', '수정', "케이스 기본 팬이 '120mm*3(일체형)*2'처럼 일체형 묶음 여러 세트로 적힌 경우 팬 개수를 잘못 세던 문제 (예: DAVEN D7 Mesh 세븐팬 4개·6개 → 7개)"],
+    ['1.1.25', '추가', "설치 없이 쓰는 웹 버전: pc-cal.github.io/PC-PARTS-DATA/app/ (스크립트와 같은 파일로 동작해 기능이 같음, 판매 페이지 OCR 대신 사양표 이미지 붙여넣기·올리기 사용, 저장 견적은 브라우저별로 따로)"],
     ['1.1.25', '변경', "파워 계산: 견적에 담은 시스템팬은 자동으로 세고, 시스템팬을 담으면 칸 이름이 '그 외 추가 팬'(견적에 없는 팬만), 팬갈이는 '케이스 기본 팬 N개 중 몇 개 사용' 칸 하나로 정리(추가 팬 음수 입력 없앰, 예전에 음수로 넣은 값은 자동으로 옮김, 케이스 팬 자리 판단에도 반영)"],
     ['1.1.24', '추가', "램 이슈 '인텔 15세대 호환 X' + 15세대(코어 울트라 200S) CPU·메인보드 조합 경고(용량이 적힌 이슈는 그 용량일 때만), 일시 품절로 제품 가격이 없는 튜닝램도 동일스펙 최저가로 계산(예: PNY DDR5-5600 CL46)"],
     ['1.1.24', '변경', "공유 버튼을 '이미지 복사/저장'과 '링크로 공유'로 나눔(저장한 견적 비교 화면 포함), 화면 버튼 투명도 슬라이더를 오른쪽으로 갈수록 투명하게, 메인보드 최대 PPT보다 CPU 전력이 10W 또는 5% 이내로만 크면 경고하지 않음, 메인보드 'M.2 상세'의 (뒤)·(DIMM.2)·(확장카드) 표기를 (뒷면)·(DIMM.2 카드)·(확장 카드)로"],
@@ -2671,6 +2681,7 @@ const PCC = (() => {
   // ----- 화면 틀 -----
   const host = document.createElement('div');
   host.id = 'pcc-host';
+  if (__pccSiteRun) { const old = document.getElementById('pcc-host'); if (old) old.remove(); }   // 웹 버전: 먼저 뜬 설치 스크립트 화면은 치움
   const root = host.attachShadow({ mode: 'open' });
   // 유튜브처럼 Trusted Types를 쓰는 사이트는 innerHTML에 글자를 바로 넣으면 막힘 → 이 스크립트 전용 정책으로 감싸서 넣음
   // (정책 이름이 막힌 사이트는 예전처럼 그대로 시도. 사이트 전체에 영향을 주는 'default' 정책은 만들지 않음)
@@ -4917,7 +4928,7 @@ const PCC = (() => {
     fileIn.addEventListener('change', () => { if (fileIn.files[0]) openCrop(fileIn.files[0]); fileIn.value = ''; });
     const ocrBar = el('div', { class: 'ocrbar' },
       el('span', { class: 'hint', text: '이미지로 읽기:' }),
-      el('button', { class: 'btn ghost sm', text: '페이지 이미지 고르기', onclick: pickPageImage }),
+      __pccSiteRun ? '' : el('button', { class: 'btn ghost sm', text: '페이지 이미지 고르기', onclick: pickPageImage }),   // 웹 버전엔 고를 판매 페이지 이미지가 없음
       el('button', { class: 'btn ghost sm', text: '이미지 파일', onclick: () => fileIn.click() }),
       ocrShots.length ? el('button', { class: 'btn ghost sm', text: `선택한 이미지${ocrShots.length > 1 ? ' (' + ocrShots.length + ')' : ''}`, title: '이 페이지에서 OCR에 넣은 이미지 (다른 페이지로 가거나 새로고침하면 사라짐)', onclick: () => openShots() }) : '',
       el('span', { class: 'hint onlymouse', text: '또는 캡처(Win+Shift+S) 후 여기서 Ctrl+V' }),
@@ -5301,6 +5312,10 @@ const PCC = (() => {
   }
 
   (document.body || document.documentElement).append(host);
+  if (__pccSiteRun) {   // 웹 버전: 넓은 화면에서는 가운데에 넓게, 열자마자 계산기 화면
+    root.append(el('style', { text: '@media (min-width: 900px) { .panel { width: 860px; right: calc((100vw - 860px) / 2); box-shadow: 0 0 24px rgba(0,0,0,.18); } }' }));
+    openPanel();
+  }
   applyFab();
   if (HAS_MENU) {
     GM_registerMenuCommand('부품 계산기 열기/닫기', togglePanel);
