@@ -15,9 +15,14 @@ on:
         description: '일부만 돌릴 때 카테고리 이름 (쉼표로 구분, 비우면 전체)'
         required: false
         default: ''
+      attempt:
+        description: '차단 재시도 순번 (자동으로 채워짐, 직접 실행할 때는 비워 두세요)'
+        required: false
+        default: '1'
 
 permissions:
   contents: write
+  actions: write   # 차단되면 새 실행(새 러너·새 IP)을 띄우기 위해
 
 concurrency:
   group: danawa-crawl
@@ -65,17 +70,25 @@ jobs:
       - name: 패키지 설치
         run: pip install -U selenium pytz
 
+      # 첫 페이지에서 Access Denied면 약 1분 안에 종료(exit 42) → 맨 아래 단계가 새 실행으로 다시 시도
       - name: 크롤링
+        id: crawl
         env:
           CATEGORIES: ${{ github.event.inputs.categories }}
-        run: python crawler/crawl_actions.py
+          ATTEMPT: ${{ github.event.inputs.attempt || '1' }}
+        run: |
+          set +e
+          python crawler/crawl_actions.py; code=$?
+          # 차단은 실패 메일이 쌓이지 않게 여기선 통과로 두고, 10번 모두 막히면 맨 아래 단계에서 실패 처리
+          if [ $code -eq 42 ]; then echo "blocked=1" >> "$GITHUB_OUTPUT"; exit 0; fi
+          exit $code
 
       - name: 시스템팬 가격 묶기 (FanPrice.csv)
-        if: always()
+        if: always() && steps.crawl.outputs.blocked != '1'
         run: python crawler/fan_prices.py || echo "시스템팬 가격 묶기 실패 (다른 가격에는 영향 없음)"
 
       - name: 가격 추이 기록 (history/prices.json)
-        if: always()
+        if: always() && steps.crawl.outputs.blocked != '1'
         run: |
           python crawler/build_history.py || { echo "가격 기록 실패 (크롤링 결과에는 영향 없음)"; exit 0; }
           [ -f history/prices.json ] || exit 0
@@ -91,7 +104,7 @@ jobs:
           echo "가격 기록을 올리지 못함 (다음 크롤링 때 이어서 기록)"
 
       - name: CSV를 csv 브랜치에 저장
-        if: always()
+        if: always() && steps.crawl.outputs.blocked != '1'
         run: |
           shopt -s nullglob
           files=(crawler/crawl_data/*.csv)
@@ -113,7 +126,7 @@ jobs:
           fi
 
       - name: 시트 가져오기 + data.json 업로드
-        if: success()
+        if: success() && steps.crawl.outputs.blocked != '1'
         env:
           WEBAPP_URL: ${{ secrets.WEBAPP_URL }}
           WEBAPP_KEY: ${{ secrets.WEBAPP_KEY }}
@@ -136,3 +149,18 @@ jobs:
             crawler/crawl_summary.txt
           retention-days: 7
           if-no-files-found: ignore
+
+      # 차단이면 새 실행을 띄움 (새 러너 = 대개 새 IP·다른 클라우드). 최대 10번
+      - name: 차단 → 새 IP로 다시 시도
+        if: always() && steps.crawl.outputs.blocked == '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          ATTEMPT: ${{ github.event.inputs.attempt || '1' }}
+          CATEGORIES: ${{ github.event.inputs.categories }}
+        run: |
+          max=10
+          if [ "$ATTEMPT" -ge "$max" ]; then echo "차단 재시도 ${max}번 모두 실패 → 다음 예약 실행 때 다시"; exit 1; fi
+          next=$((ATTEMPT + 1))
+          gh workflow run crawl.yml -R "$REPO" --ref main -f attempt="$next" -f categories="$CATEGORIES"
+          echo "새 실행을 띄움 (시도 $next/$max)"

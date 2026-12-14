@@ -99,6 +99,46 @@ def save_codes(crawler, name):
     (folder / f"{crawler.SanitizeFilename(name)}.json").write_text(json.dumps(out[::-1], ensure_ascii=False), encoding="utf-8")
 
 
+BLOCKED_EXIT = 42   # 다나와(Akamai)가 이 러너 IP를 막음 → 워크플로가 새 실행(새 러너·새 IP)으로 다시 시도
+
+
+def runner_info():
+    # 러너가 어느 클라우드인지 (12/13: AWS 러너만 통과, Azure 러너는 전부 Access Denied)
+    try:
+        v = Path("/sys/class/dmi/id/sys_vendor").read_text().strip()
+    except Exception:
+        v = "?"
+    return "AWS" if "Amazon" in v else "Azure" if "Microsoft" in v else v
+
+
+def blocked(crawler, url):
+    # 첫 카테고리 페이지를 한 번만 열어 차단인지 확인 (차단이면 기존처럼 카테고리마다 3번씩 재시도하지 않고 바로 종료)
+    b = None
+    try:
+        b = crawler.CreateBrowser()
+        b.set_page_load_timeout(40)
+        try:
+            b.get(url)
+        except Exception as e:
+            log(f"차단 확인: 페이지 열기 오류(무시하고 진행): {type(e).__name__}")
+        for _ in range(16):
+            t = (b.title or "") + " " + (b.execute_script("return document.body ? document.body.innerText.slice(0, 200) : ''") or "")
+            if "Access Denied" in t or "permission to access" in t:
+                return True
+            if "다나와" in t or "danawa" in t.lower():
+                return False
+            time.sleep(1)
+        return False   # 판단이 안 되면 원래대로 진행
+    except Exception as e:
+        log(f"차단 확인 실패(무시하고 진행): {e}")
+        return False
+    finally:
+        try:
+            b and b.quit()
+        except Exception:
+            pass
+
+
 def main():
     import danawa_crawler_core as core
     patch_core(core)
@@ -107,6 +147,14 @@ def main():
     only = [x for x in os.environ.get("CATEGORIES", "").split(",") if x.strip()]
     if only:
         crawler.FilterCategories(only)
+    if crawler.crawlingCategory:
+        t = time.time()
+        if blocked(crawler, crawler.crawlingCategory[0][core.STR_URL]):
+            msg = f"차단(Access Denied) · 러너 {runner_info()} · 시도 {os.environ.get('ATTEMPT', '1')}"
+            (BASE / "crawl_summary.txt").write_text(msg, encoding="utf-8")
+            log(f"✘ {msg} → 바로 종료 ({time.time() - t:.0f}초)")
+            return BLOCKED_EXIT
+        log(f"차단 확인 통과 · 러너 {runner_info()} ({time.time() - t:.0f}초)")
     results = {}
     for cat in crawler.crawlingCategory:
         name = cat[core.STR_NAME]
