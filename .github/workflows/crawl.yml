@@ -79,7 +79,7 @@ jobs:
         run: |
           set +e
           python crawler/crawl_actions.py; code=$?
-          # 차단은 실패 메일이 쌓이지 않게 여기선 통과로 두고, 10번 모두 막히면 맨 아래 단계에서 실패 처리
+          # 차단은 실패 메일이 쌓이지 않게 여기선 통과로 두고, 50번 모두 막히면 맨 아래 단계에서 실패 처리
           if [ $code -eq 42 ]; then echo "blocked=1" >> "$GITHUB_OUTPUT"; exit 0; fi
           exit $code
 
