@@ -16,13 +16,15 @@ on:
         required: false
         default: ''
       attempt:
-        description: '차단 재시도 순번 (자동으로 채워짐, 직접 실행할 때는 비워 두세요)'
+        description: '차단 재시도 묶음 순번 (자동으로 채워짐, 직접 실행할 때는 비워 두세요)'
         required: false
         default: '1'
 
 permissions:
   contents: write
   actions: write   # 차단되면 새 실행(새 러너·새 IP)을 띄우기 위해
+# 러너 10개를 동시에 띄워 각자 차단 확인 → 통과한 첫 러너 하나만 크롤링(저장소 태그 crawl-lock-<실행번호>로 잠금), 나머지는 바로 끝
+# 10개 모두 막히면 다음 묶음(새 실행)으로, 최대 5묶음 = 50번
 
 concurrency:
   group: danawa-crawl
@@ -58,8 +60,13 @@ jobs:
     if: needs.gate.outputs.run == '1'
     runs-on: ubuntu-latest
     timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        slot: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     env:
       TZ: Asia/Seoul
+      ATTEMPT: ${{ github.event.inputs.attempt || '1' }}-${{ matrix.slot }}
     steps:
       - uses: actions/checkout@v4
 
@@ -70,18 +77,30 @@ jobs:
       - name: 패키지 설치
         run: pip install -U selenium pytz
 
-      # 첫 페이지에서 Access Denied면 약 1분 안에 종료(exit 42) → 맨 아래 단계가 새 실행으로 다시 시도
-      - name: 크롤링
+      # 첫 페이지만 열어 차단 확인 (수 초). 통과하면 잠금을 잡은 러너 하나만 크롤링
+      - name: 차단 확인 + 잠금
         id: crawl
         env:
           CATEGORIES: ${{ github.event.inputs.categories }}
-          ATTEMPT: ${{ github.event.inputs.attempt || '1' }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
         run: |
           set +e
-          python crawler/crawl_actions.py; code=$?
-          # 차단은 실패 메일이 쌓이지 않게 여기선 통과로 두고, 50번 모두 막히면 맨 아래 단계에서 실패 처리
-          if [ $code -eq 42 ]; then echo "blocked=1" >> "$GITHUB_OUTPUT"; exit 0; fi
-          exit $code
+          python crawler/crawl_actions.py --probe; code=$?
+          if [ $code -eq 42 ]; then echo "blocked=1" >> "$GITHUB_OUTPUT"; echo "차단 → 이 러너는 끝"; exit 0; fi
+          if [ $code -ne 0 ]; then echo "blocked=1" >> "$GITHUB_OUTPUT"; echo "차단 확인 오류 → 이 러너는 끝"; exit 0; fi
+          if gh api -X POST "repos/$REPO/git/refs" -f ref="refs/tags/crawl-lock-${{ github.run_id }}" -f sha="${{ github.sha }}" >/dev/null 2>&1; then
+            echo "잠금 잡음 → 이 러너가 크롤링"
+          else
+            echo "blocked=1" >> "$GITHUB_OUTPUT"; echo "다른 러너가 이미 크롤링 중 → 이 러너는 끝"
+          fi
+
+      - name: 크롤링
+        if: steps.crawl.outputs.blocked != '1'
+        env:
+          CATEGORIES: ${{ github.event.inputs.categories }}
+          SKIP_PROBE: '1'
+        run: python crawler/crawl_actions.py
 
       - name: 시스템팬 가격 묶기 (FanPrice.csv)
         if: always() && steps.crawl.outputs.blocked != '1'
@@ -139,7 +158,7 @@ jobs:
           echo "$res" | python -c "import json,sys; r=json.load(sys.stdin); [print(x) for x in r.get('logs',[])]; [print('오류:',x) for x in r.get('errors',[])]; print(r.get('error','')); sys.exit(0 if r.get('ok') else 1)"
 
       - name: 로그·진단 파일 보관 (7일)
-        if: always()
+        if: always() && steps.crawl.outputs.blocked != '1'
         uses: actions/upload-artifact@v4
         with:
           name: crawl-logs
@@ -150,17 +169,25 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
-      # 차단이면 새 실행을 띄움 (새 러너 = 대개 새 IP·다른 클라우드). 최대 50번
-      - name: 차단 → 새 IP로 다시 시도
-        if: always() && steps.crawl.outputs.blocked == '1'
-        env:
+  # 묶음이 끝나면: 잠금 태그가 있으면 어느 러너가 크롤링한 것 → 태그 정리. 없으면 10개 모두 차단 → 다음 묶음(새 실행)
+  next:
+    needs: crawl
+    if: always() && needs.crawl.result != 'skipped'
+    runs-on: ubuntu-latest
+    steps:
+      - env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-          ATTEMPT: ${{ github.event.inputs.attempt || '1' }}
+          BATCH: ${{ github.event.inputs.attempt || '1' }}
           CATEGORIES: ${{ github.event.inputs.categories }}
         run: |
-          max=50
-          if [ "$ATTEMPT" -ge "$max" ]; then echo "차단 재시도 ${max}번 모두 실패 → 다음 예약 실행 때 다시"; exit 1; fi
-          next=$((ATTEMPT + 1))
+          tag="crawl-lock-${{ github.run_id }}"
+          if gh api "repos/$REPO/git/ref/tags/$tag" >/dev/null 2>&1; then
+            gh api -X DELETE "repos/$REPO/git/refs/tags/$tag" >/dev/null 2>&1 || true
+            echo "묶음 $BATCH에서 차단을 통과해 크롤링함"; exit 0
+          fi
+          max=5
+          if [ "$BATCH" -ge "$max" ]; then echo "차단 재시도 ${max}묶음(러너 50개) 모두 실패 → 다음 예약 실행 때 다시"; exit 1; fi
+          next=$((BATCH + 1))
           gh workflow run crawl.yml -R "$REPO" --ref main -f attempt="$next" -f categories="$CATEGORIES"
-          echo "새 실행을 띄움 (시도 $next/$max)"
+          echo "묶음 $BATCH의 러너 10개 모두 차단 → 새 실행을 띄움 (묶음 $next/$max)"

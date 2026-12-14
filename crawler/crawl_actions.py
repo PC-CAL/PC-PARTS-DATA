@@ -147,7 +147,10 @@ def main():
     only = [x for x in os.environ.get("CATEGORIES", "").split(",") if x.strip()]
     if only:
         crawler.FilterCategories(only)
-    if crawler.crawlingCategory:
+    probe_only = "--probe" in sys.argv           # 차단 확인만 하고 끝 (0 = 통과, 42 = 차단)
+    if probe_only and not crawler.crawlingCategory:
+        return 0
+    if crawler.crawlingCategory and os.environ.get("SKIP_PROBE") != "1":
         t = time.time()
         if blocked(crawler, crawler.crawlingCategory[0][core.STR_URL]):
             msg = f"차단(Access Denied) · 러너 {runner_info()} · 시도 {os.environ.get('ATTEMPT', '1')}"
@@ -155,6 +158,8 @@ def main():
             log(f"✘ {msg} → 바로 종료 ({time.time() - t:.0f}초)")
             return BLOCKED_EXIT
         log(f"차단 확인 통과 · 러너 {runner_info()} ({time.time() - t:.0f}초)")
+    if probe_only:
+        return 0
     results = {}
     for cat in crawler.crawlingCategory:
         name = cat[core.STR_NAME]
