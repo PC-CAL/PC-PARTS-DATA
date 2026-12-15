@@ -17,7 +17,7 @@ DAVEN D7 Mesh 세븐팬 ARGB PWM,화이트,73000
 앱코 UD51 엑시드 ARGB BTF,블랙,95000
 앱코 UD51 엑시드 ARGB BTF,화이트,104900
 마이크로닉스 WIZMAX 클리어 ARGB,블랙,37790
-마이크로닉스 WIZMAX 클리어 ARGB,화이트,41160
+마이크로닉스 WIZMAX 클리어 ARGB,화이트,41670
 DAVEN AQUA 다이버,블랙,39180
 DAVEN AQUA 다이버,화이트,46400
 darkFlash DS900 ARGB 강화유리,블랙,63000
@@ -41,7 +41,7 @@ darkFlash DPH70M ARGB,화이트,57180
 Antec C8 MESH,블랙,116000
 Antec C8 MESH,우드,117000
 Antec C8 MESH,화이트,116000
-darkFlash DLX21 RGB MESH 강화유리,블랙,96730
+darkFlash DLX21 RGB MESH 강화유리,블랙,96710
 darkFlash DLX21 RGB MESH 강화유리,화이트,102260
 3RSYS L230 Quiet,블랙,42250
 3RSYS L230 Quiet,화이트,46530
@@ -167,7 +167,7 @@ HYTE Y50 RGB,스노우 화이트,149000
 HYTE Y50 RGB,스트로베리 밀크,145240
 HYTE Y50 RGB,타로 밀크,145240
 HYTE Y50 RGB,피치 블랙,145240
-리안리 Multi-Directional Vertical GPU Bracket Kit,블랙,123990
+리안리 Multi-Directional Vertical GPU Bracket Kit,블랙,118990
 리안리 Multi-Directional Vertical GPU Bracket Kit,화이트,122550
 Antec C8 MESH QUAD ARGB,블랙,153900
 Antec C8 MESH QUAD ARGB,화이트,152590
@@ -242,7 +242,7 @@ DAVEN V200,화이트,21500
 darkFlash DS900G ARGB,블랙,83000
 darkFlash DS900G ARGB,화이트,87300
 리안리 8.8인치 Universal Screen,블랙,132050
-리안리 8.8인치 Universal Screen,화이트,129550
+리안리 8.8인치 Universal Screen,화이트,132050
 darkFlash DS900 PRO ARGB,블랙,72720
 darkFlash DS900 PRO ARGB,화이트,77690
 앱코 UH40 킬러웨일 ARGB,블랙,64000
@@ -446,7 +446,7 @@ HYTE Y70 토키도키 X 홀로라이브 어드벤트 에디션,,318080
 3RSYS K105,블랙,37050
 3RSYS K105,화이트,44000
 잘만 Z20 DS,,176730
-darkFlash DK200 RGB 강화유리,블랙,42060
+darkFlash DK200 RGB 강화유리,블랙,42040
 darkFlash DK200 RGB 강화유리,화이트,43990
 3RSYS K201,블랙,40380
 3RSYS K201,화이트,42740
@@ -477,8 +477,8 @@ Thermalright A70 ARGB,화이트,159770
 3RSYS S480 WOOD BTF,블랙,56020
 Fractal Design Define One TG Light Tint,블랙,244930
 Fractal Design Define One Light Solid,,244930
-APNX V1,블랙,147710
-APNX V1,화이트,157690
+APNX V1,블랙,147700
+APNX V1,화이트,157680
 APNX V1,우드 블랙,168900
 APNX V1,우드 화이트,178890
 쿨러마스터 QUBE 340,블랙,69300
@@ -555,7 +555,7 @@ MSI MPG VIXTA 300R PZ,화이트,167180
 잘만 P10,블랙,50390
 잘만 P10,화이트,53480
 오쓰 CV-5,블랙,54910
-오쓰 CV-5,화이트,59940
+오쓰 CV-5,화이트,59930
 마이크로닉스 POCO ITX 강화유리,,119270
 3RSYS R530,블랙,52240
 3RSYS R530,화이트,56030
@@ -941,7 +941,7 @@ darkFlash VB-X 4.0 라이저 케이블 지지대 KIT 215mm,핑크,67980
 darkFlash VB-X 4.0 라이저 케이블 지지대 KIT 215mm,화이트,68000
 ARCTIC Xtender,블랙,193000
 ARCTIC Xtender,화이트,199000
-JONSPLUS BO400 BTF,그레이,353990
+JONSPLUS BO400 BTF,그레이,350990
 SilverStone RMS06-22,,95090
 잘만 i3 NEO TG,블랙,69900
 잘만 i3 NEO TG,화이트,69350
@@ -960,7 +960,7 @@ TRYX STRING PCIE 5.0 라이저 케이블,"200mm, 블랙",84110
 TRYX STRING PCIE 5.0 라이저 케이블,"200mm, 화이트",84110
 SSUPD PCIE 5.0 라이저 케이블,"200mm, 피메일 리버스",144790
 SSUPD PCIE 5.0 라이저 케이블,"320mm, 스트레이트",158990
-SSUPD PCIE 5.0 라이저 케이블,"440mm, 피메일 리버스",168990
+SSUPD PCIE 5.0 라이저 케이블,"440mm, 피메일 리버스",163990
 SSUPD MESHROOM Exterior 360mm 팬 브래킷,블랙,46450
 Antec C2M MESH ARGB,블랙,67220
 Antec C2M MESH ARGB,화이트,69350
@@ -1068,7 +1068,7 @@ Phanteks NEO QUBE 2 DRGB,화이트,199580
 NZXT H9 Elite,블랙,269000
 NZXT H9 Elite,화이트,269000
 Phanteks VERTICAL GPU RISER EXTENDER PCIe 4.0 WT,Flatline 220mm/90,89990
-Phanteks EVOLV X2,블랙,223210
+Phanteks EVOLV X2,블랙,218210
 Phanteks EVOLV X2,화이트,237200
 앱코 NCORE 벨루스 풀 아크릴,,21000
 2MONS 외부포트 USB 2.0 케이블 벌크,,3300
@@ -1151,7 +1151,7 @@ JONSBO T7,실버,191457
 Antec PCI-E 4.0 RTX40 라이저 케이블,"화이트, 200mm",64900
 3RSYS RX500 Quiet,블랙,82500
 3RSYS RX500 Quiet,화이트,84550
-ASUS ProArt PA602,,339160
+ASUS ProArt PA602,,388220
 투민시스템 TM40,블랙,12320
 투민시스템 TM40,화이트,13890
 3RSYS J740 Quiet,화이트,73000
@@ -1303,7 +1303,7 @@ Antec PCI-E 4.0 RTX40 라이저 케이블 KIT V2,"화이트, 200mm",94900
 be quiet SHADOW BASE 800 DX,블랙,232000
 be quiet SHADOW BASE 800 DX,화이트,232000
 앱코 G26M 메가플로우 미니 MESH,블랙,41290
-SilverStone RMS05-22 마이크로닉스,,144780
+SilverStone RMS05-22 마이크로닉스,,143720
 싸이번 LIMPID SC-M5,블랙,39900
 싸이번 LIMPID SC-M5,화이트,45610
 GEO메트릭퓨처 Model4 킹 아서 + Silence GI 120 ARGB,화이트 패키지,88990
@@ -1454,7 +1454,7 @@ NZXT S5 RGB DELUXE,화이트,81200
 컴이지 킹덤 비바리움 나노,화이트,20560
 몬스타 가츠 Y623M 아쿠아,블랙,33540
 몬스타 가츠 Y623M 아쿠아,화이트,45490
-투민시스템 TL10,블랙,29800
+투민시스템 TL10,블랙,29790
 컴이지 킹덤 박스 미니,블랙,12910
 컴이지 킹덤 박스 미니,화이트,14400
 몬스타 가츠 X20 LITE,블랙,16940
@@ -1472,7 +1472,7 @@ MSI MEG PCI-E 5.0 X16 라이저,블랙,68980
 몬스타 가츠 X720A 7FAN,화이트,53920
 써멀테이크 PCI-E 4.0 Dual 90도 라이저 케이블,"블랙, 400mm",69300
 써멀테이크 PCI-E 4.0 Dual 90도 라이저 케이블,"블랙, 130mm",66600
-써멀테이크 PCI-E 4.0 Dual 90도 라이저 케이블,"화이트, 400mm",76990
+써멀테이크 PCI-E 4.0 Dual 90도 라이저 케이블,"화이트, 400mm",79190
 이그닉 젠지 강화유리 어항케이스,블랙,23890
 몬스타 가츠 Y300M 철가방,블랙,26770
 몬스타 가츠 Y300M 철가방,화이트,26770
@@ -1597,7 +1597,7 @@ ASUS Prime AP304 ARGB,화이트,193320
 NZXT H3 Flow SI RGB,블랙,127300
 NZXT H3 Flow SI RGB,화이트,127300
 써멀테이크 CTE E660 MX,블랙,289000
-써멀테이크 CTE E660 MX,레이싱 그린,274410
+써멀테이크 CTE E660 MX,레이싱 그린,275180
 영재컴퓨터 NUDI BRANCH,블랙,156740
 영재컴퓨터 NUDI BRANCH,화이트,156740
 써멀테이크 View 390 TG,블랙,190180
@@ -1768,7 +1768,7 @@ AMAQUEST K500 Gen2 4U 워터쿨,,164060
 XOCOM zazac201,,133880
 XOCOM zazac201,120W 6.5A,180020
 AMAQUEST K500-TC1,블랙,52240
-COUGAR DUST2,데저트 샌드,87470
+COUGAR DUST2,데저트 샌드,87460
 AMAQUEST K500-4GPU TC1 5U,,186000
 ALPHACOOL SERVERRACK ES 4U 19형,,582610
 Phanteks PREMIUM VERTICAL GPU BRACKET,블랙,151790
@@ -1950,7 +1950,7 @@ RAIJINTEK PAEAN ULTRA,,299000
 셀텍 E-T4 Thin Mini-ITX 실버,쿨러 포함,41360
 몬스타 가츠 X620A 동백 블라썸,화이트,80990
 몬스타 LINKUP PCIe 4.0 AVA 라이저 키트,,99000
-주연테크 메쉬박스,화이트,75400
+주연테크 메쉬박스,화이트,82900
 몬스타 LINKUP PCIe4.0 라이저케이블 + VGA홀더 Kit,,75050
 거인전자 HELLO-Q 표정시리즈,,14000
 be quiet PURE BASE 501 LX 이엠텍,블랙,199000
@@ -1966,7 +1966,7 @@ NZXT H3 FLOW + Control Hub,화이트 패키지,146390
 몬스타 가츠 S620 RGB 강화유리,,34000
 거인전자 HELLO-Q 동물시리즈,,14000
 주연테크 MARINE D3,블랙,42900
-주연테크 MARINE D3,화이트,57400
+주연테크 MARINE D3,화이트,54900
 KRAFT KOREA R6,블랙,43000
 몬스타 MOD7,블랙,189000
 몬스타 MOD7,화이트,109000
@@ -2044,7 +2044,7 @@ SilverStone SST-RC03B-220 라이저 케이블,,34000
 오존컴퍼니 VIPER COOL MESH USB 3.0,,37000
 셀텍 E-K3 Mini-ITX USB 3.0 실버 180W,180W 파워어댑터 포함,127840
 셀텍 E-K3 Mini-ITX USB 3.0 블랙 180W,180W 파워어댑터 포함,127840
-셀텍 E-K3 ITX 120W 실버,파워 어댑터 미포함,58000
+셀텍 E-K3 ITX 120W 실버,파워 어댑터 미포함,53000
 엠탑코리아 MTOP MINI USB3.0,,36000
 SilverStone SST-RM23-502 아이보라,,208000
 SilverStone SST-RMS06-22,,104000
