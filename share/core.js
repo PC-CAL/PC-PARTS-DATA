@@ -1001,9 +1001,11 @@ const PCC = (() => {
   const SUB_REF = /\(@\d\)|x[124]\s*슬롯|PCIe\s*[2-5]\s*번|x16\s*[2-5]번|PCIe\s*\d\.0\s*슬롯|^\s*[2-5]번\s*슬롯/i;
   function laneClass(text, pcie) {
     const tags = new Set(), left = [];
-    let x8x8 = /x8\s*x8/i.test(text) || /x16\(@8\)/i.test(pcie) || (String(pcie).match(/5\.0\s*x16(?!\s*\()/gi) || []).length >= 2;
+    let x8x8 = /x8\s*[·]?\s*x8/i.test(text) || /x16\(@8\)/i.test(pcie) || (String(pcie).match(/5\.0\s*x16(?!\s*\()/gi) || []).length >= 2;
     // 1.1.26: 슬롯 뒤의 케이스 기준 위치 '[2]', '[5], [7]'은 분류와 상관없으므로 지우고 읽음
-    const t = String(text || '').replace(/\s*\[\d+\](?:\s*,\s*\[\d+\])*/g, '').trim();
+    // 1.1.28: 가운뎃점(·) 표기도 읽음 — 'x8·x8' → 'x8 x8', '[5]·[7]' → 위치 표시, '…로 작동·2번 슬롯 비활성화' → 항목 구분
+    const t = String(text || '').replace(/(x\d+)\s*·\s*(?=x\d)/gi, '$1 ').replace(/(\D)\s*·\s*(?=\d번\s*슬롯)/g, '$1, ')
+      .replace(/\s*\[\d+\](?:\s*[,·]\s*\[\d+\])*/g, '').trim();
     if (!t || /^(레인\s*공유\s*)?없음$/.test(t)) return { tags: ['없음'], x8x8, left };
     let prevPcie = false;
     for (let c of t.split(/\s*\+\s*|,\s*(?=M\.2|PCIe|SATA|USB|듀얼|MCIO|U\.2|x\d|\d번\s*슬롯\s*비활성|사용\s*시|\d개|바이오스|[2-5]\.0)/i)) {
