@@ -4,7 +4,7 @@ const PCC = (() => {
   const SUMMARY_TAB = '확장 데이터';
   const FALLBACK_GIDS = {
     'CPU': '637254067', '메인보드': '120717471', 'RAM': '1508344536', '그래픽카드': '266339529',
-    'SSD': '1124278766', '파워서플라이': '283513265', '케이스': '305915409', 'CPU쿨러': '383033569',
+    'SSD': '1124278766', '파워서플라이': '283513265', '케이스': '305915409', 'CPU쿨러': '383033569', '시스템팬': '1793205689',
     '확장 데이터': '1036540381'
   };
   // 부품 탭별 풀네임 열 위치(0부터), 별명 열은 그 다음 칸
@@ -36,7 +36,7 @@ const PCC = (() => {
     return rows;
   }
 
-  const num = s => { const d = String(s || '').replace(/[^\d.-]/g, ''); return d === '' ? null : Number(d); };
+  const num = s => { const d = String(s || '').replace(/[^\d.-]/g, ''); if (d === '') return null; const v = Number(d); return Number.isFinite(v) ? v : null; };   // 1.1.29: '-' 등은 null
   const norm = s => String(s || '').replace(/\s+/g, ' ').trim();
 
   async function loadGids(fetchText) {
@@ -78,6 +78,8 @@ const PCC = (() => {
     for (const n of names) {
       if (raw[n]) continue;
       if (onProgress) onProgress(done, names.length, n);
+      if (!gids[n] && gids === FALLBACK_GIDS) gids = await loadGids(fetchText);   // 1.1.29: 탭 번호를 모르면 목록을 먼저 읽음
+      if (!gids[n]) { done++; continue; }   // 그래도 없으면(탭이 아직 없음) 건너뜀
       try {
         raw[n] = await fetchWithRetry(fetchText, exportUrl(gids[n]), onWait);
       } catch (e) {
@@ -365,7 +367,7 @@ const PCC = (() => {
     ['케이스', /케이스|case|미들\s?타워|미니\s?타워|빅\s?타워/i]
   ];
   const NOISE = /(?<![가-힣A-Za-z])(국내\s*정품|정품|멀티팩|벌크|국내|정발|병행|박스|tray|bulk|box|신품|새제품|무상|as|기본|포함|장착|업그레이드)(?![가-힣A-Za-z])/gi;
-  const LABEL = /^\s*((cpu\s*)?쿨러|cpu\s*cooler|cooler|cpu|프로세서|메인\s*보드|마더\s*보드|m\/b|mainboard|motherboard|ram|램|메모리|memory|그래픽\s*카드|vga|gpu|ssd|저장\s*장치|storage|하드|파워(\s*서플라이)?|power|psu|케이스|case|os|운영\s*체제)(?![a-z0-9가-힣])(?!\s*(master|마스터))\s*(\[[^\]]*\])?\s*[:：\-=]?\s*/i;
+  const LABEL = /^\s*(시스템\s*(?:팬|쿨러)|케이스\s*팬|쿨링\s*팬|(cpu\s*)?쿨러|cpu\s*cooler|cooler|cpu|프로세서|메인\s*보드|마더\s*보드|m\/b|mainboard|motherboard|ram|램|메모리|memory|그래픽\s*카드|vga|gpu|ssd|저장\s*장치|storage|하드|파워(\s*서플라이)?|power|psu|케이스|case|os|운영\s*체제)(?![a-z0-9가-힣])(?!\s*(master|마스터))\s*(\[[^\]]*\])?\s*[:：\-=]?\s*/i;
   // OCR이 헷갈리는 비슷한 모양 글자를 같은 글자로 취급
   const SHAPE = { 'o': '0', 'd': '0', 'q': '0', 'i': '1', 'l': '1', '|': '1', 't': '1', '!': '1', 'b': '8', 'r': '8', 's': '5', 'g': '6', 'z': '2' };
   const shape = s => String(s).toLowerCase().replace(/[odqilt|!brsgz]/g, ch => SHAPE[ch]);
@@ -1554,8 +1556,8 @@ const PCC = (() => {
       const front = spec(cs, '전면 USB'), head = spec(mb, '전면 USB 헤더');
       if (/Type-C/i.test(front) && head) /Type-C/i.test(head) ? add('ok', '케이스 전면 C타입 포트 사용 가능') : add('warn', '케이스 전면 C타입 포트를 못 씀', '메인보드에 전면 C타입 헤더가 없습니다.');
     }
-    const order = { bad: 0, warn: 1, ok: 2 };
-    return R.sort((a, b) => order[a.level] - order[b.level]);
+    const order = { bad: 0, warn: 1, note: 2, ok: 3 };   // 1.1.29: note 순위 명시
+    return R.sort((a, b) => (order[a.level] ?? 9) - (order[b.level] ?? 9));
   }
 
 
@@ -2403,6 +2405,6 @@ const PCC = (() => {
     for (let i = 0; i < 5; i++) { s = A[n % 62] + s; n = Math.floor(n / 62); }
     return s + A[h2 % 62];
   }
-  return { fanUnits, fanBundles, fanUni, fanSize, caseFanSlots, caseFanPlaces, fanPosSplit, radInfo, FAN_POS, compareRows, partId, specPairsFor, ramCapText, SPEC_KEYS, BIOS_MARK, SHEET_ID, SUMMARY_TAB, PARTS, GPU_CHIP_ORDER, gpuChipRank, pkgSticks, sticksFor, FIELD_META, rankOf, ramCapView, coolerSocketOk, m2Heatsinks, laneClass, chipRank, LANE_ORDER, askSpec, averageScores, checkBuild, psuCalc, caseKeepOf, psuTier, psuWatt, gpuPsuRec, PSU_W, mbForm, isPkg, ramPack, PKG_STICKS, cpuSocket, radFits, psuEps, psuPcie, fetchAll, buildDb, search, parseCsv, num, matchText, matchLine, parseLine, looksLikePart, wordsToText };
+  return { fanCount, fanUnits, fanBundles, fanUni, fanSize, caseFanSlots, caseFanPlaces, fanPosSplit, radInfo, FAN_POS, compareRows, partId, specPairsFor, ramCapText, SPEC_KEYS, BIOS_MARK, SHEET_ID, SUMMARY_TAB, PARTS, GPU_CHIP_ORDER, gpuChipRank, pkgSticks, sticksFor, FIELD_META, rankOf, ramCapView, coolerSocketOk, m2Heatsinks, laneClass, chipRank, LANE_ORDER, askSpec, averageScores, checkBuild, psuCalc, caseKeepOf, psuTier, psuWatt, gpuPsuRec, PSU_W, mbForm, isPkg, ramPack, PKG_STICKS, cpuSocket, radFits, psuEps, psuPcie, fetchAll, buildDb, search, parseCsv, num, matchText, matchLine, parseLine, looksLikePart, wordsToText };
 })();
 
