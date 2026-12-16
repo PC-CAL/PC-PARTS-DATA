@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기
 // @namespace    https://docs.google.com/spreadsheets/d/1BzS5KSx11k-oaLxc37x33lahjWviZfCqObnbBw54D0I
-// @version      1.1.28
+// @version      1.1.29
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
 // @license      MIT
 // @match        *://*/*
@@ -69,7 +69,16 @@ const __pccGM = (() => {
         d.onload && d.onload({ status: r.status, response: resp, responseText: typeof resp === 'string' ? resp : '' });
       }).catch(e => d.onerror && d.onerror(e));
     })),
-    clip: old.clip || (typeof g.setClipboard === 'function' ? ((t, type) => g.setClipboard(t, type)) : (t => { try { navigator.clipboard.writeText(String(t)); } catch (e) {} })),
+    clip: old.clip || (typeof g.setClipboard === 'function' ? ((t, type) => g.setClipboard(t, type)) : ((t, type) => {
+      // 1.1.29: 웹 버전 '표로 복사'는 HTML을 글자로 붙이지 않고 서식으로 복사 (안 되면 글자만)
+      const plain = type && type.text != null ? String(type.text) : String(t).replace(/<[^>]+>/g, ' ').replace(/[ \t]+/g, ' ');
+      try {
+        const html = type && /html/.test(type.type || type.mimetype || type);
+        const cb = navigator.clipboard;
+        if (html && cb && cb.write && typeof ClipboardItem === 'function') cb.write([new ClipboardItem({ 'text/html': new Blob([String(t)], { type: 'text/html' }), 'text/plain': new Blob([plain], { type: 'text/plain' }) })]).catch(() => cb.writeText(plain).catch(() => {}));
+        else if (cb) Promise.resolve(cb.writeText(html ? plain : String(t))).catch(() => {});
+      } catch (e) {}
+    })),
     menu: old.menu,
     info: old.info
   };
@@ -87,7 +96,7 @@ const PCC = (() => {
   const SUMMARY_TAB = '확장 데이터';
   const FALLBACK_GIDS = {
     'CPU': '637254067', '메인보드': '120717471', 'RAM': '1508344536', '그래픽카드': '266339529',
-    'SSD': '1124278766', '파워서플라이': '283513265', '케이스': '305915409', 'CPU쿨러': '383033569',
+    'SSD': '1124278766', '파워서플라이': '283513265', '케이스': '305915409', 'CPU쿨러': '383033569', '시스템팬': '1793205689',
     '확장 데이터': '1036540381'
   };
   // 부품 탭별 풀네임 열 위치(0부터), 별명 열은 그 다음 칸
@@ -119,7 +128,7 @@ const PCC = (() => {
     return rows;
   }
 
-  const num = s => { const d = String(s || '').replace(/[^\d.-]/g, ''); return d === '' ? null : Number(d); };
+  const num = s => { const d = String(s || '').replace(/[^\d.-]/g, ''); if (d === '') return null; const v = Number(d); return Number.isFinite(v) ? v : null; };   // 1.1.29: '-' 등은 null
   const norm = s => String(s || '').replace(/\s+/g, ' ').trim();
 
   async function loadGids(fetchText) {
@@ -161,6 +170,8 @@ const PCC = (() => {
     for (const n of names) {
       if (raw[n]) continue;
       if (onProgress) onProgress(done, names.length, n);
+      if (!gids[n] && gids === FALLBACK_GIDS) gids = await loadGids(fetchText);   // 1.1.29: 탭 번호를 모르면 목록을 먼저 읽음
+      if (!gids[n]) { done++; continue; }   // 그래도 없으면(탭이 아직 없음) 건너뜀
       try {
         raw[n] = await fetchWithRetry(fetchText, exportUrl(gids[n]), onWait);
       } catch (e) {
@@ -448,7 +459,7 @@ const PCC = (() => {
     ['케이스', /케이스|case|미들\s?타워|미니\s?타워|빅\s?타워/i]
   ];
   const NOISE = /(?<![가-힣A-Za-z])(국내\s*정품|정품|멀티팩|벌크|국내|정발|병행|박스|tray|bulk|box|신품|새제품|무상|as|기본|포함|장착|업그레이드)(?![가-힣A-Za-z])/gi;
-  const LABEL = /^\s*((cpu\s*)?쿨러|cpu\s*cooler|cooler|cpu|프로세서|메인\s*보드|마더\s*보드|m\/b|mainboard|motherboard|ram|램|메모리|memory|그래픽\s*카드|vga|gpu|ssd|저장\s*장치|storage|하드|파워(\s*서플라이)?|power|psu|케이스|case|os|운영\s*체제)(?![a-z0-9가-힣])(?!\s*(master|마스터))\s*(\[[^\]]*\])?\s*[:：\-=]?\s*/i;
+  const LABEL = /^\s*(시스템\s*(?:팬|쿨러)|케이스\s*팬|쿨링\s*팬|(cpu\s*)?쿨러|cpu\s*cooler|cooler|cpu|프로세서|메인\s*보드|마더\s*보드|m\/b|mainboard|motherboard|ram|램|메모리|memory|그래픽\s*카드|vga|gpu|ssd|저장\s*장치|storage|하드|파워(\s*서플라이)?|power|psu|케이스|case|os|운영\s*체제)(?![a-z0-9가-힣])(?!\s*(master|마스터))\s*(\[[^\]]*\])?\s*[:：\-=]?\s*/i;
   // OCR이 헷갈리는 비슷한 모양 글자를 같은 글자로 취급
   const SHAPE = { 'o': '0', 'd': '0', 'q': '0', 'i': '1', 'l': '1', '|': '1', 't': '1', '!': '1', 'b': '8', 'r': '8', 's': '5', 'g': '6', 'z': '2' };
   const shape = s => String(s).toLowerCase().replace(/[odqilt|!brsgz]/g, ch => SHAPE[ch]);
@@ -1637,8 +1648,8 @@ const PCC = (() => {
       const front = spec(cs, '전면 USB'), head = spec(mb, '전면 USB 헤더');
       if (/Type-C/i.test(front) && head) /Type-C/i.test(head) ? add('ok', '케이스 전면 C타입 포트 사용 가능') : add('warn', '케이스 전면 C타입 포트를 못 씀', '메인보드에 전면 C타입 헤더가 없습니다.');
     }
-    const order = { bad: 0, warn: 1, ok: 2 };
-    return R.sort((a, b) => order[a.level] - order[b.level]);
+    const order = { bad: 0, warn: 1, note: 2, ok: 3 };   // 1.1.29: note 순위 명시
+    return R.sort((a, b) => (order[a.level] ?? 9) - (order[b.level] ?? 9));
   }
 
 
@@ -2486,7 +2497,7 @@ const PCC = (() => {
     for (let i = 0; i < 5; i++) { s = A[n % 62] + s; n = Math.floor(n / 62); }
     return s + A[h2 % 62];
   }
-  return { fanUnits, fanBundles, fanUni, fanSize, caseFanSlots, caseFanPlaces, fanPosSplit, radInfo, FAN_POS, compareRows, partId, specPairsFor, ramCapText, SPEC_KEYS, BIOS_MARK, SHEET_ID, SUMMARY_TAB, PARTS, GPU_CHIP_ORDER, gpuChipRank, pkgSticks, sticksFor, FIELD_META, rankOf, ramCapView, coolerSocketOk, m2Heatsinks, laneClass, chipRank, LANE_ORDER, askSpec, averageScores, checkBuild, psuCalc, caseKeepOf, psuTier, psuWatt, gpuPsuRec, PSU_W, mbForm, isPkg, ramPack, PKG_STICKS, cpuSocket, radFits, psuEps, psuPcie, fetchAll, buildDb, search, parseCsv, num, matchText, matchLine, parseLine, looksLikePart, wordsToText };
+  return { fanCount, fanUnits, fanBundles, fanUni, fanSize, caseFanSlots, caseFanPlaces, fanPosSplit, radInfo, FAN_POS, compareRows, partId, specPairsFor, ramCapText, SPEC_KEYS, BIOS_MARK, SHEET_ID, SUMMARY_TAB, PARTS, GPU_CHIP_ORDER, gpuChipRank, pkgSticks, sticksFor, FIELD_META, rankOf, ramCapView, coolerSocketOk, m2Heatsinks, laneClass, chipRank, LANE_ORDER, askSpec, averageScores, checkBuild, psuCalc, caseKeepOf, psuTier, psuWatt, gpuPsuRec, PSU_W, mbForm, isPkg, ramPack, PKG_STICKS, cpuSocket, radFits, psuEps, psuPcie, fetchAll, buildDb, search, parseCsv, num, matchText, matchLine, parseLine, looksLikePart, wordsToText };
 })();
 
 // ===== 화면 =====
@@ -2633,6 +2644,8 @@ const PCC = (() => {
   const NOTES_SHEET_URL = 'https://docs.google.com/spreadsheets/d/' + PCC.SHEET_ID + '/htmlview?gid=1908038046';   // 보기 전용 (편집 권한 요청 버튼 안 뜸)
   // 스크립트 패치노트: 1.0 배포부터 기록 (판올림할 때 맨 위에 ['버전', '추가|수정|삭제', '내용'] 추가)
   const SCRIPT_NOTES = [
+    ['1.1.29', '수정', "가격 직접 입력에서 Esc로 취소해도 저장되던 문제, 웹 버전 '표로 복사'가 HTML 글자로 복사되던 문제, 견적 글의 '시스템팬 :' 줄 인식, 전력 계산 화면의 케이스 기본 팬 개수(일체형 세트)를 고침"],
+    ['1.1.29', '수정', '구글 시트에서 직접 받을 때 시스템팬 탭 번호 누락, 호환성 점검 결과 정렬(참고 항목), 숫자 칸의 \'-\' 처리 등 자잘한 오류 수정'],
     ['1.1.28', '수정', "레인 공유 칸의 가운뎃점(·) 표기도 읽음 ('x8·x8', 'M.2 3·4번 슬롯', '…x8로 작동·2번 슬롯 비활성화', '[5]·[7]')"],
     ['1.1.27', '수정', "레인 공유 분류: 'PCIe 슬롯 사용 시 M.2 ○번 슬롯 비활성화'(PCIe 우선), 'M.2 ○번 슬롯과 PCIe 슬롯 동시 사용 시 둘 다 x2로 작동', '1번 슬롯 x8, 2번 슬롯 x4로 작동' 문장도 읽음 (시트 레인 공유 칸 검수 반영 준비)"],
     ['1.1.27', '수정', '상세 스펙·부품 비교에서 PCIe 슬롯을 한 줄에 슬롯 하나씩 표시 (좁은 화면에서 슬롯 설명이 중간에 잘리던 문제)'],
@@ -3706,7 +3719,7 @@ const PCC = (() => {
   }
 
   function copyText(text, html) {
-    try { if (html) GM_setClipboard(html, { type: 'html', mimetype: 'text/html' }); else GM_setClipboard(text, { type: 'text', mimetype: 'text/plain' }); return true; }
+    try { if (html) GM_setClipboard(html, { type: 'html', mimetype: 'text/html', text }); else GM_setClipboard(text, { type: 'text', mimetype: 'text/plain' }); return true; }
     catch (e) { try { navigator.clipboard.writeText(text); return true; } catch (e2) { return false; } }
   }
   async function exportAction(kind, withScore) {
@@ -5218,7 +5231,9 @@ const PCC = (() => {
     if (row.custom != null) priceEl.append(el('span', { class: 'tag', text: '직접 입력' }));
     priceEl.addEventListener('click', () => {
       const inp = el('input', { inputmode: 'numeric', class: 'priceinput', placeholder: '가격', value: p != null ? String(Math.round(p)) : '' });
+      let closed = false;   // 1.1.29: Esc로 취소한 뒤 blur가 다시 저장하지 않게
       const done = save => {
+        if (closed) return; closed = true;
         if (save) { const d = inp.value.replace(/[^\d]/g, ''); row.custom = d ? Number(d) : null; saveBuild(); }
         render();
       };
@@ -5343,7 +5358,7 @@ const PCC = (() => {
       return i;
     };
     const caseR = rows.find(r => r.it.cat === '케이스');
-    const caseFans = caseR ? ((spec(caseR.it, '기본 제공 팬').match(/\*\s*\d+/g) || []).reduce((a, x) => a + Number(x.replace(/\D/g, '')), 0)) : 0;
+    const caseFans = caseR ? PCC.fanCount(spec(caseR.it, '기본 제공 팬')) : 0;   // 1.1.29: 전력 계산(psuCalc)과 같은 식 ('*3(일체형)*2' = 6개)
     const gChk = el('input', { type: 'checkbox' }); gChk.checked = !!po.gpuMax;
     gChk.addEventListener('change', () => { po.gpuMax = gChk.checked; saveBuild(); render(); });
     // 1.1.25: 견적에 담은 시스템팬은 자동으로 셈 → 칸은 '그 외 추가 팬'(견적에 없는 팬, 0 이상), 팬갈이는 '케이스 기본 팬 N개 중 몇 개 사용'
