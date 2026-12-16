@@ -1026,12 +1026,20 @@ const PCC = (() => {
       const sPcie = trig && /PCIe|x16|\(@/i.test(src.replace(/M\.2[^,]*?슬롯/g, ''));
       // M.2를 쓰면 다른 M.2가 느려지는 경우 ("M.2 3번 슬롯 사용 시 M.2 2번 슬롯 x2") → 저장장치끼리
       const m2m2 = trig && /M\.2/i.test(src) && /^\s*M\.2/i.test(tgt) && !/PCIe|x16|\(@/i.test(tgt);
-      if (m2m2) hit.push('저장장치끼리 공유');
+      // 1.1.27: PCIe 슬롯이 우선인 경우 ("PCIe 4.0 x16(@4) 슬롯 사용 시 M.2 3번 슬롯 비활성화")
+      const rev = trig && !/M\.2|SATA/i.test(src) && /PCIe|x16|\(@/i.test(src) && /^\s*M\.2/i.test(tgt);
+      // 1.1.27: 둘이 나눠 쓰는 경우 ("M.2 3번 슬롯과 PCIe 4.0 x16(@4) 슬롯 동시 사용 시 둘 다 x2로 작동")
+      const pairSrc = src.replace(/M\.2[^,]*?슬롯(?:과|와)?/g, '');
+      const pair = trig && /동시/.test(src) && /M\.2/i.test(src) && /PCIe|x16|\(@/i.test(pairSrc) && !usb4;
+      if (rev || pair) hit.push(/\(@\d\)|[2-5]번/.test(rev ? src : pairSrc) ? 'M.2와 서브 슬롯 공유' : 'M.2와 메인 슬롯 공유');
+      else if (m2m2) hit.push('저장장치끼리 공유');
       else if (SUB_REF.test(target) && /PCIe|슬롯|x16|\(@/i.test(target) && !usb4) {
         if (sPcie && !/M\.2|SATA/i.test(src)) hit.push('서브 슬롯끼리 공유');
         else { if (sM2) hit.push('M.2와 서브 슬롯 공유'); if (sSata) hit.push('SATA와 서브 슬롯 공유'); }
       } else if (MAIN_REF.test(target) && !/상시/.test(target)) {
         if (sM2 || sSata) hit.push('M.2와 메인 슬롯 공유');
+        // 1.1.27: "PCIe 5.0 x16 1번 슬롯 x8, 2번 슬롯 x4로 작동" → 서브 슬롯도
+        if ((sM2 || sSata) && /1번\s*슬롯/.test(target) && /[2-5]번\s*슬롯/.test(target)) hit.push('M.2와 서브 슬롯 공유');
         if (sPcie) hit.push('서브 슬롯과 메인 슬롯 공유');
       } else if (usb4 && /PCIe|\(@/i.test(c)) hit.push('서브 슬롯과 USB4 공유');
       // 저장장치끼리 (M.2·SATA·U.2·MCIO)
