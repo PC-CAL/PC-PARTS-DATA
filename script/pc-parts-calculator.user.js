@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기
 // @namespace    https://docs.google.com/spreadsheets/d/1BzS5KSx11k-oaLxc37x33lahjWviZfCqObnbBw54D0I
-// @version      1.1.26
+// @version      1.1.27
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
 // @license      MIT
 // @match        *://*/*
@@ -1109,12 +1109,20 @@ const PCC = (() => {
       const sPcie = trig && /PCIe|x16|\(@/i.test(src.replace(/M\.2[^,]*?슬롯/g, ''));
       // M.2를 쓰면 다른 M.2가 느려지는 경우 ("M.2 3번 슬롯 사용 시 M.2 2번 슬롯 x2") → 저장장치끼리
       const m2m2 = trig && /M\.2/i.test(src) && /^\s*M\.2/i.test(tgt) && !/PCIe|x16|\(@/i.test(tgt);
-      if (m2m2) hit.push('저장장치끼리 공유');
+      // 1.1.27: PCIe 슬롯이 우선인 경우 ("PCIe 4.0 x16(@4) 슬롯 사용 시 M.2 3번 슬롯 비활성화")
+      const rev = trig && !/M\.2|SATA/i.test(src) && /PCIe|x16|\(@/i.test(src) && /^\s*M\.2/i.test(tgt);
+      // 1.1.27: 둘이 나눠 쓰는 경우 ("M.2 3번 슬롯과 PCIe 4.0 x16(@4) 슬롯 동시 사용 시 둘 다 x2로 작동")
+      const pairSrc = src.replace(/M\.2[^,]*?슬롯(?:과|와)?/g, '');
+      const pair = trig && /동시/.test(src) && /M\.2/i.test(src) && /PCIe|x16|\(@/i.test(pairSrc) && !usb4;
+      if (rev || pair) hit.push(/\(@\d\)|[2-5]번/.test(rev ? src : pairSrc) ? 'M.2와 서브 슬롯 공유' : 'M.2와 메인 슬롯 공유');
+      else if (m2m2) hit.push('저장장치끼리 공유');
       else if (SUB_REF.test(target) && /PCIe|슬롯|x16|\(@/i.test(target) && !usb4) {
         if (sPcie && !/M\.2|SATA/i.test(src)) hit.push('서브 슬롯끼리 공유');
         else { if (sM2) hit.push('M.2와 서브 슬롯 공유'); if (sSata) hit.push('SATA와 서브 슬롯 공유'); }
       } else if (MAIN_REF.test(target) && !/상시/.test(target)) {
         if (sM2 || sSata) hit.push('M.2와 메인 슬롯 공유');
+        // 1.1.27: "PCIe 5.0 x16 1번 슬롯 x8, 2번 슬롯 x4로 작동" → 서브 슬롯도
+        if ((sM2 || sSata) && /1번\s*슬롯/.test(target) && /[2-5]번\s*슬롯/.test(target)) hit.push('M.2와 서브 슬롯 공유');
         if (sPcie) hit.push('서브 슬롯과 메인 슬롯 공유');
       } else if (usb4 && /PCIe|\(@/i.test(c)) hit.push('서브 슬롯과 USB4 공유');
       // 저장장치끼리 (M.2·SATA·U.2·MCIO)
@@ -2623,6 +2631,8 @@ const PCC = (() => {
   const NOTES_SHEET_URL = 'https://docs.google.com/spreadsheets/d/' + PCC.SHEET_ID + '/htmlview?gid=1908038046';   // 보기 전용 (편집 권한 요청 버튼 안 뜸)
   // 스크립트 패치노트: 1.0 배포부터 기록 (판올림할 때 맨 위에 ['버전', '추가|수정|삭제', '내용'] 추가)
   const SCRIPT_NOTES = [
+    ['1.1.27', '수정', "레인 공유 분류: 'PCIe 슬롯 사용 시 M.2 ○번 슬롯 비활성화'(PCIe 우선), 'M.2 ○번 슬롯과 PCIe 슬롯 동시 사용 시 둘 다 x2로 작동', '1번 슬롯 x8, 2번 슬롯 x4로 작동' 문장도 읽음 (시트 레인 공유 칸 검수 반영 준비)"],
+    ['1.1.27', '수정', '상세 스펙·부품 비교에서 PCIe 슬롯을 한 줄에 슬롯 하나씩 표시 (좁은 화면에서 슬롯 설명이 중간에 잘리던 문제)'],
     ['1.1.26', '추가', "시스템팬 줄마다 케이스 장착 위치 고르기(케이스를 담았으면 그 팬 크기가 들어가는 위치만, 기본 팬 개수 표시 · 나눠 달기는 '전면2/후면1'처럼 직접 입력), 수랭 쿨러는 라디에이터 위치 고르기. 위치별 자리 부족·자리 없음, 기본 팬 자리에 달면 '기본 팬을 떼고 교체', 라디와 시스템팬을 같은 위치에 고르면 푸시풀 확인 안내, 견적 이미지·링크에 위치 표시"],
     ['1.1.26', '추가', "일체형 시스템팬(부가기능 '3개 일체형' 등): 한 제품을 팬 N개로 셈(파워 계산·케이스 팬 자리), 메인보드 팬 헤더는 세트당 1개, 같은 크기 자리가 N개 이상인 위치가 없으면 경고(여러 세트면 위치마다 하나씩)"],
     ['1.1.26', '추가', "케이스 기본 팬이 장착되지 않고 따로 들어 있는 케이스는 '케이스 기본 팬 N개 미장착' 안내"],
@@ -3986,6 +3996,9 @@ const PCC = (() => {
   // 상세 스펙 표 만들기는 core.js(PCC.specPairsFor)로 옮김 — 공유 페이지(v.html)도 같은 코드 사용
   const { SPEC_KEYS, BIOS_MARK } = PCC; const BIOS_NOTE = '', hasBios = () => false;
   const specPairs = (r, full) => PCC.specPairsFor(byKey.get(r.key), r, full);
+  // 1.1.27: 화면에서는 PCIe 슬롯을 한 줄에 슬롯 하나씩 (좁은 화면에서 '(…간섭) (2번 칸)'이 중간에 잘리지 않게). 복사 글·이미지는 그대로
+  const slotLines = (k, v) => /^PCIe 슬롯$/i.test(k) && v ? String(v).split(/,\s*(?![^()]*\))/).join('\n') : v;
+  const slotStyle = k => /^PCIe 슬롯$/i.test(k) ? 'white-space:pre-line' : null;
   const specRows = () => build.rows.filter(r => byKey.get(r.key)).sort((a, b) => CAT_ORDER.indexOf(a.cat) - CAT_ORDER.indexOf(b.cat));
   const rowTitle = r => { const it = byKey.get(r.key); return it.name + (r.opt && r.cat !== 'SSD' && r.cat !== 'RAM' && !it.name.includes(r.opt) ? ' ' + r.opt : ''); };
 
@@ -4002,7 +4015,7 @@ const PCC = (() => {
     if (!rows.length) { body.append(el('div', { class: 'msg', text: '견적에 부품이 없습니다.' })); return; }
     rows.forEach(r => {
       const it = byKey.get(r.key);
-      const grid = el('div', { class: 'sgrid' }, specPairs(r, full).flatMap(([k, v]) => [el('div', { class: 'sk', text: k }), el('div', { class: 'sv' + (v === '-' ? ' empty' : ''), text: v })]));
+      const grid = el('div', { class: 'sgrid' }, specPairs(r, full).flatMap(([k, v]) => [el('div', { class: 'sk', text: k }), el('div', { class: 'sv' + (v === '-' ? ' empty' : ''), style: slotStyle(k), text: slotLines(k, v) })]));
       body.append(el('div', { class: 'scard' },
         el('div', { class: 'shead' }, el('span', { class: 'cat', text: it.cat }), el('span', { class: 'snm', text: rowTitle(r) }),
           el('button', { class: 'info', text: '전체 스펙', onclick: () => { state.selected = it; render(); } })),
@@ -4732,7 +4745,7 @@ const PCC = (() => {
       el('button', { class: 'x', text: '×', title: '비교에서 빼기', onclick: () => { togglePartCmp(it); render(); } }),
       el('div', {}, el('button', { class: 'btn ghost sm', style: 'margin-top:4px', text: '견적에 담기', onclick: () => addQuiet(it) }))))));
     for (const r of PCC.compareRows(items, onlyDiff))   // 비교표 내용은 core.js 공용 (공유 페이지와 같음)
-      t.append(el('tr', { class: r.differ ? 'drow' : '' }, el('th', { text: r.label }), ...r.txt.map((v, i) => el('td', { class: r.best.has(i) ? 'best' : '', text: v }))));
+      t.append(el('tr', { class: r.differ ? 'drow' : '' }, el('th', { text: r.label }), ...r.txt.map((v, i) => el('td', { class: r.best.has(i) ? 'best' : '', style: slotStyle(r.label), text: slotLines(r.label, v) }))));
     return t;
   }
   // 부품 비교 탭 검색창: 검색 → 후보 최대 8개 → 누르면 탭 이동 없이 비교에 담기 (이미 담은 분류를 먼저)
@@ -5469,7 +5482,7 @@ const PCC = (() => {
     const specRows = PCC.specPairsFor(it, {}, true).slice(3);
     if (specRows.length) {
       d.append(el('div', { class: 'sec', text: '스펙' })); const t = el('table', {});
-      specRows.forEach(([k, v]) => t.append(el('tr', {}, el('th', { text: k }), el('td', { text: v || '-' }))));
+      specRows.forEach(([k, v]) => t.append(el('tr', {}, el('th', { text: k }), el('td', { style: slotStyle(k), text: slotLines(k, v) || '-' }))));
       d.append(t);
     }
     if (it.cat === 'RAM' && spec(it, '다이')) d.append(el('div', { class: 'hint', style: 'padding:6px 0', text: '다이 정보는 유통사·제조사 공지나 수율을 보고 판단한 값이라 실제 제품과 다를 수 있습니다.' }));
