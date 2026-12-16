@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기
 // @namespace    https://docs.google.com/spreadsheets/d/1BzS5KSx11k-oaLxc37x33lahjWviZfCqObnbBw54D0I
-// @version      1.1.27
+// @version      1.1.28
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
 // @license      MIT
 // @match        *://*/*
@@ -1084,9 +1084,11 @@ const PCC = (() => {
   const SUB_REF = /\(@\d\)|x[124]\s*슬롯|PCIe\s*[2-5]\s*번|x16\s*[2-5]번|PCIe\s*\d\.0\s*슬롯|^\s*[2-5]번\s*슬롯/i;
   function laneClass(text, pcie) {
     const tags = new Set(), left = [];
-    let x8x8 = /x8\s*x8/i.test(text) || /x16\(@8\)/i.test(pcie) || (String(pcie).match(/5\.0\s*x16(?!\s*\()/gi) || []).length >= 2;
+    let x8x8 = /x8\s*[·]?\s*x8/i.test(text) || /x16\(@8\)/i.test(pcie) || (String(pcie).match(/5\.0\s*x16(?!\s*\()/gi) || []).length >= 2;
     // 1.1.26: 슬롯 뒤의 케이스 기준 위치 '[2]', '[5], [7]'은 분류와 상관없으므로 지우고 읽음
-    const t = String(text || '').replace(/\s*\[\d+\](?:\s*,\s*\[\d+\])*/g, '').trim();
+    // 1.1.28: 가운뎃점(·) 표기도 읽음 — 'x8·x8' → 'x8 x8', '[5]·[7]' → 위치 표시, '…로 작동·2번 슬롯 비활성화' → 항목 구분
+    const t = String(text || '').replace(/(x\d+)\s*·\s*(?=x\d)/gi, '$1 ').replace(/(\D)\s*·\s*(?=\d번\s*슬롯)/g, '$1, ')
+      .replace(/\s*\[\d+\](?:\s*[,·]\s*\[\d+\])*/g, '').trim();
     if (!t || /^(레인\s*공유\s*)?없음$/.test(t)) return { tags: ['없음'], x8x8, left };
     let prevPcie = false;
     for (let c of t.split(/\s*\+\s*|,\s*(?=M\.2|PCIe|SATA|USB|듀얼|MCIO|U\.2|x\d|\d번\s*슬롯\s*비활성|사용\s*시|\d개|바이오스|[2-5]\.0)/i)) {
@@ -2631,6 +2633,7 @@ const PCC = (() => {
   const NOTES_SHEET_URL = 'https://docs.google.com/spreadsheets/d/' + PCC.SHEET_ID + '/htmlview?gid=1908038046';   // 보기 전용 (편집 권한 요청 버튼 안 뜸)
   // 스크립트 패치노트: 1.0 배포부터 기록 (판올림할 때 맨 위에 ['버전', '추가|수정|삭제', '내용'] 추가)
   const SCRIPT_NOTES = [
+    ['1.1.28', '수정', "레인 공유 칸의 가운뎃점(·) 표기도 읽음 ('x8·x8', 'M.2 3·4번 슬롯', '…x8로 작동·2번 슬롯 비활성화', '[5]·[7]')"],
     ['1.1.27', '수정', "레인 공유 분류: 'PCIe 슬롯 사용 시 M.2 ○번 슬롯 비활성화'(PCIe 우선), 'M.2 ○번 슬롯과 PCIe 슬롯 동시 사용 시 둘 다 x2로 작동', '1번 슬롯 x8, 2번 슬롯 x4로 작동' 문장도 읽음 (시트 레인 공유 칸 검수 반영 준비)"],
     ['1.1.27', '수정', '상세 스펙·부품 비교에서 PCIe 슬롯을 한 줄에 슬롯 하나씩 표시 (좁은 화면에서 슬롯 설명이 중간에 잘리던 문제)'],
     ['1.1.26', '추가', "시스템팬 줄마다 케이스 장착 위치 고르기(케이스를 담았으면 그 팬 크기가 들어가는 위치만, 기본 팬 개수 표시 · 나눠 달기는 '전면2/후면1'처럼 직접 입력), 수랭 쿨러는 라디에이터 위치 고르기. 위치별 자리 부족·자리 없음, 기본 팬 자리에 달면 '기본 팬을 떼고 교체', 라디와 시스템팬을 같은 위치에 고르면 푸시풀 확인 안내, 견적 이미지·링크에 위치 표시"],
