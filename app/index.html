@@ -29,10 +29,11 @@
   try {
     let v = '';
     try { v = (await (await fetch('../script/latest.json?t=' + Date.now(), { cache: 'no-store' })).json()).version || ''; } catch (e) {}
-    const [code] = await Promise.all([
-      fetch('../script/pc-parts-calculator.user.js?v=' + encodeURIComponent(v || Date.now()), { cache: v ? 'default' : 'no-store' }).then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); }),
-      load('https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js').catch(() => null)   // OCR (없어도 나머지는 동작)
-    ]);
+    const code = await fetch('../script/pc-parts-calculator.user.js?v=' + encodeURIComponent(v || Date.now()), { cache: v ? 'default' : 'no-store' }).then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); });
+    // OCR 엔진은 처음 이미지를 읽을 때 불러옴 (1.1.30~). 예전 스크립트면 미리 불러옴
+    const OCR_JS = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
+    window.__pccLoadOcr = () => (window.Tesseract ? Promise.resolve() : (window.__pccOcrP = window.__pccOcrP || load(OCR_JS).catch(e => { window.__pccOcrP = null; throw e; })));
+    if (!/__pccLoadOcr/.test(code)) await window.__pccLoadOcr().catch(() => null);
     const ver = (code.match(/@version\s+(\S+)/) || [])[1] || v;
     window.GM_info = { script: { name: '완본체 부품 계산기 (웹)', version: ver }, scriptHandler: 'web' };
     const s = document.createElement('script');

@@ -512,7 +512,12 @@ class DanawaCrawler:
     def ExtractRamKit(self, text):
         """램 구성: '192GB(48Gx4)', '32GB(16G×2)', '16GB*2개' → '48G*4', '16G*2'"""
         m = re.search(r'(\d+)\s*G(?:B)?\s*[xX×*]\s*(\d+)', str(text or ''))
-        return f"{m.group(1)}G*{m.group(2)}" if m else ""
+        if m:
+            return f"{m.group(1)}G*{m.group(2)}"
+        # 'GeIL DDR4 16G PC4-25600 … *2 개'처럼 용량과 수량이 떨어져 있는 쇼핑몰 표기
+        g = re.search(r'(?<![\d.])(8|16|24|32|48|64)\s*G(?:B)?(?![A-Za-z0-9])', str(text or ''))
+        q = re.search(r'\*\s*(\d)\s*개', str(text or ''))
+        return f"{g.group(1)}G*{q.group(1)}" if g and q else ""
 
     def IsCapacityPart(self, part):
         return bool(self.ExtractCapacityFromText(part))
