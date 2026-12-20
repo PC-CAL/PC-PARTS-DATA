@@ -152,10 +152,18 @@ jobs:
         run: |
           if [ -z "$WEBAPP_URL" ] || [ -z "$WEBAPP_KEY" ]; then echo "WEBAPP_URL / WEBAPP_KEY 시크릿이 없어 건너뜀"; exit 0; fi
           note="$(date '+%m/%d %H:%M') 자동 실행 · $(cat crawler/crawl_summary.txt 2>/dev/null)"
-          res=$(curl -sSL --max-time 600 -G "$WEBAPP_URL" \
+          call() { curl -sSL --max-time 600 -G "$WEBAPP_URL" \
                 --data-urlencode "key=$WEBAPP_KEY" --data-urlencode "action=import" \
-                --data-urlencode "source=github" --data-urlencode "note=$note")
-          echo "$res" | python -c "import json,sys; r=json.load(sys.stdin); [print(x) for x in r.get('logs',[])]; [print('오류:',x) for x in r.get('errors',[])]; print(r.get('error','')); sys.exit(0 if r.get('ok') else 1)"
+                --data-urlencode "source=github" --data-urlencode "note=$1" || true; }
+          check() { echo "$1" | python -c "import json,sys; r=json.load(sys.stdin); [print(x) for x in r.get('logs',[])]; [print('오류:',x) for x in r.get('errors',[])]; print(r.get('error','')); sys.exit(0 if r.get('ok') else 1)"; }
+          # 구글 쪽 일시 오류(Address unavailable·빈 응답)면 1분 뒤 한 번 더 시도
+          res=$(call "$note")
+          if ! check "$res"; then
+            if [ -z "$res" ] || echo "$res" | grep -qiE "Address unavailable|timed out|Service invoked too many|<html"; then
+              echo "일시적 오류로 보여 60초 뒤 다시 시도합니다"; sleep 60
+              res=$(call "$note (재시도)"); check "$res"
+            else exit 1; fi
+          fi
 
       - name: 로그·진단 파일 보관 (7일)
         if: always() && steps.crawl.outputs.blocked != '1'
