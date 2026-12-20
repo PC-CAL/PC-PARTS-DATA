@@ -184,7 +184,8 @@ const PCC = (() => {
         };
         if (part.cat === 'SSD') it.base = strip('SSD', name);
         if (part.cat === '메인보드') {   // 규격(ATX·M-ATX·ITX·E-ATX)을 스펙 항목으로 넣음 (칩셋 바로 뒤)
-          const f = ['규격', mbForm(it)];
+          const f = ['규격', it.form = mbForm(it)];
+          for (const arr of [it.allSpecs, it.specs]) { const j = arr.findIndex(([h]) => h === '폼팩터'); if (j >= 0) arr.splice(j, 1); }   // 1.1.32: 시트 '폼팩터' 칸은 '규격' 하나로 (두 번 나오지 않게)
           for (const arr of [it.allSpecs, it.specs]) { const k = arr.findIndex(([h]) => h === '칩셋'); arr.splice(k >= 0 ? k + 1 : 0, 0, f); }
           // 레인 공유 문장을 읽어 분류 항목과 x8/x8 지원 여부를 레인 공유 여부 바로 뒤에 넣음
           const lane = (it.allSpecs.find(([h]) => h === '레인 공유 여부') || [])[1] || '';
@@ -1147,6 +1148,11 @@ const PCC = (() => {
 
   function mbForm(itOrName) {
     const it = typeof itOrName === 'object' ? itOrName : null, n = String(it ? it.name : itOrName);
+    if (it) {   // 1.1.32: 시트 '폼팩터' 칸이 있으면 그 값 (없으면 아래처럼 이름으로 판단)
+      const sf = String(((it.allSpecs || it.specs || []).find(([h]) => h === '폼팩터') || [])[1] || '').trim().toUpperCase().replace(/^MATX$/, 'M-ATX').replace(/^EATX$/, 'E-ATX').replace(/^MINI-?ITX$/, 'ITX');
+      if (FORM.includes(sf)) return sf;
+      if (it.form) return it.form;
+    }
     if (/E-?ATX/i.test(n) || (it && /E-?ATX/i.test(it.minus || ''))) return 'E-ATX';   // 시트 감점 요소에 E-ATX라고 적힌 보드
     const mn = it ? String(it.minus || '') : '';   // 감점 요소에 적힌 규격 (이름으로 알 수 없는 보드용)
     if (/(?<![a-z])(M-?ATX|mATX|마이크로\s*ATX)/i.test(mn)) return 'M-ATX';
@@ -1282,6 +1288,20 @@ const PCC = (() => {
           `${ram.name}${m[1] ? ` ${m[1]}GB 모델` : ''}은 인텔 15세대 플랫폼에서 호환 문제가 보고된 제품입니다.${m[1] && !optGb ? ' 고른 용량을 확인해 주세요.' : ' 다른 램을 권장합니다.'}`);
       }
     }
+    }
+    // 1.1.32: 파워 ↔ 케이스 (파워 탭 '규격'·'깊이' / 케이스 '파워서플라이' 칸의 규격·최대 길이)
+    if (psu && cs) {
+      const pf = String(spec(psu, '규격') || '').toUpperCase().trim(), pd = Number((String(spec(psu, '깊이') || '').match(/(\d{2,3})\s*mm/) || [])[1] || 0);
+      const csTxt = spec(cs, '파워서플라이') || '', cf = String(spec(cs, '파워 규격') || ''), cmax = Number((String(spec(cs, '파워 최대 길이') || '').match(/(\d{2,3})/) || [])[1] || 0);
+      const forms = cf.split(/\s*,\s*/).filter(Boolean), atxOk = !csTxt || forms.includes('ATX') || !forms.length;
+      if (pf === 'ATX' && csTxt && !atxOk) add('bad', '케이스가 ATX 파워를 지원하지 않음', `케이스 파워 규격 ${forms.join(', ')}, 담은 파워는 ATX입니다. SFX(-L) 파워가 필요합니다.`);
+      else if (pf === 'SFX-L' && csTxt && !atxOk && !forms.includes('SFX-L')) add('bad', '케이스가 SFX-L 파워를 지원하지 않음', `케이스 파워 규격 ${forms.join(', ')}, 담은 파워는 SFX-L입니다.`);
+      else if (/^SFX/.test(pf) && atxOk && csTxt && !forms.some(f => /^SFX/.test(f))) add('note', 'ATX 케이스에 SFX 파워', 'ATX 케이스에 SFX 파워를 달려면 SFX→ATX 변환 브래킷이 필요합니다(파워에 동봉된 경우가 많음).');
+      if (pd && cmax) {
+        if (pd > cmax) add('bad', '파워 길이가 케이스 최대보다 김', `파워 ${pd}mm, 케이스 파워 최대 길이 ${cmax}mm`);
+        else if (cmax - pd < 10) add('warn', '파워 길이가 케이스 최대에 가까움', `파워 ${pd}mm, 케이스 최대 ${cmax}mm → 케이블 공간이 빠듯할 수 있습니다. 하단 팬·3.5" 베이와 겹치는지 확인하세요.`);
+        else add('ok', `파워 길이 장착 가능 (${pd}mm → 케이스 최대 ${cmax}mm)`);
+      }
     }
     // 케이스 ↔ 메인보드 규격
     if (cs && mb) {
@@ -2299,7 +2319,7 @@ const PCC = (() => {
     'RAM': [['@ramcap', '용량'], ['세대'], ['클럭-CL', '클럭'], ['다이'], ['방열판과 RGB 유무', '방열판/RGB'], ['방열판 색상'], ['램 높이'], ['보증 기간']],
     '그래픽카드': [['칩셋'], ['가로 길이', '길이'], ['두께'], ['전원 포트'], ['전원부'], ['소비 전력(최대 제한 전력)', '소비 전력'], ['쿨링팬']],
     'SSD': [['용량'], ['컨트롤러'], ['낸드 정보', '낸드'], ['디램 스펙', '디램'], ['순차 읽기'], ['순차 쓰기'], ['보증 기간'], ['TBW']],
-    '파워서플라이': [['@watt', '용량'], ['80PLUS 인증'], ['모듈러 여부', '모듈러'], ['AS 기간'], ['CPU 보조전원'], ['PCIe 8핀 케이블', 'PCIe 8핀'], ['12V-2x6 케이블', '12V-2x6'], ['Cybenetics 인증']],
+    '파워서플라이': [['@watt', '용량'], ['80PLUS 인증'], ['규격'], ['깊이', '길이'], ['모듈러 여부', '모듈러'], ['AS 기간'], ['CPU 보조전원'], ['PCIe 8핀 케이블', 'PCIe 8핀'], ['12V-2x6 케이블', '12V-2x6'], ['Cybenetics 인증']],
     '케이스': [['타입'], ['사이즈', '크기(mm)'], ['최대 지원 보드 규격', '지원 보드'], ['기본 제공 팬'], ['공랭 쿨러 최대 높이', '쿨러 높이'], ['전면 라디'], ['상단 라디'], ['그래픽카드', '그래픽카드 길이'], ['전면 USB']],
     'CPU쿨러': [['분류'], ['팬 사양'], ['수치', '높이 / 라디'], ['수랭 호스'], ['램 높이', '램 간섭 높이'], ['보증 기간']]
   };
@@ -2414,7 +2434,7 @@ const PCC = (() => {
     if (full) {
       const head = [];
       if (it.cat === 'RAM') head.push(['용량', ramCapText(it, r)]);
-      if ((it.cat === 'SSD' || it.cat === '케이스' || it.cat === 'CPU쿨러') && r.opt && it.cat !== 'SSD') head.push(['색상', r.opt]);
+      if ((it.cat === '케이스' || it.cat === 'CPU쿨러') && r.opt) head.push(['고른 색상', r.opt]);   // 1.1.32: 시트 '색상'(판매 색상)과 구분
       // 시트 원래 칸은 모두, 검색용 항목은 새 정보를 주는 것(SPEC_KEEP)만. 여러 값을 합친 칸은 나눈 항목(SPEC_SPLIT)으로 바꿔 보여 줌
       const all = it.allSpecs || it.specs, der = it.derived || new Set(), val = h => String((all.find(([k]) => k === h) || [])[1] || '').trim();
       const keep = new Set(SPEC_KEEP[it.cat] || []), split = SPEC_SPLIT[it.cat] || {};
