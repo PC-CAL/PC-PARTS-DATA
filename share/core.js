@@ -21,6 +21,7 @@ const PCC = (() => {
   ];
 
   function parseCsv(text) {
+    text = String(text || '').replace(/^\uFEFF/, '');   // 1.1.30: 맨 앞 BOM이 첫 칸 이름에 붙지 않게
     const rows = []; let row = []; let field = ''; let q = false;
     for (let i = 0; i < text.length; i++) {
       const c = text[i];
@@ -44,7 +45,7 @@ const PCC = (() => {
       const html = await fetchText(`https://docs.google.com/spreadsheets/d/${SHEET_ID}/htmlview`);
       const map = {};
       for (const m of html.matchAll(/name:\s*"((?:[^"\\]|\\.)*)"[^}]*?gid:\s*"(\d+)"/g)) {
-        map[JSON.parse('"' + m[1] + '"')] = m[2];
+        try { map[JSON.parse('"' + m[1] + '"')] = m[2]; } catch (e) {}   // 1.1.30: 이름 하나가 깨져도 나머지 탭은 읽음
       }
       return Object.keys(map).length ? { ...FALLBACK_GIDS, ...map } : FALLBACK_GIDS;
     } catch (e) { return FALLBACK_GIDS; }
@@ -130,10 +131,12 @@ const PCC = (() => {
     ['기가바이트', 'gigabyte'], ['아수스', 'asus'], ['애즈락', 'asrock'], ['인텔', 'intel'], ['코어 울트라', 'core ultra'], ['코어i', 'core i'], ['딥쿨', 'deepcool'],
     ['리안리', 'lianli lian li'], ['앱코', 'abko'], ['다크플래쉬', 'darkflash'], ['에센코어', 'essencore'], ['웨스턴디지털', 'wd'], ['마이크론', 'micron'], ['크루셜', 'crucial'],
     ['하이닉스', 'hynix'], ['슈퍼플라워', 'superflower'], ['에너지옵티머스', 'energy optimus'], ['화이트', 'white'], ['블랙', 'black'], ['벤전스', 'vengeance'], ['렉사', 'lexar'], ['써멀라이트', 'thermalright'], ['에이서', 'acer'],
-    ['프레데터', 'predator'], ['지스킬', 'g.skill'], ['팀그룹', 'teamgroup'], ['하이트', 'hyte'], ['리버스', 'reverse'], ['스노우', 'snow'], ['킹덤', 'kingdom'], ['갤럭시', 'galax'], ['조텍', 'zotac']];
+    ['프레데터', 'predator'], ['지스킬', 'g.skill'], ['팀그룹', 'teamgroup'], ['하이트', 'hyte'], ['리버스', 'reverse'], ['스노우', 'snow'], ['킹덤', 'kingdom'], ['갤럭시', 'galax'], ['조텍', 'zotac'], ['게인워드', 'gainward'], ['맨리', 'manli'], ['지일', 'geil'], ['비콰이어트', 'bequiet'], ['바이윈', 'biwin'], ['킹스톤', 'kingston'], ['컴이지', 'comeasy'], ['타무즈', 'tammuz'],
+    ['엣지', 'edge'], ['게이밍', 'gaming'], ['트리오', 'trio'], ['쉐도우', 'shadow'], ['벤투스', 'ventus'], ['뱅가드', 'vanguard'], ['박격포', 'mortar'], ['토마호크', 'tomahawk'],
+    ['슈프림', 'suprim'], ['인스피어', 'inspire'], ['트라이프로져', 'trifrozr'], ['하이퍼프로져', 'hyperfrozr'], ['카본', 'carbon'], ['에이스', 'ace'], ['스틸레전드', 'steel legend'], ['챌린저', 'challenger'], ['파이썬', 'python'], ['피닉스', 'phoenix'], ['고스트', 'ghost']];
   // 판매 페이지·사양표에 자주 쓰는 제조사 줄임말·영문 표기 (12/6 크롤러에서 옮김): '기가 B850…' = GIGABYTE, '쓰리알' = 3RSYS, '에이수스' = ASUS,
   //   'TAMMUZ' = 타무즈 (시트 이름·별명이 한글뿐이라 영문이면 같은 규격의 다른 제조사와 점수가 같아짐, 12/7)
-  const KO_SHORT = [[/(^|[\s(\[/:])기가(?=\s+[A-Za-z0-9])/g, '$1GIGABYTE'], [/쓰리알/g, '3RSYS'], [/에이수스/g, 'ASUS'], [/\bTAMMUZ\b/gi, '타무즈']];
+  const KO_SHORT = [[/(^|[\s(\[/:])기가(?=\s+[A-Za-z0-9])/g, '$1GIGABYTE'], [/쓰리알/g, '3RSYS'], [/에이수스/g, 'ASUS'], [/\bTAMMUZ\b/gi, '타무즈'], [/\bGel[lI]\b/g, 'GeIL']];
   const expandShort = s => { let o = String(s); for (const [re, e] of KO_SHORT) o = o.replace(re, e); return o; };
   const toEnglish = s => { let o = s; for (const [k, e] of KO_EN) o = o.split(k).join(e); return o === s ? '' : o; };
 
@@ -211,6 +214,7 @@ const PCC = (() => {
       }
     }
     blackRamPass(items);
+    markBrandReq(items);   // 1.1.30: 제조사 필수 확인 표시
     deriveAll(items);   // 스펙 통합: 검색용 항목 추가
     // 번들: 동봉 부품을 가상 부품(가격 0)으로 만들어 본 부품을 담으면 같이 담김
     for (const b of BUNDLES) {
@@ -237,6 +241,26 @@ const PCC = (() => {
     // 공지: 분류가 '공지'인 줄 (버전 칸은 비워도 됨). 줄이 있는 동안 패널 위쪽에 표시
     const notice = noteRows.filter(n => n.kind === '공지' && n.text).map(n => ({ date: n.date, text: n.text }));
     return { items, rules, price, notes, notice };
+  }
+
+  // 1.1.30: 제조사 필수 확인(brandReq) — 제조사·일반 단어·스펙을 뺀 '고유 모델 단어'가 4글자 이하이거나
+  //   같은 분류의 다른 제조사도 쓰는 단어뿐이면(DUAL, PRIME, GAMING OC, P12, H9 등) 원문에 제조사가 있을 때만 확정
+  function markBrandReq(items) {
+    const canon = b => { const e = (toEnglish(b) || b).split(' ')[0]; return e === 'cooler' ? 'coolermaster' : e === 'lian' ? 'lianli' : e === 'western' ? 'wd' : e; };
+    const brandOf = it => canon(it.name.toLowerCase().split(/\s+/)[0] || '');
+    const NUMISH = /^\d+(\.\d+)?(gb|tb|w|mm|mhz|cm|t)?$/;
+    const core = it => [...new Set(tokenize(it.name))].filter(t => t.length >= 2 && !BRANDS.has(t) && !GENERIC.has(t) && !KEY_TOKENS.has(t)
+      && !isSpecTok(it.cat, t) && !NUMISH.test(t) && !/^(화이트|블랙|white|black|패키지|정품|벌크)$/.test(t) && canon(t) !== brandOf(it));
+    const owners = {};
+    for (const it of items) { const b = brandOf(it); for (const t of core(it)) ((owners[it.cat] ||= {})[t] ||= new Set()).add(b); }
+    for (const it of items) {
+      const first = it.name.toLowerCase().split(/\s+/)[0] || '', al = (it.alias || '').toLowerCase().split(/\s+/)[0] || '';
+      const inName = tokenize(it.search).filter(t => BRANDS.has(t) && !GENERIC.has(t));   // 이름·별명에 들어 있는 제조사 이름 (협업 제품: 오쓰 X 쿨러마스터 등)
+      it.brandKeys = [...new Set([first, al, brandOf(it), ...String(toEnglish(first) || '').split(' '), ...String(toEnglish(al) || '').split(' '), ...inName].filter(x => x && x.length >= 2))];
+      const own = core(it).filter(t => owners[it.cat][t].size === 1);
+      const len = t => t.replace(/[가-힣]/g, 'xx').length;   // 한글은 한 글자를 두 글자로 셈 (백사십 = 6)
+      it.brandReq = !own.length || Math.max(...own.map(len)) <= 4;
+    }
   }
 
   // ----- 흑금치(방열판 없는 램) 동일스펙 최저가 -----
@@ -344,7 +368,8 @@ const PCC = (() => {
   function search(db, query, cat) {
     const toks = String(query || '').toLowerCase().replace(/[\[\](){}]/g, ' ').split(/\s+/).filter(Boolean);
     if (!toks.length) return [];
-    const by = ts => db.items.filter(it => (!cat || it.cat === cat) && ts.every(t => it.search.includes(t)));
+    const alt = t => [t, t.replace('bios', '바이오스'), t.replace('바이오스', 'bios')];   // 1.1.30: BIOS ↔ 바이오스 (시트는 '바이오스'로 통일)
+    const by = ts => db.items.filter(it => (!cat || it.cat === cat) && ts.every(t => alt(t).some(a => it.search.includes(a))));
     let r = by(toks);
     if (r.length) return r;
     const core = toks.filter(t => !SOFT_WORD.test(t));
@@ -376,6 +401,8 @@ const PCC = (() => {
     const extra = [];
     for (const t of base) {
       if (t.includes('-')) for (const p of t.split('-')) if (p.length >= 3) extra.push(p);   // PC5-5600 → 5600
+      { const g = t.match(/^(ti|xt|evo|super)(oc|[a-z]{3,})$/) || t.match(/^([a-z]{2,}|\d{4})(oc)$/); if (g && !/^(doc|loc|soc|aoc|proc)$/.test(t)) extra.push(g[1], g[2]); }   // 1.1.30: TiOC·EVOOC·TiPolar처럼 붙어 읽힌 말
+      { const v = t.match(/^(v\d)(d\d|\d{1,2}gb)$/); if (v) extra.push(v[1], v[2]); }   // 1.1.30: V1D7·V18GB
       // OCR이 영문 모델명 앞부분을 한글로 잘못 읽은 경우 (AI818 → 시818): 숫자 부분만 따로
       const hn = t.match(/^[가-힣]{1,2}(\d{3,5}[a-z]{0,3})$/);
       if (hn) extra.push(hn[1]);
@@ -412,6 +439,7 @@ const PCC = (() => {
     }
     const capM = kitM ? null : rawLine.match(/(\d+(?:\.\d+)?)\s?(TB|GB)\b/i);
     let cap = kitM ? kitM[1] + 'GB' : capM ? (capM[1] + capM[2].toUpperCase()) : '';
+    if (!cap && (cat === 'RAM' || /DDR\d/i.test(rawLine))) { const g = rawLine.match(/(?<![\d.])(8|16|24|32|48|64)\s?G(?![a-z0-9])/i); if (g) cap = g[1] + 'GB'; }   // 1.1.30: 램 '16G' 표기
     if (!cap) {   // OCR로 16GB가 1668처럼 읽힌 경우 모양으로 찾기
       const caps = ['8GB', '16GB', '24GB', '32GB', '48GB', '64GB', '96GB', '128GB', '256GB', '500GB', '512GB', '1TB', '2TB', '4TB', '8TB'];
       const ts = tokenize(rawLine).map(shape);
@@ -420,7 +448,8 @@ const PCC = (() => {
       if (!cap) { const tb = tokenize(rawLine).map(t => t.match(/^([1248])[7t1]{1,2}6?[8b]$/i)).find(Boolean); if (tb) cap = tb[1] + 'TB'; }   // 1TB → 1718, 1168 같은 오인식
     }
     const cntM = rawLine.match(/(?:^|[\s)\]]|gb)\s*[x×*]\s?(\d)(?![\d.])|(\d)\s?(?:개|ea|장)/i);
-    const count = kitM ? Number(kitM[2]) : cntM ? Number(cntM[1] || cntM[2]) : 0;   // 킷 표기(16GBx2)가 있으면 그 개수 우선
+    const qtyM = rawLine.match(/\*\s?(\d)\s?(?:개|ea)/i);   // 1.1.30: 쇼핑몰 수량 표기 '*2 개'
+    const count = kitM ? Number(kitM[2]) * (qtyM ? Number(qtyM[1]) : 1) : cntM ? Number(cntM[1] || cntM[2]) : 0;   // 킷 표기(16GBx2)가 있으면 그 개수 × 주문 수량
     const color = /화이트|white|흰색|\bwh\b/i.test(rawLine) ? '화이트' : /블랙|black|검정|\bbk\b/i.test(rawLine) ? '블랙' : '';
     const text = rawLine.replace(LABEL, '').replace(NOISE, ' ')
       .replace(/\(?\s*\d+\s?GB?\s?[x×*]\s?\d\s*\)?/gi, ' ')            // (16GBx2), 16GX2
@@ -440,11 +469,22 @@ const PCC = (() => {
     'powercolor', 'xfx', 'colorful', 'emtek', '이엠텍', 'teamgroup', 'g.skill', 'gskill', 'klevv', 'essencore', 'crucial', 'micron', 'kingston', 'adata', 'hiksemi', 'lexar', 'patriot', 'coolleo',
     '컴이지', '타무즈', '쿨러마스터', '리안리', '다크플래쉬', '에센코어', '써멀라이트', '브라보텍', '데이븐', '오쓰', '씨게이트', '키오시아', 'sk하이닉스', '하이닉스', '에이서', '기가바이트',
     '아수스', '애즈락', '갤럭시', '조텍', '렉사', '커세어', '시소닉', '슈퍼플라워', '에너지옵티머스', 'apacer', 'agi', 'hyte', 'acer', 'msi', '엠에스아이',
-    '마이크론', '크루셜', '트랜센드', 'transcend', '팀그룹', '지스킬', '패트리어트', '킹스턴', '에이데이터', '아다타', '클레브', '실리콘파워', 'siliconpower', '이노3d', '이노', '팔릿', '사파이어', '파워컬러', '컬러풀', '에즈윈', '애즈윈', '녹투아', '아틱', '딥쿨', '앤텍', '써멀테이크', 'thermaltake', '프렉탈', 'fractal', '비쿰', '뷰직', '시소닉']);
+    '마이크론', '크루셜', '트랜센드', 'transcend', 'gainward', '게인워드', 'pny', 'v-color', 'vcolor', '비콰이어트', 'bequiet', 'geil', '지일', 'manli', '맨리', 'maxsun', '맥선', 'biwin', '바이윈', 'hikvision', '팀그룹', '지스킬', '패트리어트', '킹스턴', '에이데이터', '아다타', '클레브', '실리콘파워', 'siliconpower', '이노3d', '이노', '팔릿', '사파이어', '파워컬러', '컬러풀', '에즈윈', '애즈윈', '녹투아', '아틱', '딥쿨', '앤텍', '써멀테이크', 'thermaltake', '프렉탈', 'fractal', '비쿰', '뷰직', '시소닉']);
   // 여러 제품에 흔히 들어가는 말 (이것만 맞아서는 제품으로 인정하지 않음)
   const GENERIC = new Set(['ryzen', 'radeon', 'geforce', 'rtx', 'gtx', '라이젠', '라데온', '지포스', 'core', 'ultra', 'series', 'gaming', 'argb', 'rgb', 'white', 'black',
     '화이트', '블랙', 'm.2', 'nvme', 'ddr5', 'ddr4', 'wifi', 'atx', 'oc', 'pro', 'plus', 'mesh', '강화유리', 'edition', 'cooler', 'master', 'gold', '80plus',
     'new', 'ssd', 'pcie', 'gen4', 'gen5', 'sata', '1tb', '2tb', '4tb', '500gb', '512gb', '256gb', '8gb', '16gb', '32gb', '64gb', 'tb', 'gb']);
+  // 1.1.30: 스펙만 나타내는 단어(파워 용량·등급, 메인보드 칩셋, 그래픽카드 칩셋·메모리, 수랭 크기) — 점수엔 쓰되 '제품 확정 근거'로는 쓰지 않음 (부품 종류별)
+  const SPEC_TOK = {
+    '파워서플라이': t => /^\d{3,4}w$/.test(t) || /^80plus/.test(t) || /^(브론즈|실버|골드|플래티넘|티타늄|스탠다드|bronze|silver|gold|platinum|titanium|standard|atx3(\.\d)?|atx)$/.test(t),
+    '메인보드': t => /^[abhxz]\d{3}[a-z]?[mi]?$/.test(t),
+    '그래픽카드': t => /^(rtx|gtx|rx|arc)?\d{4}(ti|xt|xtx|gre|super)?$/.test(t) || /^[ab]\d{3}$/.test(t) || /^\d{1,2}gb?$/.test(t) || /^g?d[67]x?$/.test(t),
+    'CPU쿨러': t => /^(120|140|240|280|360|420)(mm)?$/.test(t)
+  };
+  const isSpecTok = (cat, t) => !!(SPEC_TOK[cat] && SPEC_TOK[cat](t));
+  // 원문에 있는 '구분 숫자'(칩셋·용량·클럭·CPU 모델 번호)가 후보 이름에 없으면 감점 — 9070 XT ↔ 9060 XT, 16GB ↔ 8GB, 5600 ↔ 6400 등
+  const DISTINCT = { ...SPEC_TOK, 'RAM': t => /^(ddr[345]-?)?\d{4}$/.test(t) && +t.slice(-4) >= 1600, 'CPU': t => /^\d{3,5}[a-z][a-z0-9]{0,4}$|^\d{4,5}$/.test(t) };
+  const isDistinct = (cat, t) => !!(DISTINCT[cat] && DISTINCT[cat](t)) && /\d/.test(t);
   // 짧은 단어(3글자 이하)는 단어 단위로만 맞은 것으로 봄 (ice가 nice에 걸리지 않게)
   const hasTok = (it, t) => (t.length <= 3 ? (it.words || (it.words = new Set(tokenize(it.search)))).has(t) : it.search.includes(t));
   // 두 단어가 글자 하나만 다른지(바뀜·빠짐·더해짐)
@@ -477,8 +517,10 @@ const PCC = (() => {
       }
     });
     const nt = it.nameToks;
-    const cov = nt.length ? nt.filter((t, j) => toks.some((x, i) => x.includes(t) || t.includes(x) || (ns[j].length >= 3 && (stoks[i] === ns[j] || stoks[i].includes(ns[j]))))).length / nt.length : 0;
-    return 0.6 * (hit / w) + 0.4 * cov;
+    // 1.1.30: 일치율(cov)은 단어 단위로 — 느슨한 포함 비교 때문에 이름이 짧은 제품(B650M-K 등)이 높게 나오던 것 수정, 비중도 0.4 → 0.25
+    const cov = nt.length ? nt.filter((t, j) => toks.some((x, i) => x === t || ((t.length >= 4 || /[가-힣]{2}|^(?=.*\d)[a-z0-9]{3}$/.test(t)) && x.includes(t)) || ((x.length >= 4 || /[가-힣]{2}/.test(x)) && t.includes(x))
+      || (ns[j].length >= 3 && (stoks[i] === ns[j] || (ns[j].length >= 4 && stoks[i].includes(ns[j])))))).length / nt.length : 0;
+    return 0.75 * (hit / w) + 0.25 * cov;
   }
 
   // 램을 "컴이지 DDR4 16GB"처럼 제조사·세대·용량만 적은 경우: 그 제조사의 같은 세대 램 중 그 용량이 있는 제품 (가격 낮은 순, 추정)
@@ -493,6 +535,9 @@ const PCC = (() => {
       .sort((a, b) => low(a) - low(b));
     return g.length ? { ...p, cat: 'RAM', cands: g.slice(0, 8).map(it => ({ it, s: 0.5 })), guess: true } : null;
   }
+  const NO_CHEAP = new Set(['그래픽카드', '메인보드', '파워서플라이']);
+  // 원문에 그 제품의 제조사 이름(영문·한글 별명 포함)이 있는지
+  const brandIn = (it, line) => { const l = String(line || '').toLowerCase().replace(/\s+/g, ''); return (it.brandKeys || []).some(b => b && l.includes(b)); };
   function matchLine(db, line) {
     const p = parseLine(expandShort(line));
     if (!p.text || p.text.length < 2) return null;
@@ -520,13 +565,18 @@ const PCC = (() => {
     // 제품명을 그대로 적은 줄이면 그 제품을 우선 (9950X가 9950X3D·9950X3D2와 동점이 되는 경우 등)
     const flat = v => String(v || '').toLowerCase().replace(/[\s\[\](){}]/g, '');
     const lineFlat = flat(norm(p.line || '').replace(LABEL, ''));   // 색상까지 그대로 비교 (p.text는 색상을 뺀 글자)
-    if (lineFlat.length >= 6) cands.forEach(x => { if (flat(x.it.name) === lineFlat || flat(x.it.alias) === lineFlat) x.s += 0.1; });
+    if (lineFlat.length >= 6) cands.forEach(x => { if (flat(x.it.name) === lineFlat || flat(x.it.alias) === lineFlat) { x.s += 0.1; x.exact = true; } });   // 1.1.30: 그대로 일치하면 아래 '가장 싼 후보'로 바꾸지 않음 (14700K → 14700KF 방지)
     // 원문에 제조사 이름이 있는데 후보에 없으면 감점 (예: LEXAR 램 → FASTRO 램 방지)
     const lineBrands = toks.map(t => t.replace(/[\[\]]/g, '')).filter(t => BRANDS.has(t) && !GENERIC.has(t));
     if (lineBrands.length) cands.forEach(x => {
       const ok = lineBrands.some(b => x.it.search.includes(b) || (toEnglish(b) && toEnglish(b).split(' ').some(e => e && x.it.search.includes(e))));
-      if (!ok) x.s -= 0.15;
+      if (!ok) x.s -= 0.4;   // 1.1.30: 0.15 → 0.4 (짧은 이름 보너스가 제조사 불일치를 이기지 않게)
     });
+    {   // 다른 후보에는 있는데 이 후보에는 없을 때만 (다른 칸 글자가 섞인 줄의 엉뚱한 숫자는 무시)
+      const has = (it, t, i) => hasTok(it, t) || (stoks[i].length >= 3 && (it.shape || (it.shape = shape(it.search))).includes(stoks[i])) || (/^\d{3,4}w$/.test(t) && new RegExp('[a-z]' + t.slice(0, -1) + '(?!\\d)').test(it.search));   // PN850M의 850 = 850W
+      const dis = toks.map((t, i) => i).filter(i => cands.some(x => isDistinct(x.it.cat, toks[i]) && has(x.it, toks[i], i)));
+      cands.forEach(x => { if (dis.some(i => isDistinct(x.it.cat, toks[i]) && !has(x.it, toks[i], i))) x.s -= 0.2; });
+    }
     // 원문에 '패키지'가 있으면 튜닝램 패키지 제품을 우선
     if (/패키지/.test(p.line)) cands.forEach(x => { if (x.it.cat === 'RAM') x.s += isPkg(x.it) ? 0.05 : -0.05; });
     // 이름에 색상이 붙는 제품(파워·메인보드·램 등): 원문 색상과 같은 쪽을 우선
@@ -537,7 +587,8 @@ const PCC = (() => {
     // 점수가 같으면 이름이 짧은 쪽을 위로 (7500 → 7500X3D보다 7500F: 긴 이름은 원문에 그 표기가 있어야 맞는 것)
     cands.sort((a, b) => (Math.abs(b.s - a.s) > 1e-9 || a.it.cat === 'SSD' ? b.s - a.s : a.it.name.length - b.it.name.length));
     // 제조사 없이 적힌 경우(예: "지포스 RTX 5060 8GB"): 점수가 거의 같은 후보 중 가장 싼 제품을 먼저
-    if (!lineBrands.length && cands.length > 1) {
+    // 1.1.30: 그래픽카드·메인보드·파워는 제조사 없이 적혀도 최저가로 고르지 않음 (세부 모델이 없으면 '찾지 못함'으로)
+    if (!lineBrands.length && cands.length > 1 && !NO_CHEAP.has(cands[0].it.cat) && !cands[0].exact) {
       const cheap = x => { const ps = (x.it.prices || []).filter(q => q.price != null).map(q => q.price); return ps.length ? Math.min(...ps) : Infinity; };
       // 이름 길이 차이로 점수가 조금씩 다르므로 넉넉히 비교하되, 원문에 없는 등급 표기(Ti, SUPER 등)가 붙은 제품은 뺌
       const extraKey = x => x.it.nameToks.some(t => KEY_TOKENS.has(t) && !toks.includes(t) && !['oc', 'pro', 'plus', 'max', 'evo', 'v2', 'v3', 'ii', 'iii', 'ice'].includes(t));
@@ -553,13 +604,26 @@ const PCC = (() => {
     }
     cands = cands.slice(0, 8);
     // 사진 속 글자 조각 같은 쓰레기 줄 거르기: 점수가 충분하고, 3글자 이상 단어가 실제로 하나 이상 맞아야 함
-    const strongHit = it => toks.some((t, i) => t.length >= 3 && !GENERIC.has(t) && !BRANDS.has(t) && /[a-z가-힣]|\d{3}/.test(t) && (hasTok(it, t) || ((/\d/.test(t) || t.length >= 5) && stoks[i].length >= 3 && it.shape && it.shape.includes(stoks[i]))));
+    const hitTok = (it, t, i) => hasTok(it, t) || ((/\d/.test(t) || t.length >= 5) && stoks[i].length >= 3 && it.shape && it.shape.includes(stoks[i]));
+    const looseHit = it => toks.some((t, i) => t.length >= 3 && !GENERIC.has(t) && !BRANDS.has(t) && /[a-z가-힣]|\d{3}/.test(t) && hitTok(it, t, i));
+    // 1.1.30: 스펙만 나타내는 단어(650W, B650M, RTX 5070, 360 등)는 제품 확정 근거에서 뺌
+    //   단, 원문에 제조사가 있고 제품명의 단어가 모두 적혀 있으면 확정 (GIGABYTE B650M K, 오쓰 X 쿨러마스터 BRONZE 650 등 모델명이 짧은 제품)
+    const lineSq = String(p.line || '').toLowerCase().replace(/\s+/g, '');
+    const fullName = it => brandIn(it, p.line) && it.nameToks.filter(t => t.length >= 2 && !/^(화이트|블랙|white|black)$/.test(t)).every(t => lineSq.includes(t) || (toEnglish(t) && lineSq.includes(toEnglish(t).replace(/\s+/g, ''))));
+    const strongHit = it => fullName(it) || toks.some((t, i) => t.length >= 3 && !GENERIC.has(t) && !BRANDS.has(t) && !isSpecTok(it.cat, t) && /[a-z가-힣]|\d{3}/.test(t) && hitTok(it, t, i));
     // 짧은 모델명(D7, O11, H9 등 영문+숫자 2~3글자)은 제조사·부품 종류가 같이 적혀 있거나, 적힌 단어가 모두 제품명에 있을 때만 확실한 단어로 인정
     const shortHit = it => (p.cat || (toks.length >= 2 && toks.every(t => hasTok(it, t))) || lineBrands.some(b => it.search.includes(b) || (toEnglish(b) && toEnglish(b).split(' ').some(e => e && it.search.includes(e)))))
-      && toks.some(t => /^(?=.*[a-z])(?=.*\d)[a-z0-9]{2,3}$/.test(t) && hasTok(it, t));
+      && toks.some(t => /^(?=.*[a-z])(?=.*\d)[a-z0-9]{2,3}$/.test(t) && !isSpecTok(it.cat, t) && hasTok(it, t));
     const bestS = cands.reduce((m, x) => Math.max(m, x.s), 0);   // 싼 제품을 앞으로 옮겼어도 인정 기준은 가장 높은 점수로
-    if (!cands.length || bestS < 0.5 || !(strongHit(cands[0].it) || shortHit(cands[0].it))) {
+    const picks = cands.slice(0, 3).map(x => x.it);
+    // 1.1.30: 다른 칸 글자가 섞여 점수가 0.5 아래로 내려가도, 확실한 단어가 맞고 2위와 차이가 크면 인정
+    const gap = cands.length > 1 ? cands[0].s - Math.max(...cands.slice(1).filter(x => x.it !== cands[0].it).map(x => x.s), 0) : 1;
+    const distinctHit = it => toks.some((t, i) => isDistinct(it.cat, t) && t.length >= 4 && hitTok(it, t, i));   // CPU 모델 번호 등 구분 숫자가 맞음
+    const enough = bestS >= 0.5 || (bestS >= 0.4 && gap >= 0.15) || (cands.length && bestS >= 0.3 && gap >= 0.2 && distinctHit(cands[0].it));
+    if (!cands.length || !enough || !(strongHit(cands[0].it) || shortHit(cands[0].it))) {
       const rg = ramGuess(db, p, toks); if (rg) return rg;
+      // 스펙 단어만 맞은 경우(예: '지포스 RTX 5060 8GB', '700W 80PLUS 브론즈'): 억지로 담지 않고 사유와 후보를 같이 넘김
+      if (cands.length && enough && looseHit(cands[0].it)) return { ...p, cands: [], weak: true, cat: p.cat || cands[0].it.cat, why: '세부 모델명 미기재', picks };
       // 글자가 많이 깨졌어도 제조사 + 그 제조사 제품 중 하나에만 있는 단어가 맞으면 그 제품으로 (예: [오쓰]/7[786세븐팬 → 오쓰 ULTRA 세븐팬)
       if (lineBrands.length) {
         const brandOk = it => lineBrands.some(b => it.search.includes(b) || (toEnglish(b) && toEnglish(b).split(' ').some(e => e && it.search.includes(e))));
@@ -568,7 +632,15 @@ const PCC = (() => {
       }
       return { ...p, cands: [], weak: true, cat: p.cat };
     }
-    return { ...p, cands, cat: p.cat || (cands[0] && cands[0].it.cat) || '' };
+    // 1.1.30: 이름이 짧거나 여러 제조사가 같이 쓰는 모델명(DUAL, P12, H9 등)은 원문에 제조사가 있어야 확정
+    if (cands[0].it.brandReq && !brandIn(cands[0].it, p.line)) {   // 점수가 비슷한 후보 중 제조사가 맞는 제품이 있으면 그쪽으로
+      const alt = cands.find(x => x.s >= cands[0].s - 0.1 && x.it.cat === cands[0].it.cat && (!x.it.brandReq || brandIn(x.it, p.line)) && strongHit(x.it));
+      if (alt) { cands.splice(cands.indexOf(alt), 1); cands.unshift(alt); }
+    }
+    if (cands[0].it.brandReq && !brandIn(cands[0].it, p.line)) return { ...p, cands: [], weak: true, cat: p.cat || cands[0].it.cat, why: '제조사 확인 필요', picks };
+    // 1.1.30: 분류 이름 없이 적힌 줄에서 1위와 비슷한 점수의 다른 종류 부품이 있으면(ASUS TUF GAMING, MSI MAG 등) 보류
+    if (!p.cat) { const o = cands.find(x => x.it.cat !== cands[0].it.cat); if (o && cands[0].s - o.s < 0.05) return { ...p, cands: [], weak: true, cat: '', why: '부품 종류 확인 필요', picks: [cands[0].it, o.it] }; }
+    return { ...p, cands, cat: p.cat || (cands[0] && cands[0].it.cat) || '', check: bestS < 0.8 || !strongHit(cands[0].it) };   // 1.1.30: 규격 숫자만 맞은 경우도 확인 필요
   }
 
   // 요약 줄(예: R7-9800X3D / RX9070 XT / 32GB / 1TB)은 건너뜀
@@ -585,7 +657,7 @@ const PCC = (() => {
   }
 
   function matchText(db, text) {
-    text = applyAliases(db, String(text || '').replace(/(\d{3,4})\s?(?:\\\/\\\/|\\\/|VV|V\/|W\\\/|VW|IW|V)(?![a-z0-9])/gi, '$1W').replace(/(?<=[a-z0-9]\s)(?:Il|lI|ll|1I|I1|Ii|iI)(?![a-z0-9])/gi, 'II'));   // OCR이 W를 \/ 나 VV로 읽은 경우
+    text = applyAliases(db, String(text || '').replace(/(?<![a-z])(?!(?:1\d\d|2[0-4]\d)\s?V\b)(\d{3,4})\s?(?:\\\/\\\/|\\\/|VV|V\/|W\\\/|VW|IW|V)(?![a-z0-9])/gi, '$1W').replace(/(?<=[a-z0-9]\s)(?:Il|lI|ll|1I|I1|Ii|iI)(?![a-z0-9])/gi, 'II'));   // OCR이 W를 \/ 나 VV로 읽은 경우
     // 사진 속 글자 조각(예: "2205 2", "IS", "ot")은 버림: 의미 있는 단어가 하나도 없으면 조각으로 봄
     const meaningful = l => /[a-z]{3,}|[가-힣]{2,}|[a-z]+\d+|\d+[a-z]+/i.test(l);
     // 빈 줄은 칸 경계(§)로 남겨서 다른 칸의 줄과 이어 붙지 않게 함
@@ -1145,7 +1217,7 @@ const PCC = (() => {
     const add = (level, title, detail) => R.push({ level, title, detail: detail || '' });
     const one = cat => (rows.find(r => r.it && r.it.cat === cat) || {}).it;
     const cpu = one('CPU'), mb = one('메인보드'), gpu = one('그래픽카드'), psu = one('파워서플라이'), cs = one('케이스'), cool = one('CPU쿨러');
-    const ramRow = rows.find(r => r.it && r.it.cat === 'RAM'), ram = ramRow && ramRow.it;
+    const ramRows = rows.filter(r => r.it && r.it.cat === 'RAM'), ramRow = ramRows[0], ram = ramRow && ramRow.it;   // 1.1.30: 램이 여러 줄이면 개수는 합쳐서, 규격·속도는 줄마다
     const ssds = rows.filter(r => r.it && r.it.cat === 'SSD').map(r => r.it);
 
     // CPU ↔ 메인보드 소켓
@@ -1186,15 +1258,20 @@ const PCC = (() => {
     }
     // 램 ↔ 메인보드
     if (ram && mb) {
-      const want = mbDdr(mb), gen = (spec(ram, '세대').match(/DDR\d/) || [])[0] || (ram.name.match(/DDR\d/) || [])[0] || '';
-      if (want && gen) gen === want ? add('ok', `램 규격 일치 (${gen})`) : add('bad', '램 규격이 메인보드와 다름', `메인보드 ${want}, 램 ${gen} → 꽂을 수 없습니다.`);
-      const slots = Number(spec(mb, '램 슬롯')) || 0, cnt = (ramRow.count || 1) * (isPkg(ram) ? sticksFor(ram, ramRow.opt) : 1);
-      if (slots && cnt > slots) add('bad', '램 개수가 슬롯보다 많음', `메인보드 슬롯 ${slots}개, 램 ${cnt}개${isPkg(ram) ? ` (패키지 ${ramRow.count || 1}세트, 세트당 ${cnt / (ramRow.count || 1)}장)` : ''}`);
-      const speed = Number((spec(ram, '클럭-CL').match(/^(\d{4,5})/) || [])[1] || (ram.name.match(/-(\d{4,5})/) || [])[1] || 0);
+      const want = mbDdr(mb), genOf = r => (spec(r, '세대').match(/DDR\d/) || [])[0] || (r.name.match(/DDR\d/) || [])[0] || '';
+      const gens = [...new Set(ramRows.map(r => genOf(r.it)).filter(Boolean))];
+      if (want && gens.length) gens.every(g => g === want) ? add('ok', `램 규격 일치 (${want})`) : add('bad', '램 규격이 메인보드와 다름', `메인보드 ${want}, 램 ${gens.join('·')} → 꽂을 수 없습니다.`);
+      const sticks = r => (r.count || 1) * (isPkg(r.it) ? sticksFor(r.it, r.opt) : 1);
+      const slots = Number(spec(mb, '램 슬롯')) || 0, cnt = ramRows.reduce((a, r) => a + sticks(r), 0);
+      if (slots && cnt > slots) add('bad', '램 개수가 슬롯보다 많음', `메인보드 슬롯 ${slots}개, 램 ${cnt}개` + (ramRows.length > 1 ? ` (램 ${ramRows.length}종 합계)` : isPkg(ram) ? ` (패키지 ${ramRow.count || 1}세트, 세트당 ${cnt / (ramRow.count || 1)}장)` : ''));
       const maxSp = Number(spec(mb, '램 속도')) || 0;
+      const speedOf = r => Number((spec(r, '클럭-CL').match(/^(\d{4,5})/) || [])[1] || (r.name.match(/-(\d{4,5})/) || [])[1] || 0);
+      const speed = Math.max(0, ...ramRows.map(r => speedOf(r.it)));
       if (speed && maxSp && speed > maxSp) add('warn', '램 속도가 메인보드 최대보다 빠름', `램 ${speed}, 메인보드 최대 ${maxSp} → ${maxSp} 이하로 동작합니다.`);
     }
+    if (new Set(ramRows.map(r => r.it.name)).size > 1) add('warn', '서로 다른 램을 함께 씀', `${[...new Set(ramRows.map(r => r.it.name))].join(' + ')} → 속도·타이밍이 낮은 쪽에 맞춰지고, 섞어 쓰면 부팅·안정성 문제가 생길 수 있습니다. 같은 제품(키트)을 권장합니다.`);
     // 램 이슈 '인텔 15세대 호환 X' + 15세대(LGA1851) CPU·메인보드 (1.1.24). '32GB 모델 인텔 15세대 호환 X'처럼 용량이 적힌 이슈는 그 용량일 때만
+    for (const ramRow of ramRows) { const ram = ramRow.it;   // 1.1.30: 램 줄마다
     if (ram && ((cpu && cpuSocket(cpu.name) === '1851') || (mb && mbSocket(mb) === '1851'))) {
       const optGb = Number((String(ramRow.opt || '').match(/(\d+)\s*GB/i) || [])[1] || 0);
       for (const t of String(ram.issue || '').split(/\s*,\s*/)) {
@@ -1204,6 +1281,7 @@ const PCC = (() => {
         add(m[1] && !optGb ? 'warn' : 'bad', '램이 인텔 15세대(코어 울트라 200S)와 호환되지 않음',
           `${ram.name}${m[1] ? ` ${m[1]}GB 모델` : ''}은 인텔 15세대 플랫폼에서 호환 문제가 보고된 제품입니다.${m[1] && !optGb ? ' 고른 용량을 확인해 주세요.' : ' 다른 램을 권장합니다.'}`);
       }
+    }
     }
     // 케이스 ↔ 메인보드 규격
     if (cs && mb) {
@@ -1301,7 +1379,7 @@ const PCC = (() => {
           const rec = ok.filter(([, t]) => { const r = Number((t.match(/권장\s*두께\s*(\d+)/) || [])[1] || 0); return r && thickSum > r; });
           if (rec.length) add('warn', '라디에이터가 케이스 권장 두께보다 두꺼움', `라디+팬 ${thickSum}mm, ${rec.map(([n, t]) => `${n} ${t}`).join(' / ')} (최대두께 미확인)`);
           // 상단 라디 + 램 높이 제한 (예: 메모리 높이 52mm 이하)
-          const rh = ram ? mm(spec(ram, '램 높이')) : 0;
+          const rh = Math.max(0, ...ramRows.map(r => mm(spec(r.it, '램 높이'))));
           for (const [n, t] of ok) { const lim = Number((t.match(/메모리\s*높이\s*(\d+)\s*mm/) || [])[1] || 0); if (lim && rh && rh > lim) add('warn', `${n}에 라디를 달면 램과 간섭`, `램 높이 ${rh}mm, 케이스 ${n} 라디 장착 시 램 최대 ${lim}mm`); }
         }
       }
@@ -1312,7 +1390,7 @@ const PCC = (() => {
       }
       // 램 높이 ↔ 공랭 쿨러
       if (ram && !water) {
-        const rh = mm(spec(ram, '램 높이')), lim = spec(cool, '램 높이');
+        const rh = Math.max(0, ...ramRows.map(r => mm(spec(r.it, '램 높이')))), lim = spec(cool, '램 높이');
         if (rh && /간섭\s*없음/.test(lim)) add('ok', '램과 쿨러 간섭 없음');
         else if (rh && mm(lim)) rh > mm(lim) ? add('warn', '램이 쿨러 팬에 걸릴 수 있음', `램 높이 ${rh}mm, 쿨러 팬 아래 최대 ${mm(lim)}mm → 팬을 위로 올려 달아야 하고, 그만큼 쿨러가 높아집니다.`)
           : add('ok', `램과 쿨러 간섭 없음 (램 ${rh}mm / 최대 ${mm(lim)}mm)`);
@@ -1533,7 +1611,8 @@ const PCC = (() => {
     }
     // SSD 자리
     if (mb && ssds.length) {
-      const m2 = ssds.filter(s => /M\.2|NVMe/i.test(s.name)).length, sata = ssds.length - m2;
+      const ssdRows = rows.filter(r => r.it && r.it.cat === 'SSD'), cntOf = f => ssdRows.filter(r => f(r.it)).reduce((a, r) => a + (r.count || 1), 0);   // 1.1.30: SSD 개수 반영
+      const m2 = cntOf(s => /M\.2|NVMe/i.test(s.name)), sata = cntOf(s => !/M\.2|NVMe/i.test(s.name));
       const m2Slots = m2Slots_(spec(mb, 'M.2')).length;
       const sataPorts = Number(spec(mb, 'SATA')) || 0;
       if (m2 && m2Slots) m2 <= m2Slots ? add('ok', `M.2 SSD ${m2}개 장착 가능 (슬롯 ${m2Slots}개)`) : add('bad', 'M.2 슬롯 부족', `M.2 SSD ${m2}개, 메인보드 슬롯 ${m2Slots}개`);
