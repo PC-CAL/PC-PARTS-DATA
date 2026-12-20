@@ -447,7 +447,7 @@ const PCC = (() => {
       if (!cap) { const s6 = v => v.replace(/8/g, '6'); cap = caps.find(cp => /gb$/i.test(cp) && ts.some(t => t.length >= 4 && s6(t) === s6(shape(cp)))) || ''; }   // B를 6으로 읽은 경우 (50066 → 500GB)
       if (!cap) { const tb = tokenize(rawLine).map(t => t.match(/^([1248])[7t1]{1,2}6?[8b]$/i)).find(Boolean); if (tb) cap = tb[1] + 'TB'; }   // 1TB → 1718, 1168 같은 오인식
     }
-    const cntM = rawLine.match(/(?:^|[\s)\]]|gb)\s*[x×*]\s?(\d)(?![\d.])|(\d)\s?(?:개|ea|장)/i);
+    const cntM = rawLine.match(/(?:^|[\s)\]]|gb)\s*[x×*]\s?(\d)(?![\d.a-z])|(\d)\s?(?:개|ea|장)/i);
     const qtyM = rawLine.match(/\*\s?(\d)\s?(?:개|ea)/i);   // 1.1.30: 쇼핑몰 수량 표기 '*2 개'
     const count = kitM ? Number(kitM[2]) * (qtyM ? Number(qtyM[1]) : 1) : cntM ? Number(cntM[1] || cntM[2]) : 0;   // 킷 표기(16GBx2)가 있으면 그 개수 × 주문 수량
     const color = /화이트|white|흰색|\bwh\b/i.test(rawLine) ? '화이트' : /블랙|black|검정|\bbk\b/i.test(rawLine) ? '블랙' : '';
@@ -1252,7 +1252,7 @@ const PCC = (() => {
       }
     }
     // 내장 그래픽 없는 CPU
-    if (cpu && !gpu) {
+    if (cpu && !gpu && !(opt && opt.partial)) {
       const noIgpu = /\d{3,5}K?F\b/i.test(cpu.name) || (/라이젠\d-4세대/.test(cpu.name) && !/\d{4}G/i.test(cpu.name));
       if (noIgpu) add('bad', '그래픽카드가 필요함', '내장 그래픽이 없는 CPU라 그래픽카드 없이는 화면이 나오지 않습니다.');
     }
@@ -1568,7 +1568,7 @@ const PCC = (() => {
       if (molex.length && psu && /\d/.test(spec(psu, 'MOLEX 커넥터')) && !n(spec(psu, 'MOLEX 커넥터'))) add('warn', 'MOLEX(IDE) 전원 팬인데 파워에 MOLEX 커넥터가 없음', `${molex.join(', ')}: SATA → MOLEX 변환 젠더가 필요합니다.`);
     }
     // 반본체(그래픽카드 없음): 나중에 그래픽카드를 살 때 볼 기준을 한데 모아 안내 (CPU 병목은 보류)
-    if (!gpu && (cs || psu || mb)) {
+    if (!gpu && (cs || psu || mb) && !(opt && opt.partial)) {
       const lines = [];
       if (cs) {
         const max = mm(spec(cs, '그래픽카드 최대 길이')) || mm(spec(cs, '그래픽카드')), th = mm(spec(cs, '그래픽카드 최대두께'));
@@ -1685,7 +1685,7 @@ const PCC = (() => {
       const segs = body.split(/(?:이랑|랑|하고|와|과)(?=\s)|[,/+&]|\s그리고\s|\s및\s/).map(s => s.trim()).filter(s => s.replace(/[^a-z0-9가-힣]/gi, '').length >= 2);
       if (segs.length >= 2) {
         const parts = segs.map(s => findPart(db, s)).filter(Boolean);
-        if (parts.length >= 2) return { kind: 'compat', parts, checks: checkBuild(parts.map(p => ({ it: p.it, count: 1 }))) };
+        if (parts.length >= 2) return { kind: 'compat', parts, checks: checkBuild(parts.map(p => ({ it: p.it, count: 1 })), { partial: true }) };   // 1.1.31: 부품 몇 개만 물어본 것 → 전체 견적 기준 항목은 뺌
       }
     }
     let pats = [], extras = [];
