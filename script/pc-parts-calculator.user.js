@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기
 // @namespace    https://docs.google.com/spreadsheets/d/1BzS5KSx11k-oaLxc37x33lahjWviZfCqObnbBw54D0I
-// @version      1.1.32
+// @version      1.1.33
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
 // @license      MIT
 // @match        *://*/*
@@ -2743,6 +2743,7 @@ const PCC = (() => {
   const NOTES_SHEET_URL = 'https://docs.google.com/spreadsheets/d/' + PCC.SHEET_ID + '/htmlview?gid=1908038046';   // 보기 전용 (편집 권한 요청 버튼 안 뜸)
   // 스크립트 패치노트: 1.0 배포부터 기록 (판올림할 때 맨 위에 ['버전', '추가|수정|삭제', '내용'] 추가)
   const SCRIPT_NOTES = [
+    ['1.1.33', '수정', "(버그) 1.1.31부터 패널 안을 누를 때마다 화면이 다시 그려져 입력칸(사양 붙여넣기·판매가 등)에 글자를 칠 수 없던 문제 수정"],
     ['1.1.32', '추가', "호환성: 파워 길이(깊이)와 케이스 파워 최대 길이 비교, 파워 규격(ATX·SFX·SFX-L)과 케이스 지원 규격 비교 / 상세 스펙에 파워 규격·깊이"],
     ['1.1.32', '수정', "시트에 새로 생긴 칸과 겹치던 항목 정리: 메인보드는 시트 '폼팩터'를 '규격'으로 한 번만(이름으로 판단하던 것보다 시트 값 우선), 케이스·쿨러의 고른 색은 '고른 색상'으로(시트 '색상'은 판매 색상)"],
     ['1.1.31', '수정', "사진·글에서 읽은 개수(x3·2개)를 시스템팬·그래픽카드·SSD에도 반영(가격·팬 자리 계산), SSD 개수 선택칸, 'X3D'를 3개로 읽지 않게 / 부품 검색 호환성 질문에 전체 견적 기준 안내(그래픽카드 없는 견적·그래픽카드가 필요함)가 뜨지 않게"],
@@ -2963,8 +2964,8 @@ const PCC = (() => {
       .panel.web header .tabs button { border-radius: 999px; background: transparent; padding: 7px 10px; }
       .panel.web header .tabs button:hover { background: rgba(255,255,255,.12); } .panel.web header .tabs button.on { background: #fff; color: #375623; }
       .panel.web .notice, .panel.web .controls, .panel.web .body { width: 100%; max-width: 960px; margin: 0 auto; box-sizing: border-box; background: #fff; }
-      .panel.web[data-mode=build] .notice, .panel.web[data-mode=build] .controls, .panel.web[data-mode=build] .body { max-width: 1280px; }
-      .panel.web[data-mode=parts] .controls, .panel.web[data-mode=parts] .body, .panel.web[data-mode=saved] .controls, .panel.web[data-mode=saved] .body { max-width: 1400px; }
+      .panel.web[data-view=build] .notice, .panel.web[data-view=build] .controls, .panel.web[data-view=build] .body { max-width: 1280px; }
+      .panel.web[data-view=parts] .controls, .panel.web[data-view=parts] .body, .panel.web[data-view=saved] .controls, .panel.web[data-view=saved] .body { max-width: 1400px; }
       .panel.web .body.splitbody { background: transparent; padding: 0; }
       .panel.web .body.splitbody .layout-split { margin: 16px 0; }
       .panel.web .layout-split { display: grid; grid-template-columns: minmax(0, 1.4fr) 380px; gap: 24px; align-items: start; }
@@ -4576,7 +4577,7 @@ const PCC = (() => {
     renderNotice();
     if (controls.parentNode !== panel) panel.insertBefore(controls, body);   // 1.1.31: 웹 2단 화면에서 왼쪽 칸으로 옮겼던 입력 영역을 제자리로
     body.classList.remove('splitbody');
-    panel.dataset.mode = state.selected ? 'detail' : state.mode;
+    panel.dataset.view = state.selected ? 'detail' : state.mode;   // 1.1.33: data-mode로 두면 패널 안 아무 곳이나 눌러도 탭 버튼으로 잡혀 다시 그려짐(입력칸 포커스 사라짐) → data-view
     body.replaceChildren();
     renderSide();
     panel.classList.toggle('wide', ((state.mode === 'saved' && !!state.compare) || (state.mode === 'parts' && loadPartCmp().length > 1)) && !state.selected);
