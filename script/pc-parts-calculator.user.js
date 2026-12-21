@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기
 // @namespace    https://docs.google.com/spreadsheets/d/1BzS5KSx11k-oaLxc37x33lahjWviZfCqObnbBw54D0I
-// @version      1.1.33
+// @version      1.1.34
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
 // @license      MIT
 // @match        *://*/*
@@ -99,7 +99,7 @@ const PCC = (() => {
     'SSD': '1124278766', '파워서플라이': '283513265', '케이스': '305915409', 'CPU쿨러': '383033569', '시스템팬': '1793205689',
     '확장 데이터': '1036540381'
   };
-  // 부품 탭별 풀네임 열 위치(0부터), 별명 열은 그 다음 칸
+  // 부품 탭별 풀네임 열 위치(0부터), 별명 열은 그 다음 칸 — 1.1.34~: 머리글 '제품명'을 먼저 찾고, 없을 때만 이 값 사용
   const PARTS = [
     { cat: 'CPU', nameCol: 1 },
     { cat: '메인보드', nameCol: 3 },
@@ -252,22 +252,25 @@ const PCC = (() => {
       const rows = parseCsv(raw[part.cat]);
       const header = (rows[0] || []).map(norm);
       const col = h => header.findIndex(x => x === h);
+      // 1.1.34: 제품명 열을 머리글 '제품명'으로 찾음 (시트 앞쪽에 열이 늘어도 그대로 읽힘, 못 찾으면 기본 위치)
+      const nameCol = (k => (k >= 0 ? k : part.nameCol))(col('제품명'));
+      const hidden = [col('초성')];   // 1.1.34: 시트 정렬·찾기용 초성 분류 칸은 스펙에 넣지 않음
       const cols = {
         link: header.findIndex(x => x.includes('다나와')),
         note: col('비고'), perf: col('성능'), rec: col('추천'),
         issue: col('이슈'), plus: header.findIndex(x => x.startsWith('가점')),
         minus: header.findIndex(x => x.startsWith('감점')), warranty: col('보증 기간'), priceOpts: col('가격 옵션')
       };
-      const special = new Set([part.nameCol, part.nameCol + 1, ...Object.values(cols)].filter(i => i >= 0));
+      const special = new Set([nameCol, nameCol + 1, ...hidden, ...Object.values(cols)].filter(i => i >= 0));
       const specCols = header.map((h, i) => i).filter(i => header[i] && !special.has(i));
       const carry = [];   // 제품명 왼쪽 열(소켓·칩셋·분류 등)은 그룹 첫 행에만 있어서 위 값을 이어받음
       for (const r of rows.slice(2)) {
-        for (let ci = 0; ci < part.nameCol; ci++) { if (norm(r[ci])) carry[ci] = norm(r[ci]); else if (norm(r[part.nameCol])) r[ci] = carry[ci] || ''; }
-        const name = norm(r[part.nameCol]);
-        if (!name || name === header[part.nameCol]) continue;
+        for (let ci = 0; ci < nameCol; ci++) { if (norm(r[ci])) carry[ci] = norm(r[ci]); else if (norm(r[nameCol])) r[ci] = carry[ci] || ''; }
+        const name = norm(r[nameCol]);
+        if (!name || name === header[nameCol]) continue;
         const get = i => (i >= 0 ? norm(r[i]) : '');
         const it = {
-          cat: part.cat, name, alias: norm(r[part.nameCol + 1]),
+          cat: part.cat, name, alias: norm(r[nameCol + 1]),
           allSpecs: specCols.map(i => [header[i], norm(r[i])]),   // 빈칸 포함 (상세 화면·전체 스펙용)
           specs: specCols.map(i => [header[i], norm(r[i])]).filter(([, v]) => v),
           perf: get(cols.perf), rec: get(cols.rec), issue: get(cols.issue),
@@ -2743,6 +2746,8 @@ const PCC = (() => {
   const NOTES_SHEET_URL = 'https://docs.google.com/spreadsheets/d/' + PCC.SHEET_ID + '/htmlview?gid=1908038046';   // 보기 전용 (편집 권한 요청 버튼 안 뜸)
   // 스크립트 패치노트: 1.0 배포부터 기록 (판올림할 때 맨 위에 ['버전', '추가|수정|삭제', '내용'] 추가)
   const SCRIPT_NOTES = [
+    ['1.1.34', '수정', "계산기 '완본체 판매가'·'할인·적립' 칸의 예시 문구가 잘려 보이던 것을 짧게 ('예: 493만')"],
+    ['1.1.34', '수정', "시트 부품 탭의 제품명 열을 머리글로 찾도록 바꿈 (케이스·CPU쿨러에 초성 분류 열이 생겨도 그대로 읽힘)"],
     ['1.1.33', '수정', "(버그) 1.1.31부터 패널 안을 누를 때마다 화면이 다시 그려져 입력칸(사양 붙여넣기·판매가 등)에 글자를 칠 수 없던 문제 수정"],
     ['1.1.32', '추가', "호환성: 파워 길이(깊이)와 케이스 파워 최대 길이 비교, 파워 규격(ATX·SFX·SFX-L)과 케이스 지원 규격 비교 / 상세 스펙에 파워 규격·깊이"],
     ['1.1.32', '수정', "시트에 새로 생긴 칸과 겹치던 항목 정리: 메인보드는 시트 '폼팩터'를 '규격'으로 한 번만(이름으로 판단하던 것보다 시트 값 우선), 케이스·쿨러의 고른 색은 '고른 색상'으로(시트 '색상'은 판매 색상)"],
@@ -5768,7 +5773,7 @@ const PCC = (() => {
     const sale = n(build.sale), disc = n(build.discount), real = Math.max(0, sale - disc);
     const box = el('div', { class: 'sum' });
     const money = (key) => {
-      const i = el('input', { placeholder: '예: 4,930,000 또는 493만', value: build[key] ? n(build[key]).toLocaleString('ko-KR') : '' });   // 1.1.31: '493만'처럼 한글 단위도
+      const i = el('input', { placeholder: '예: 493만', value: build[key] ? n(build[key]).toLocaleString('ko-KR') : '' });   // 1.1.31: '493만'처럼 한글 단위도
       i.addEventListener('change', () => { build[key] = String(n(i.value)); saveBuild(); render(); });
       return i;
     };
