@@ -7,7 +7,7 @@ const PCC = (() => {
     'SSD': '1124278766', '파워서플라이': '283513265', '케이스': '305915409', 'CPU쿨러': '383033569', '시스템팬': '1793205689',
     '확장 데이터': '1036540381'
   };
-  // 부품 탭별 풀네임 열 위치(0부터), 별명 열은 그 다음 칸
+  // 부품 탭별 풀네임 열 위치(0부터), 별명 열은 그 다음 칸 — 1.1.34~: 머리글 '제품명'을 먼저 찾고, 없을 때만 이 값 사용
   const PARTS = [
     { cat: 'CPU', nameCol: 1 },
     { cat: '메인보드', nameCol: 3 },
@@ -160,22 +160,25 @@ const PCC = (() => {
       const rows = parseCsv(raw[part.cat]);
       const header = (rows[0] || []).map(norm);
       const col = h => header.findIndex(x => x === h);
+      // 1.1.34: 제품명 열을 머리글 '제품명'으로 찾음 (시트 앞쪽에 열이 늘어도 그대로 읽힘, 못 찾으면 기본 위치)
+      const nameCol = (k => (k >= 0 ? k : part.nameCol))(col('제품명'));
+      const hidden = [col('초성')];   // 1.1.34: 시트 정렬·찾기용 초성 분류 칸은 스펙에 넣지 않음
       const cols = {
         link: header.findIndex(x => x.includes('다나와')),
         note: col('비고'), perf: col('성능'), rec: col('추천'),
         issue: col('이슈'), plus: header.findIndex(x => x.startsWith('가점')),
         minus: header.findIndex(x => x.startsWith('감점')), warranty: col('보증 기간'), priceOpts: col('가격 옵션')
       };
-      const special = new Set([part.nameCol, part.nameCol + 1, ...Object.values(cols)].filter(i => i >= 0));
+      const special = new Set([nameCol, nameCol + 1, ...hidden, ...Object.values(cols)].filter(i => i >= 0));
       const specCols = header.map((h, i) => i).filter(i => header[i] && !special.has(i));
       const carry = [];   // 제품명 왼쪽 열(소켓·칩셋·분류 등)은 그룹 첫 행에만 있어서 위 값을 이어받음
       for (const r of rows.slice(2)) {
-        for (let ci = 0; ci < part.nameCol; ci++) { if (norm(r[ci])) carry[ci] = norm(r[ci]); else if (norm(r[part.nameCol])) r[ci] = carry[ci] || ''; }
-        const name = norm(r[part.nameCol]);
-        if (!name || name === header[part.nameCol]) continue;
+        for (let ci = 0; ci < nameCol; ci++) { if (norm(r[ci])) carry[ci] = norm(r[ci]); else if (norm(r[nameCol])) r[ci] = carry[ci] || ''; }
+        const name = norm(r[nameCol]);
+        if (!name || name === header[nameCol]) continue;
         const get = i => (i >= 0 ? norm(r[i]) : '');
         const it = {
-          cat: part.cat, name, alias: norm(r[part.nameCol + 1]),
+          cat: part.cat, name, alias: norm(r[nameCol + 1]),
           allSpecs: specCols.map(i => [header[i], norm(r[i])]),   // 빈칸 포함 (상세 화면·전체 스펙용)
           specs: specCols.map(i => [header[i], norm(r[i])]).filter(([, v]) => v),
           perf: get(cols.perf), rec: get(cols.rec), issue: get(cols.issue),
