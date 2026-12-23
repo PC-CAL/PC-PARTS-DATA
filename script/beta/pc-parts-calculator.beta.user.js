@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기 (베타)
 // @namespace    https://github.com/PC-CAL/PC-PARTS-DATA/beta
-// @version      1.2.1.7
+// @version      1.2.1.8
 // @updateURL    https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @downloadURL  https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
@@ -3299,6 +3299,9 @@ const PCC = (() => {
     .ginfo { border: 1px solid #c9d1d9; background: #fff; color: #57606a; border-radius: 50%; width: 18px; height: 18px; padding: 0; font-size: 11px; line-height: 16px; cursor: pointer; flex: none; }
     .ginfo:hover { background: #f1f3f5; }
     .recguide { margin-top: 6px; border: 1px solid #e5e7eb; border-radius: 8px; padding: 6px 8px; background: #fff; font-size: 12px; }
+    .actrow .chk { display: inline-flex; flex: none; gap: 5px; align-items: center; font-size: 12px; color: #24292f; cursor: pointer; white-space: nowrap; } .actrow .chk input { width: auto; margin: 0; flex: none; } .actrow .linkbtn { flex: none; white-space: nowrap; } .actrow .savegrp { margin-left: auto; display: inline-flex; gap: 6px; align-items: center; }
+    .linkbtn { background: none; border: none; padding: 2px 0; font-size: 12px; color: #57606a; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; } .linkbtn.on, .linkbtn:hover { color: #375623; }
+    .seg.vseg { margin: 0; }
     .expgrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; } .expgrid .btn { padding: 11px 6px; font-size: 14px; font-weight: 600; }
     .recguide div { display: flex; gap: 8px; padding: 2px 0; } .recguide b { flex: none; width: 34px; text-align: right; } .recguide .cur { background: #f6f8fa; font-weight: 600; border-radius: 4px; }
     .recguide .z { color: #cf222e; }
@@ -4522,10 +4525,16 @@ const PCC = (() => {
   const specRows = () => build.rows.filter(r => byKey.get(r.key)).sort((a, b) => CAT_ORDER.indexOf(a.cat) - CAT_ORDER.indexOf(b.cat));
   const rowTitle = r => { const it = byKey.get(r.key); return it.name + (r.opt && r.cat !== 'SSD' && r.cat !== 'RAM' && !it.name.includes(r.opt) ? ' ' + r.opt : ''); };
 
+  // 1.2.2: 계산기 탭 화면 전환 — 부품 목록 | 상세 스펙
+  function viewSeg(spec) {
+    return el('div', { class: 'seg vseg' },
+      el('button', { class: spec ? '' : 'on', text: '부품 목록', onclick: () => { if (state.specView) { state.specView = false; render(); } } }),
+      el('button', { class: spec ? 'on' : '', text: '상세 스펙', title: '견적 부품의 주요 스펙을 한눈에 (표·이미지로 복사 가능)', onclick: () => { if (!state.specView) { state.specView = true; render(); } } }));
+  }
   function renderBuildSpecs() {
     const rows = specRows(), full = !!state.specFull;
     controls.replaceChildren(el('div', { class: 'btnrow', style: 'align-items:center' },
-      el('button', { class: 'btn ghost sm', text: '← 계산기', onclick: () => { state.specView = false; render(); } }),
+      viewSeg(true),
       el('button', { class: 'btn sm', text: '표로 복사', onclick: () => { copyText(specText(rows, full), specHtml(rows, full)); showToast('상세 스펙을 표로 복사했습니다.', 1800); } }),
       el('button', { class: 'btn ghost sm', text: '이미지 복사/저장', onclick: () => openImageMenu('spec', GM_getValue('pcc_export_eval', true) !== false, full) }),
       el('button', { class: 'btn ghost sm', text: '링크로 공유', onclick: () => openImageMenu('spec', GM_getValue('pcc_export_eval', true) !== false, full, 'link') })),
@@ -5732,15 +5741,17 @@ const PCC = (() => {
     const taLabel = el('div', { class: 'hint', text: build.rows.length && !state.showTips && build.text.trim() ? '' : build.text.trim() ? '읽은 글자 (틀린 글자를 고치고 "부품 찾기"를 다시 누르거나, 아래 부품의 "읽은 글자"를 눌러 한 줄씩 고칠 수 있습니다)' : build.rows.length ? '더할 부품을 붙여넣고 "추가로 찾기"를 누르세요. ("부품 찾기"는 입력한 글 전체로 견적을 새로 만듭니다)' : '' });
     const findBtn = el('button', { class: 'btn', text: '부품 찾기', onclick: () => { build.text = ta.value; runMatch(); } });
     const addBtn = build.rows.length ? el('button', { class: 'btn ghost', text: '추가로 찾기', title: '입력한 글의 부품을 지금 견적에 더합니다 (기존 부품 유지, 입력창은 비움)', onclick: () => { build.text = ta.value; runMatchAdd(); } }) : null;
-    const actRow = build.rows.length ? el('div', { class: 'btnrow', style: 'margin-top:6px' },
-      el('button', { class: 'btn ghost sm' + (state.specView ? ' on' : ''), text: '상세 스펙', title: '견적 부품의 주요 스펙을 한눈에 (표·이미지로 복사 가능)', onclick: () => { state.specView = true; render(); } }),
-      el('button', { class: 'btn ghost sm' + (GM_getValue('pcc_show_eval', false) ? ' on' : ''), text: GM_getValue('pcc_show_eval', false) ? '가감점 숨기기' : '가감점 보기', title: '부품마다 가점·감점·이슈 보이기/숨기기',
-        onclick: () => { GM_setValue('pcc_show_eval', !GM_getValue('pcc_show_eval', false)); render(); } }),   // 1.2.1
-      // 1.2.2: 부품별 추천 점수 기준표는 여기로 (판정 옆 ⓘ는 판정 기준)
-      el('button', { class: 'btn ghost sm' + (state.showRecGuide ? ' on' : ''), text: '추천 점수 기준', title: '부품 하나하나의 추천 점수(10~0점) 기준 보기', onclick: () => { state.showRecGuide = !state.showRecGuide; render(); } }),
-      el('button', { class: 'btn ghost sm', text: savedById(build.savedId) ? '저장한 견적 덮어쓰기' : '견적 저장', onclick: () => saveCurrent(false) }),
-      savedById(build.savedId) ? el('button', { class: 'btn ghost sm', text: '새로 저장', onclick: () => saveCurrent(true) }) : null,
-      savedById(build.savedId) ? el('span', { class: 'hint', text: '불러온 견적: ' + savedById(build.savedId).name }) : '',
+    // 1.2.2: 버튼 성격별 모양 — 화면 전환(부품 목록|상세 스펙), 표시 켜기(체크박스), 도움말(ⓘ 글자), 저장(진한 버튼)
+    const evalChk = el('input', { type: 'checkbox' }); evalChk.checked = !!GM_getValue('pcc_show_eval', false);
+    evalChk.addEventListener('change', () => { GM_setValue('pcc_show_eval', evalChk.checked); render(); });
+    const actRow = build.rows.length ? el('div', { class: 'btnrow actrow', style: 'margin-top:6px;align-items:center' },
+      viewSeg(false),
+      el('label', { class: 'chk', title: '부품마다 가점·감점·이슈 보이기/숨기기' }, evalChk, '가감점 표시'),
+      el('button', { class: 'linkbtn' + (state.showRecGuide ? ' on' : ''), text: 'ⓘ 추천 점수 기준', title: '부품 하나하나의 추천 점수(10~0점) 기준 보기', onclick: () => { state.showRecGuide = !state.showRecGuide; render(); } }),
+      el('span', { class: 'savegrp' },
+        savedById(build.savedId) ? el('span', { class: 'hint', text: '불러온 견적: ' + savedById(build.savedId).name }) : '',
+        savedById(build.savedId) ? el('button', { class: 'btn ghost sm', text: '새로 저장', onclick: () => saveCurrent(true) }) : null,
+        el('button', { class: 'btn sm', text: savedById(build.savedId) ? '저장한 견적 덮어쓰기' : '견적 저장', onclick: () => saveCurrent(false) })),
       state.showRecGuide ? el('div', { style: 'flex-basis:100%' }, recGuideBox(new Set(checkRows().filter(r => r.it && r.it.cat !== '케이스').map(r => PCC.recGuideOf(r.it.rec))), '추천 점수 기준 — 부품 하나의 점수 (10점 만점, 2점 단위, 진한 줄은 지금 견적에 있는 점수)')) : null) : '';
     if (state.inFold && build.rows.length) {
       // 1.1.30: 접힌 입력 영역 — 한 줄 요약 + 사진 추가·다시 입력·추가로 찾기
