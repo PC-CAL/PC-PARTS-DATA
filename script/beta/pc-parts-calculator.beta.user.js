@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기 (베타)
 // @namespace    https://github.com/PC-CAL/PC-PARTS-DATA/beta
-// @version      1.2.1.10
+// @version      1.2.1.11
 // @updateURL    https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @downloadURL  https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
@@ -5453,7 +5453,7 @@ const PCC = (() => {
   // 1.2.2: 새로 저장할 때 견적 이름 입력 (비우면 지금처럼 자동 이름)
   function askSaveName(btn, asNew) {
     const grp = btn.closest('.savegrp'); const old = grp.querySelector('.savepop'); if (old) { old.remove(); return; }
-    const inp = el('input', { class: 'savename', placeholder: '견적 이름 (비우면 자동: ' + autoName(build) + ')', maxlength: '60', enterkeyhint: 'done' });
+    const inp = el('input', { class: 'savename', placeholder: autoName(build), title: '비워 두면 흐린 글씨의 이름으로 저장', maxlength: '60', enterkeyhint: 'done' });
     let composing = false;
     const done = () => { pop.remove(); saveCurrent(asNew, inp.value); };
     inp.addEventListener('compositionstart', () => { composing = true; }); inp.addEventListener('compositionend', () => { composing = false; });
