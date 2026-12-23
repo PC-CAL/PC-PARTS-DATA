@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기 (베타)
 // @namespace    https://github.com/PC-CAL/PC-PARTS-DATA/beta
-// @version      1.2.1.2
+// @version      1.2.1.3
 // @updateURL    https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @downloadURL  https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
@@ -3124,6 +3124,7 @@ const PCC = (() => {
       .panel.web .side { position: absolute; right: max(16px, calc((100vw - 1280px) / 2)); bottom: 16px; width: 380px; overflow-y: auto; background: #fff; border: 1px solid #e5e7eb; border-radius: 10px; }
       .panel.web .side .back { display: none; } .panel.web .side .detail > .dtop { justify-content: flex-end !important; margin-bottom: 4px; }
       .panel.web .item.cur { background: #eef6ea; box-shadow: inset 3px 0 0 #375623; }
+      .panel.web .part.cur { background: #eef6ea; box-shadow: inset 3px 0 0 #375623; } .panel.web .bside { padding: 12px 14px; }
       .panel.web table.cmp th:first-child { width: 110px; }
       .panel.web .lcol .popts { display: flex; flex-direction: column; align-items: stretch; gap: 8px; }
       .panel.web .lcol .popts label:has(input:not([type=checkbox])) { display: grid; grid-template-columns: 1fr 72px 84px; align-items: center; gap: 8px; }
@@ -4777,7 +4778,7 @@ const PCC = (() => {
     else if (t.dataset.act === 'settings') openSettings();
     else if (t.dataset.act === 'sheet') window.open('https://docs.google.com/spreadsheets/d/' + PCC.SHEET_ID + '/copy', '_blank', 'noopener');   // 사본 만들기 화면으로 (편집 권한 요청 방지)
     else if (t.dataset.act === 'back') { state.selected = null; render(); }
-    else if (t.dataset.mode) { state.mode = t.dataset.mode; state.selected = null; state.specView = false; render(); }
+    else if (t.dataset.mode) { state.mode = t.dataset.mode; state.selected = null; state.specView = false; state.buildSide = null; render(); }
     else if (t.dataset.cat) { if (state.cat !== t.dataset.cat) state.filters = []; state.cat = t.dataset.cat; state.selected = null; render(); }
     else if (t.dataset.idx !== undefined) {
       const it = currentResults[Number(t.dataset.idx)];
@@ -4891,7 +4892,16 @@ const PCC = (() => {
   function splitBuild() {
     if (!WIDE_MQ || !WIDE_MQ.matches || !build.rows.length) return;
     const kids = [...body.children], left = kids.filter(n => n.classList.contains('part') || n.classList.contains('miss') || n.classList.contains('err'));
-    const right = kids.filter(n => !left.includes(n));
+    let right = kids.filter(n => !left.includes(n));
+    // 1.2.2: 상세를 누른 부품이 있으면 오른쪽 칸을 그 부품 상세로 바꿈 (× 닫으면 점수·합계로 돌아감)
+    const sideIt = state.buildSide && build.rows.some(r => r.key === state.buildSide) && byKey.get(state.buildSide);
+    if (state.buildSide && !sideIt) state.buildSide = null;
+    if (sideIt) {
+      const close = () => { state.buildSide = null; render(); };
+      const det = renderDetail(sideIt);
+      det.querySelectorAll('[data-act="back"]').forEach(b => { b.removeAttribute('data-act'); b.textContent = '× 닫고 점수 보기'; b.onclick = e => { e.stopPropagation(); close(); }; });
+      right = [el('div', { class: 'bside' }, det)];
+    }
     if (!right.length) return;
     body.classList.add('splitbody');
     body.replaceChildren(el('div', { class: 'layout-split' }, el('div', { class: 'lcol' }, controls, ...left), el('div', { class: 'rcol' }, ...right)));
@@ -5865,7 +5875,8 @@ const PCC = (() => {
         onCommit: (raw, v) => { row.custom = String(raw).trim() ? v : null; saveBuild(); render(); }, onCancel: () => render() });
       priceEl.replaceWith(box);
     });
-    sub.append(el('button', { class: 'info', text: '상세', onclick: () => { state.selected = it; render(); } }));
+    // 1.2.2: 웹 넓은 화면은 상세를 오른쪽 칸(점수·합계 자리)에 띄우고, 그 밖에서는 상세 화면으로 이동
+    sub.append(el('button', { class: 'info', text: '상세', onclick: () => { if (isWide()) { state.buildSide = keyOf(it) === state.buildSide ? null : keyOf(it); render(); } else { state.selected = it; render(); } } }));
     if (/^https:\/\//.test(it.link)) sub.append(el('a', { class: 'info', href: it.link, target: '_blank', rel: 'noopener noreferrer', title: '다나와 상품 페이지 (새 탭)', text: '다나와' }));
     // 성능·추천 점수 (10점 만점): 낮은 부품이 바로 보이게 색으로 구분
     if (it.cat !== '케이스' && (it.perf || it.rec)) {
@@ -5885,7 +5896,7 @@ const PCC = (() => {
         alts.map(a => el('button', { class: 'alt', onclick: () => { a.apply(row); row.custom = null; saveBuild(); render(); } },
           el('span', { text: a.label }), el('b', { text: won(a.price) }))));
     }
-    return el('div', { class: 'part' },
+    return el('div', { class: 'part' + (state.buildSide && state.buildSide === row.key && isWide() ? ' cur' : '') },
       el('div', { class: 'top' }, el('span', { class: 'cat', text: it.cat }), cand,
         row.check ? el('button', { class: 'tag', style: 'border:none;cursor:pointer;flex:none', title: '이름이 비슷한 제품이 있어 확실하지 않습니다. 후보 목록에서 맞는지 확인하세요. (누르면 표시를 지움)', text: '확인 필요', onclick: () => { row.check = false; saveBuild(); render(); } }) : null,
         el('button', { class: 'x', title: '견적에서 빼기', text: '×', onclick: () => { build.rows.splice(idx, 1); saveBuild(); render(); } })),
