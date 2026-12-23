@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기
 // @namespace    https://docs.google.com/spreadsheets/d/1BzS5KSx11k-oaLxc37x33lahjWviZfCqObnbBw54D0I
-// @version      1.1.34
+// @version      1.2.0
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
 // @license      MIT
 // @match        *://*/*
@@ -44,7 +44,7 @@ const __pccGM = (() => {
     menu: typeof GM_registerMenuCommand === 'function' ? GM_registerMenuCommand : null,
     info: typeof GM_info !== 'undefined' ? GM_info : (g.info || undefined)
   };
-  const KNOWN = ['pcc_build_v1', 'pcc_cache_v1', 'pcc_partial_v1', 'pcc_saved_v1', 'pcc_partcmp_v1', 'pcc_show_fab', 'pcc_fab_pos', 'pcc_shortcut', 'pcc_notes_seen_v1', 'pcc_asm_default', 'pcc_export_eval', 'pcc_share_token_v1', 'pcc_notice_hidden_v1', 'pcc_share_last_v1'];
+  const KNOWN = ['pcc_off_sites', 'pcc_off_pages', 'pcc_export_guide', 'pcc_build_v1', 'pcc_cache_v1', 'pcc_partial_v1', 'pcc_saved_v1', 'pcc_partcmp_v1', 'pcc_show_fab', 'pcc_fab_pos', 'pcc_shortcut', 'pcc_notes_seen_v1', 'pcc_asm_default', 'pcc_export_eval', 'pcc_share_token_v1', 'pcc_notice_hidden_v1', 'pcc_share_last_v1'];
   const cache = {};
   const ls = { get: (k, d) => { try { const v = localStorage.getItem('pcc:' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
     set: (k, v) => { try { localStorage.setItem('pcc:' + k, JSON.stringify(v)); } catch (e) {} } };
@@ -89,6 +89,18 @@ if (__pccSitePage && !__pccSiteRun) return;   // 웹 버전 페이지에서는 �
 await __pccGM.ready;
 const GM_getValue = __pccGM.getValue, GM_setValue = __pccGM.setValue, GM_xmlhttpRequest = __pccGM.xhr,
   GM_setClipboard = __pccGM.clip, GM_registerMenuCommand = __pccGM.menu, GM_info = __pccGM.info;
+
+// 1.2.0: 사이트별 끄기 — '이 사이트 전체 끄기'(기본 주소 단위, 하위 주소 포함)면 여기서 바로 멈춤(버튼·단축키·자동 동작 모두 없음)
+//   다시 켜기: 스크립트 관리자 메뉴 '이 사이트에서 다시 켜기' 또는 다른 사이트 패널 설정의 '끈 사이트' 목록
+if (!__pccSiteRun) {
+  const offSites = GM_getValue('pcc_off_sites', []) || [];
+  if (offSites.includes(location.hostname)) {
+    if (typeof GM_registerMenuCommand === 'function') GM_registerMenuCommand('완본체 계산기: 이 사이트에서 다시 켜기', () => {
+      GM_setValue('pcc_off_sites', (GM_getValue('pcc_off_sites', []) || []).filter(h => h !== location.hostname)); location.reload();
+    });
+    return;
+  }
+}
 
 // ===== 핵심 로직: 데이터 읽기, 가격 연결, 검색 =====
 const PCC = (() => {
@@ -336,7 +348,14 @@ const PCC = (() => {
     const notes = noteRows.filter(n => /^v\d{8}-\d+$/.test(n.ver) && n.kind !== '공지');
     // 공지: 분류가 '공지'인 줄 (버전 칸은 비워도 됨). 줄이 있는 동안 패널 위쪽에 표시
     const notice = noteRows.filter(n => n.kind === '공지' && n.text).map(n => ({ date: n.date, text: n.text }));
-    return { items, rules, price, notes, notice };
+    // 1.2.0: '감점 설명' 탭 → (분류|구분|문구) 설명 지도. 제품명이 적힌 줄이 우선, 빈칸이면 그 분류 전체
+    const explain = new Map();
+    if (raw['감점 설명']) for (const r of parseCsv(raw['감점 설명']).slice(2)) {
+      const cat = norm(r[0]), term = norm(r[1]), text = norm(r[2]), only = norm(r[3]), kind = norm(r[4]) === '가점' ? '가점' : '감점';
+      if (!cat || !term || !text) continue;
+      explain.set(cat + '|' + kind + '|' + term + (only ? '|' + only : ''), text);
+    }
+    return { items, rules, price, notes, notice, explain };
   }
 
   // 1.1.30: 제조사 필수 확인(brandReq) — 제조사·일반 단어·스펙을 뺀 '고유 모델 단어'가 4글자 이하이거나
@@ -604,6 +623,7 @@ const PCC = (() => {
       // XT, Ti, SUPER 같은 짧은 등급 표기는 제품을 가르는 핵심이라 무게를 크게 줌
       const tw = KEY_TOKENS.has(t) ? 9 : Math.min(t.length, 6) + (/\d/.test(t) ? 3 : 0); w += tw;
       if (hasTok(it, t)) hit += tw;
+      else if (/^[가-힣]{2,}$/.test(t) && (it.sq || (it.sq = it.search.replace(/\s+/g, ''))).includes(t)) hit += tw;   // 1.2.0: 붙여 쓴 한글(트윈엣지 ↔ 트윈 엣지)
       else if ((/\d/.test(t) || t.length >= 5) && stoks[i].length >= 3 && it.shape.includes(stoks[i])) hit += tw * 0.85;   // 모양 보정은 숫자가 섞였거나 긴 단어만
       else if (t.length >= 6 && /\d/.test(t) && ns.some(n => n.length >= 5 && near1(stoks[i], n))) hit += tw * 0.75;   // 글자 하나 더/덜 읽힘 (RC1I400N → RC1400N)
       else {   // 붙여 쓴 단어(MWE850, 게이밍X): 나눈 조각이 모두 제품명에 있으면 맞은 것으로
@@ -635,6 +655,8 @@ const PCC = (() => {
   // 원문에 그 제품의 제조사 이름(영문·한글 별명 포함)이 있는지
   const brandIn = (it, line) => { const l = String(line || '').toLowerCase().replace(/\s+/g, ''); return (it.brandKeys || []).some(b => b && l.includes(b)); };
   function matchLine(db, line) {
+    // 1.2.0: 칩셋 등급이 다음 단어와 붙은 표기 'RTX 5060 TiGAMING DUO' → '5060 Ti GAMING DUO'
+    line = String(line || '').replace(/(\d{4}\s?)(Ti|XTX|XT|GRE|SUPER)(?=[A-Za-z가-힣]{2})/g, '$1$2 ');
     const p = parseLine(expandShort(line));
     if (!p.text || p.text.length < 2) return null;
     const toks = tokenize(p.text), stoks = toks.map(shape);
@@ -673,6 +695,9 @@ const PCC = (() => {
       const dis = toks.map((t, i) => i).filter(i => cands.some(x => isDistinct(x.it.cat, toks[i]) && has(x.it, toks[i], i)));
       cands.forEach(x => { if (dis.some(i => isDistinct(x.it.cat, toks[i]) && !has(x.it, toks[i], i))) x.s -= 0.2; });
     }
+    // 1.2.0: 그래픽카드 칩셋 등급(Ti·SUPER·XT·XTX·GRE)이 원문에 없는데 후보에만 있으면 감점 (RTX 5060 게이밍 트리오 → 5060 Ti 방지)
+    { const lt = new Set(tokenize(p.line)); const lsq = String(p.line || '').toLowerCase().replace(/\s+/g, '');
+      cands.forEach(x => { if (x.it.cat === '그래픽카드' && x.it.nameToks.some(t => /^(ti|super|xt|xtx|gre)$/.test(t) && !lt.has(t) && !new RegExp('\\d' + t + '(?![a-z])').test(lsq))) x.s -= 0.3; }); }
     // 원문에 '패키지'가 있으면 튜닝램 패키지 제품을 우선
     if (/패키지/.test(p.line)) cands.forEach(x => { if (x.it.cat === 'RAM') x.s += isPkg(x.it) ? 0.05 : -0.05; });
     // 이름에 색상이 붙는 제품(파워·메인보드·램 등): 원문 색상과 같은 쪽을 우선
@@ -700,13 +725,14 @@ const PCC = (() => {
     }
     cands = cands.slice(0, 8);
     // 사진 속 글자 조각 같은 쓰레기 줄 거르기: 점수가 충분하고, 3글자 이상 단어가 실제로 하나 이상 맞아야 함
-    const hitTok = (it, t, i) => hasTok(it, t) || ((/\d/.test(t) || t.length >= 5) && stoks[i].length >= 3 && it.shape && it.shape.includes(stoks[i]));
-    const looseHit = it => toks.some((t, i) => t.length >= 3 && !GENERIC.has(t) && !BRANDS.has(t) && /[a-z가-힣]|\d{3}/.test(t) && hitTok(it, t, i));
+    const hitTok = (it, t, i) => hasTok(it, t) || (/^[가-힣]{2,}$/.test(t) && (it.sq || (it.sq = it.search.replace(/\s+/g, ''))).includes(t)) || ((/\d/.test(t) || t.length >= 5) && stoks[i].length >= 3 && it.shape && it.shape.includes(stoks[i]));
+    const looseHit = it => toks.some((t, i) => (t.length >= 3 || /^[가-힣]{2,}$/.test(t)) && !GENERIC.has(t) && !BRANDS.has(t) && /[a-z가-힣]|\d{3}/.test(t) && hitTok(it, t, i));
     // 1.1.30: 스펙만 나타내는 단어(650W, B650M, RTX 5070, 360 등)는 제품 확정 근거에서 뺌
     //   단, 원문에 제조사가 있고 제품명의 단어가 모두 적혀 있으면 확정 (GIGABYTE B650M K, 오쓰 X 쿨러마스터 BRONZE 650 등 모델명이 짧은 제품)
     const lineSq = String(p.line || '').toLowerCase().replace(/\s+/g, '');
     const fullName = it => brandIn(it, p.line) && it.nameToks.filter(t => t.length >= 2 && !/^(화이트|블랙|white|black)$/.test(t)).every(t => lineSq.includes(t) || (toEnglish(t) && lineSq.includes(toEnglish(t).replace(/\s+/g, ''))));
-    const strongHit = it => fullName(it) || toks.some((t, i) => t.length >= 3 && !GENERIC.has(t) && !BRANDS.has(t) && !isSpecTok(it.cat, t) && /[a-z가-힣]|\d{3}/.test(t) && hitTok(it, t, i));
+    const shortModel = it => brandIn(it, p.line) && toks.some(t => /^[a-z]{2}$/.test(t) && !/^(oc|pc|hd|tb|gb|mb|wi|bt|ex4)$/.test(t) && !GENERIC.has(t) && !BRANDS.has(t) && (it.words || (it.words = new Set(tokenize(it.search)))).has(t));   // 1.2.0: GALAX EX GAMER의 EX
+    const strongHit = it => fullName(it) || shortModel(it) || toks.some((t, i) => (t.length >= 3 || /^[가-힣]{2,}$/.test(t)) && !GENERIC.has(t) && !BRANDS.has(t) && !isSpecTok(it.cat, t) && /[a-z가-힣]|\d{3}/.test(t) && hitTok(it, t, i));
     // 짧은 모델명(D7, O11, H9 등 영문+숫자 2~3글자)은 제조사·부품 종류가 같이 적혀 있거나, 적힌 단어가 모두 제품명에 있을 때만 확실한 단어로 인정
     const shortHit = it => (p.cat || (toks.length >= 2 && toks.every(t => hasTok(it, t))) || lineBrands.some(b => it.search.includes(b) || (toEnglish(b) && toEnglish(b).split(' ').some(e => e && it.search.includes(e)))))
       && toks.some(t => /^(?=.*[a-z])(?=.*\d)[a-z0-9]{2,3}$/.test(t) && !isSpecTok(it.cat, t) && hasTok(it, t));
@@ -733,7 +759,28 @@ const PCC = (() => {
       const alt = cands.find(x => x.s >= cands[0].s - 0.1 && x.it.cat === cands[0].it.cat && (!x.it.brandReq || brandIn(x.it, p.line)) && strongHit(x.it));
       if (alt) { cands.splice(cands.indexOf(alt), 1); cands.unshift(alt); }
     }
+    // 1.2.0: 원문에 적힌 제조사와 1위 후보의 제조사가 다르면 확정하지 않음 (이엠텍 STORM X → ASUS DUAL 방지, 시트에 없는 제품일 가능성)
+    if (cands[0].it.cat === '그래픽카드' && tokenize(p.line).some(t => BRANDS.has(t) && !GENERIC.has(t)) && !brandIn(cands[0].it, p.line)) return { ...p, cands: [], weak: true, cat: p.cat || cands[0].it.cat, why: '시트에 없는 제품일 수 있음', picks };
+    // 1.2.0: 제조사가 안 적혔어도, 원문 단어를 모두 가진 제품이 한 제조사뿐이면 확정 (B850M GAMING X WIFI6E → GIGABYTE, MWE GOLD 850 V3 → 쿨러마스터)
+    //   다른 제조사 제품도 같은 단어를 다 가지면(DUAL, PRIME, B650M K 등) 지금처럼 '제조사 확인 필요'
+    if (cands[0].it.brandReq && !brandIn(cands[0].it, p.line)) {
+      const T = toks.filter(t => hasTok(cands[0].it, t));
+      const key = T.filter(t => !GENERIC.has(t) && !BRANDS.has(t) && !isSpecTok(cands[0].it.cat, t) && !/^\d+(gb|tb|w)?$/.test(t));
+      if (key.length && key.some(t => t.length >= 3)) {
+        const first = it => (it.name.split(/\s+/)[0] || '').toLowerCase();
+        const same = pool.filter(it => it.cat === cands[0].it.cat && T.every(t => hasTok(it, t)));
+        if (same.length && new Set(same.map(first)).size === 1) return { ...p, cands, cat: p.cat || cands[0].it.cat, check: true };
+      }
+    }
     if (cands[0].it.brandReq && !brandIn(cands[0].it, p.line)) return { ...p, cands: [], weak: true, cat: p.cat || cands[0].it.cat, why: '제조사 확인 필요', picks };
+    // 1.2.0: 그래픽카드·메인보드·파워를 제조사 없이 적었는데, 원문 단어를 다 가진 제품이 여러 제조사에 있으면 확정하지 않음
+    //   (예: 'RTX 5060 DUAL OC 8GB' → ASUS DUAL·PALIT DUAL 둘 다 해당 → '제조사 확인 필요')
+    if (NO_CHEAP.has(cands[0].it.cat) && !brandIn(cands[0].it, p.line) && !tokenize(p.line).some(t => BRANDS.has(t) && !GENERIC.has(t))) {
+      const T = toks.filter(t => hasTok(cands[0].it, t));
+      const first = it => (it.name.split(/\s+/)[0] || '').toLowerCase();
+      const same = pool.filter(it => it.cat === cands[0].it.cat && T.every(t => hasTok(it, t)));
+      if (new Set(same.map(first)).size > 1) return { ...p, cands: [], weak: true, cat: p.cat || cands[0].it.cat, why: '제조사 확인 필요', picks: cands.slice(0, 3).map(x => x.it) };
+    }
     // 1.1.30: 분류 이름 없이 적힌 줄에서 1위와 비슷한 점수의 다른 종류 부품이 있으면(ASUS TUF GAMING, MSI MAG 등) 보류
     if (!p.cat) { const o = cands.find(x => x.it.cat !== cands[0].it.cat); if (o && cands[0].s - o.s < 0.05) return { ...p, cands: [], weak: true, cat: '', why: '부품 종류 확인 필요', picks: [cands[0].it, o.it] }; }
     return { ...p, cands, cat: p.cat || (cands[0] && cands[0].it.cat) || '', check: bestS < 0.8 || !strongHit(cands[0].it) };   // 1.1.30: 규격 숫자만 맞은 경우도 확인 필요
@@ -757,7 +804,9 @@ const PCC = (() => {
     // 사진 속 글자 조각(예: "2205 2", "IS", "ot")은 버림: 의미 있는 단어가 하나도 없으면 조각으로 봄
     const meaningful = l => /[a-z]{3,}|[가-힣]{2,}|[a-z]+\d+|\d+[a-z]+/i.test(l);
     // 빈 줄은 칸 경계(§)로 남겨서 다른 칸의 줄과 이어 붙지 않게 함
-    const lines = String(text || '').split(/\r?\n|;/).map(l => l.trim()).map(l => (l === '' ? '§' : l))
+    // 1.2.0: SSD 속도 문구 '[순차읽기/쓰기 : 7400/6700 (MB/s)]'는 그 부분만 지움 (예전엔 '순차 읽기'가 든 줄을 통째로 버려 같은 줄의 SSD 이름까지 사라짐)
+    const SEQ_RW = /[\[(]?\s*순차\s*(읽기|쓰기)(\s*\/\s*(읽기|쓰기))?\s*[:：]?\s*[\d,.]+\s*(MB\/?s)?(\s*\/\s*[\d,.]+)?\s*(\(?\s*MB\/?s\s*\)?)?\s*[\])]?/gi;
+    const lines = String(text || '').split(/\r?\n|;/).map(l => l.replace(SEQ_RW, ' ').replace(/\s{2,}/g, ' ').trim()).map(l => (l === '' ? '§' : l))
       .filter(l => l === '§' || (l.length >= 2 && !isSummary(l) && (meaningful(l) || /^-{3,}$/.test(l))));
     // "메모리", "저장장치" 같은 칸 제목만 있는 줄은 다음 제품의 분류 힌트로 씀
     const HEAD = [['시스템팬', /^(시스템\s*(팬|쿨러)|케이스\s*팬|쿨링\s*팬|팬|fans?)$/i], ['CPU쿨러', /^(cpu\s*)?쿨러$|^cooler$/i], ['CPU', /^(cpu|프로세서)$/i], ['메인보드', /^(메인\s*보드|마더\s*보드|m\/b)$/i], ['RAM', /^(ram|램|메모리)$/i],
@@ -1096,6 +1145,57 @@ const PCC = (() => {
     const avg = key => { const v = rs.map(r => scoreNum(r.it[key])).filter(x => x !== null); return v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length * 100) / 100 : null; };
     return { perf: avg('perf'), rec: avg('rec'), n: rs.length };
   }
+
+  // 1.2.0: 가점·감점 항목 설명 — [{t: 문구, d: 설명}] (설명이 없거나 문구와 같으면 d는 빈칸)
+  function explainItems(db, it, kind) {
+    const v = String((kind === '가점' ? it.plus : it.minus) || '');
+    if (!v || /^\s*(없음|-)\s*$/.test(v)) return [];
+    const ex = (db && db.explain) || new Map();
+    return v.split(',').map(t => t.trim()).filter(t => t && !/^(없음|-)$/.test(t)).map(t => {
+      const d = ex.get(it.cat + '|' + kind + '|' + t + '|' + it.name) || ex.get(it.cat + '|' + kind + '|' + t) || '';
+      return { t, d: d && d !== t ? d : '' };
+    });
+  }
+  // 1.2.0: 구성 안내 (평균 추천 아래) — 부품별 추천 점수(0·2·4·6·8·10)로 3단계
+  //   바로 이륙: 평균 6.0↑ + 0·2점 없음 + 4점 2개까지, 또는 평균 7.0↑ + 0점 없음 (특가 완본체 분석: 업체 완본체의 4점 부품은 흔함 — 파워 약 80%)
+  //   가격 보고 판단: 평균 5.0↑ + 0점 없음 + 2점 1개까지 / 구성 변경 권장: 그 외
+  //   RTX 5070·RX 9070 GRE 이상 그래픽카드에 디램리스 SSD면 바로 이륙 불가 (상위 구성에서는 디램리스가 약점)
+  const VERDICT = {
+    go: ['바로 이륙', '구성 변경 없이 바로 구매해도 좋음'],
+    ok: ['가격 보고 판단', '아쉬운 부품 있음, 가격이 괜찮다면 버릴 수준은 아님'],
+    change: ['구성 변경 권장', '아쉬운 부품 많음, 가격이 싸더라도 부품 교체 권장']
+  };
+  const CAT_SHORT = { 'RAM': '램', '파워서플라이': '파워', 'CPU쿨러': '쿨러' };
+  function buildVerdict(rows) {
+    const rs = rows.filter(r => r.it && r.it.cat !== '케이스').map(r => ({ it: r.it, v: scoreNum(r.it.rec) })).filter(x => x.v !== null);
+    if (!rs.length) return null;
+    const avg = averageScores(rows).rec;
+    const n = k => rs.filter(x => x.v === k).length, n0 = n(0), n2 = n(2), n4 = n(4);
+    const gpu = rs.find(x => x.it.cat === '그래픽카드');
+    const chip = gpu ? String(spec(gpu.it, '칩셋') || gpu.it.name) : '';
+    const hiGpu = /(^|\D)50(70|80|90)(\D|$)|RX\s*9070/i.test(chip);
+    const dl = rs.filter(x => x.it.cat === 'SSD' && /HMB|없음/i.test(spec(x.it, '디램 스펙')));
+    const dlWeak = hiGpu && dl.length > 0;
+    const goOk = (avg >= 6 && n0 === 0 && n2 === 0 && n4 <= 2) || (avg >= 7 && n0 === 0);
+    const tier = goOk && !dlWeak ? 'go' : (goOk || (avg >= 5 && n0 === 0 && n2 <= 1)) ? 'ok' : 'change';
+    const why = it => { const m = String(it.minus || '').split(',').map(t => t.trim()).find(t => t && !/^(없음|-)$/.test(t)); return m || ''; };
+    const label = x => `${CAT_SHORT[x.it.cat] || x.it.cat} ${x.v}점` + (why(x.it) ? `(${why(x.it)})` : '');
+    const weak = tier === 'go' ? [] : rs.filter(x => x.v <= 4 && x.v > 0).sort((a, b) => a.v - b.v).map(label);
+    const notes = tier === 'go' ? rs.filter(x => x.v === 2).map(label) : [];
+    const zero = rs.filter(x => x.v === 0).map(x => CAT_SHORT[x.it.cat] || x.it.cat);
+    if (dlWeak) weak.push('상위 그래픽카드 구성에 디램리스 SSD — 디램 SSD 교체 권장');
+    return { tier, title: VERDICT[tier][0], text: VERDICT[tier][1], weak, notes, zero: [...new Set(zero)], avg };
+  }
+  // 1.2.0: 추천 점수 기준 (10~0, 사용자 확정 문구) — 기준표·ⓘ 팝오버에 씀
+  const REC_GUIDE = [
+    [10, '단점이 없거나 무시할 만하며, 메리트 큼'],
+    [8, '약간의 단점이 있지만 장점이 더 큼'],
+    [6, '눈에 띄는 장점도 큰 단점도 없는 무난한 제품'],
+    [4, '뚜렷한 단점이 있어 이를 감수할 필요가 있음'],
+    [2, '단점이 커서 구매 목적이 확실한 경우에만 고려'],
+    [0, '안전이나 성능 관련 이슈가 있어, 아주 특수한 상황이 아니면 구매하지 말 것']
+  ];
+  const recGuideOf = v => { const n = typeof v === 'number' ? v : scoreNum(v); if (n === null) return ''; const g = REC_GUIDE.find(([k]) => n >= k - 0.0001) || REC_GUIDE[REC_GUIDE.length - 1]; return g[1]; };
 
   // 그래픽카드 칩셋 순서: NVIDIA와 AMD를 따로 줄 세움 (섞지 않음). 새 칩셋이 나오면 여기에 추가
   const GPU_CHIP_ORDER = {
@@ -2599,7 +2699,7 @@ const PCC = (() => {
     for (let i = 0; i < 5; i++) { s = A[n % 62] + s; n = Math.floor(n / 62); }
     return s + A[h2 % 62];
   }
-  return { fanCount, fanUnits, fanBundles, fanUni, fanSize, caseFanSlots, caseFanPlaces, fanPosSplit, radInfo, FAN_POS, compareRows, partId, specPairsFor, ramCapText, SPEC_KEYS, BIOS_MARK, SHEET_ID, SUMMARY_TAB, PARTS, GPU_CHIP_ORDER, gpuChipRank, pkgSticks, sticksFor, FIELD_META, rankOf, ramCapView, coolerSocketOk, m2Heatsinks, laneClass, chipRank, LANE_ORDER, askSpec, averageScores, checkBuild, psuCalc, caseKeepOf, psuTier, psuWatt, gpuPsuRec, PSU_W, mbForm, isPkg, ramPack, PKG_STICKS, cpuSocket, radFits, psuEps, psuPcie, fetchAll, buildDb, search, parseCsv, num, matchText, matchLine, parseLine, looksLikePart, wordsToText };
+  return { explainItems, buildVerdict, VERDICT, REC_GUIDE, recGuideOf, fanCount, fanUnits, fanBundles, fanUni, fanSize, caseFanSlots, caseFanPlaces, fanPosSplit, radInfo, FAN_POS, compareRows, partId, specPairsFor, ramCapText, SPEC_KEYS, BIOS_MARK, SHEET_ID, SUMMARY_TAB, PARTS, GPU_CHIP_ORDER, gpuChipRank, pkgSticks, sticksFor, FIELD_META, rankOf, ramCapView, coolerSocketOk, m2Heatsinks, laneClass, chipRank, LANE_ORDER, askSpec, averageScores, checkBuild, psuCalc, caseKeepOf, psuTier, psuWatt, gpuPsuRec, PSU_W, mbForm, isPkg, ramPack, PKG_STICKS, cpuSocket, radFits, psuEps, psuPcie, fetchAll, buildDb, search, parseCsv, num, matchText, matchLine, parseLine, looksLikePart, wordsToText };
 })();
 
 // ===== 화면 =====
@@ -2607,6 +2707,29 @@ const PCC = (() => {
   'use strict';
   const CACHE_KEY = 'pcc_cache_v1', PARTIAL_KEY = 'pcc_partial_v1', BUILD_KEY = 'pcc_build_v1';
   const FAB_KEY = 'pcc_show_fab', KEY_KEY = 'pcc_shortcut', FABSTYLE_KEY = 'pcc_fab_style';
+  // 1.2.0: 사이트별 끄기 — ① 이 사이트 전체(시작할 때 바로 멈춤, 위쪽 처리) ② 이 페이지에서만(주소의 경로+쿼리 일치, # 뒤는 무시 → 화면 버튼만 숨김)
+  const OFF_SITES = 'pcc_off_sites', OFF_PAGES = 'pcc_off_pages';
+  const pageKey = () => location.hostname + location.pathname + location.search;
+  const pageOff = () => !__pccSiteRun && (GM_getValue(OFF_PAGES, []) || []).includes(pageKey());
+  const setList = (k, f) => GM_setValue(k, f(GM_getValue(k, []) || []));
+  function siteOffRow(row, closeSettings) {
+    const list = el('div', { class: 'offlist' });
+    const draw = () => {
+      const sites = GM_getValue(OFF_SITES, []) || [], pages = GM_getValue(OFF_PAGES, []) || [];
+      list.replaceChildren(...(sites.length || pages.length ? [
+        ...sites.map(h => el('div', { class: 'offitem' }, el('span', { text: h + ' (사이트 전체)' }), el('button', { class: 'x', text: '×', title: '다시 켜기', onclick: () => { setList(OFF_SITES, l => l.filter(x => x !== h)); draw(); showToast(h + '에서 다시 켭니다. 그 사이트를 새로 고치면 적용됩니다.', 2500); } }))),
+        ...pages.map(k => el('div', { class: 'offitem' }, el('span', { text: k + ' (이 페이지만)' }), el('button', { class: 'x', text: '×', title: '다시 켜기', onclick: () => { setList(OFF_PAGES, l => l.filter(x => x !== k)); draw(); applyFab(); } })))
+      ] : [el('div', { class: 'hint', text: '끈 사이트가 없습니다.' })]));
+    };
+    draw();
+    const offSite = () => { if (!confirm(location.hostname + ' 사이트 전체에서 계산기를 끌까요?\n버튼·단축키가 모두 멈추고, 스크립트 관리자 메뉴나 다른 사이트의 설정에서 다시 켤 수 있습니다.')) return;
+      setList(OFF_SITES, l => [...new Set([...l, location.hostname])]); closeSettings(); closePanel && closePanel(); host._pccOff = true; host.remove(); };
+    const offPage = () => { setList(OFF_PAGES, l => [...new Set([...l, pageKey()])]); draw(); applyFab(); showToast('이 페이지에서 화면 버튼을 숨겼습니다. 단축키로는 열 수 있습니다.', 2500); };
+    return row('사이트별 끄기',
+      el('div', { class: 'btnrow' }, el('button', { class: 'btn ghost sm', text: '이 사이트에서 끄기', onclick: offSite }), el('button', { class: 'btn ghost sm', text: '이 페이지에서만 끄기', onclick: offPage })),
+      el('div', { class: 'hint', text: "'이 사이트에서 끄기'는 그 사이트 전체에서 버튼·단축키를 모두 멈춥니다. '이 페이지에서만 끄기'는 지금 주소에서만 화면 버튼을 숨깁니다." }),
+      list);
+  }
   const CACHE_HOURS = 6;
   const CATS = ['전체', 'CPU', '메인보드', 'RAM', '그래픽카드', 'SSD', '파워서플라이', '케이스', 'CPU쿨러', '시스템팬'];
   const CAT_ORDER = CATS.slice(1);
@@ -2746,6 +2869,13 @@ const PCC = (() => {
   const NOTES_SHEET_URL = 'https://docs.google.com/spreadsheets/d/' + PCC.SHEET_ID + '/htmlview?gid=1908038046';   // 보기 전용 (편집 권한 요청 버튼 안 뜸)
   // 스크립트 패치노트: 1.0 배포부터 기록 (판올림할 때 맨 위에 ['버전', '추가|수정|삭제', '내용'] 추가)
   const SCRIPT_NOTES = [
+    ['1.2.0', '추가', "평균 추천 아래 구성 안내: 바로 이륙(구성 변경 없이 바로 구매해도 좋음) / 가격 보고 판단(아쉬운 부품 있음, 가격이 괜찮다면 버릴 수준은 아님) / 구성 변경 권장 — 아쉬운 점·0점 부품을 같이 표시, RTX 5070·RX 9070 GRE 이상에 디램리스 SSD면 바로 이륙 제외"],
+    ['1.2.0', '추가', "추천 점수 기준(10~0점) 보기: 평균 추천·부품 상세·부품 비교의 ⓘ, 공유 페이지의 접는 기준표·'기준 보기', 견적 이미지에 '추천 점수 기준표 포함' 선택"],
+    ['1.2.0', '추가', "추천 2·0점 부품은 경고 한 줄(기준 문구 · 이유) — 견적·부품 상세·공유 페이지·이미지 / 부품 상세의 가점·감점 항목마다 쉬운 설명"],
+    ['1.2.0', '추가', "사이트별 끄기: 설정·메뉴에서 '이 사이트에서 끄기'(버튼·단축키 모두 멈춤) / '이 페이지에서만 끄기'(화면 버튼만 숨김), 끈 목록에서 다시 켜기"],
+    ['1.2.0', '수정', "부품 인식: 한글 모델명(트윈 엣지·듀얼·펄스·이글 등), 제조사 없이 적어도 한 제조사에만 있는 이름(MWE GOLD 850 V3, B850M GAMING X WIFI6E 등), 'RTX 5060 TiGAMING'처럼 붙은 표기, SSD 속도 문구가 같은 줄에 있는 경우 / 여러 제조사가 쓰는 이름(DUAL 등)만 적혔거나 적힌 제조사와 다르면 '제조사 확인 필요', 원문에 없는 Ti·XT로 잘못 고르지 않게"],
+    ['1.2.0', '수정', "다나와(새 페이지)에서 화면 버튼이 사라지던 문제 / PC에서 '50만' 입력 후 Enter를 누르면 50원이 되던 문제(부품 가격 직접 입력도 한글 단위 가능), 휴대폰 가격 칸에 [억][만][천] 단위 버튼"],
+    ['1.2.0', '수정', "부품 검색에서 분류·필터를 바꿀 때마다 휴대폰 키보드가 올라오던 문제 / 높이가 낮은 창(폴드 가로 분할 등)에서 검색 조건이 목록과 함께 스크롤 / 파워 계산·부품 비교 검색창을 부품 검색과 같은 모양(분류 5×2 칸)으로"],
     ['1.1.34', '수정', "계산기 '완본체 판매가'·'할인·적립' 칸의 예시 문구가 잘려 보이던 것을 짧게 ('예: 493만')"],
     ['1.1.34', '수정', "시트 부품 탭의 제품명 열을 머리글로 찾도록 바꿈 (케이스·CPU쿨러에 초성 분류 열이 생겨도 그대로 읽힘)"],
     ['1.1.33', '수정', "(버그) 1.1.31부터 패널 안을 누를 때마다 화면이 다시 그려져 입력칸(사양 붙여넣기·판매가 등)에 글자를 칠 수 없던 문제 수정"],
@@ -2837,6 +2967,7 @@ const PCC = (() => {
         el('div', { class: 'notes-list' },
           row('화면 버튼', el('label', { class: 'set-chk' }, fabChk, ' 화면에 "완본체 계산기" 버튼 보이기'),
             el('div', { class: 'hint', text: canHideFab() ? '숨기면 단축키나 Tampermonkey 메뉴로만 열 수 있습니다.' : '휴대폰이나 AdGuard처럼 메뉴가 없는 환경에서는 패널을 열 방법이 없어지므로 숨길 수 없습니다.' })),
+          __pccSiteRun ? '' : siteOffRow(row, close),
           row('원본 시트', el('button', { class: 'btn ghost sm', text: '원본 구글 시트 열기', onclick: () => window.open('https://docs.google.com/spreadsheets/d/' + PCC.SHEET_ID + '/copy', '_blank', 'noopener') }),
             el('div', { class: 'hint', text: '사본 만들기 화면이 열립니다.' })),
           row('버튼 위치', el('button', { class: 'btn ghost sm', text: '처음 위치로', onclick: () => { GM_setValue(FABPOS_KEY, null); placeFab(); showToast('화면 버튼을 오른쪽 아래로 옮겼습니다.', 1500); } }),
@@ -3014,6 +3145,14 @@ const PCC = (() => {
     .btn { white-space: nowrap; } .btnrow > .btn, .btnrow > label { flex: none; }
     .btnrow > span.hint { flex-basis: 100%; margin-top: 2px; }   /* 버튼 줄의 안내 문구는 항상 버튼 아래 줄로 (버튼 글자가 쪼개지지 않게) */
     .body { flex: 1; overflow-y: auto; }
+    /* 1.2.0: 낮은 창(폴드 가로 분할·키보드가 올라온 화면 등): 머리글은 한 줄로 줄여 위에 고정, 검색 조건은 목록과 함께 스크롤 */
+    @media (max-height: 520px) {
+      .panel:not(.web) { overflow-y: auto; }
+      .panel:not(.web) header { position: sticky; top: 0; z-index: 3; padding-top: 6px; }
+      .panel:not(.web) header .meta { display: none; }
+      .panel:not(.web) .tabs { margin-top: 4px; }
+      .panel:not(.web) .body { flex: none; overflow: visible; }
+    }
     .msg { padding: 14px 12px; color: #57606a; line-height: 1.5; white-space: pre-line; }
     .hint { font-size: 12px; color: #6e7781; line-height: 1.45; }
     .err { color: #b42318; }
@@ -3137,6 +3276,22 @@ const PCC = (() => {
     .power .popts input[type=number] { width: 48px; height: 26px; padding: 2px 4px; border: 1px solid #d0d7de; border-radius: 6px; text-align: right; } .power .popts label { display: inline-flex; align-items: center; gap: 4px; }
     .sum.scores { display: block; border-top: none; padding-bottom: 8px; } .scores .sgrid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
     .scores .stile { background: #fff; border: 1px solid #e5e7eb; border-radius: 8px; padding: 8px 10px; text-align: center; }
+    /* 1.2.0: 구성 안내·추천 점수 기준표 */
+    .verdict { margin-top: 8px; border-radius: 8px; padding: 8px 10px; border: 1px solid #e5e7eb; background: #fff; }
+    .verdict .vt { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; } .verdict .vt b { font-size: 14px; }
+    .verdict.go { border-color: #a7d8b4; background: #f0faf3; } .verdict.go .vt b { color: #1a7f37; }
+    .verdict.ok { border-color: #ead9a0; background: #fffbea; } .verdict.ok .vt b { color: #7d5600; }
+    .verdict.change { border-color: #f2b8b5; background: #fff5f4; } .verdict.change .vt b { color: #cf222e; }
+    .verdict .vl { font-size: 12px; color: #3d444d; margin-top: 3px; line-height: 1.5; } .verdict .vz { color: #cf222e; font-weight: 600; }
+    .ginfo { border: 1px solid #c9d1d9; background: #fff; color: #57606a; border-radius: 50%; width: 18px; height: 18px; padding: 0; font-size: 11px; line-height: 16px; cursor: pointer; flex: none; }
+    .ginfo:hover { background: #f1f3f5; }
+    .recguide { margin-top: 6px; border: 1px solid #e5e7eb; border-radius: 8px; padding: 6px 8px; background: #fff; font-size: 12px; }
+    .recguide div { display: flex; gap: 8px; padding: 2px 0; } .recguide b { flex: none; width: 34px; text-align: right; } .recguide .cur { background: #f6f8fa; font-weight: 600; border-radius: 4px; }
+    .recguide .z { color: #cf222e; }
+    .lowrec { font-size: 12px; color: #9a6700; margin: 2px 0; line-height: 1.45; } .lowrec.z { color: #cf222e; font-weight: 600; }
+    .dhead .recguide, th .recguide { flex-basis: 100%; font-weight: 400; text-align: left; min-width: 220px; }
+    .exitem + .exitem { margin-top: 4px; }
+    .whyline { font-size: 11.5px; color: #6e7781; margin: 1px 0 2px 14px; line-height: 1.45; }
     .scores .sl { font-size: 12px; color: #57606a; } .scores .sv b { font-size: 26px; color: #375623; line-height: 1.2; } .scores .sv span { font-size: 13px; color: #8b949e; }
     .part .src { font-size: 11px; color: #8b949e; margin-top: 4px; display: flex; gap: 2px; align-items: center; min-width: 0; }
     .edtext { cursor: text; border-bottom: 1px dashed #c4c9cf; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
@@ -3158,6 +3313,12 @@ const PCC = (() => {
     .good { color: #1a7f37; } .bad { color: #cf222e; }
     .editable { cursor: pointer; border-bottom: 1px dashed #c9ced6; }
     .priceinput { width: 110px; text-align: right; margin-left: auto; }
+    .offlist { margin-top: 6px; display: flex; flex-direction: column; gap: 3px; } .offitem { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 12px; background: #f6f8fa; border-radius: 6px; padding: 3px 8px; word-break: break-all; }
+    .wonbox { display: inline-flex; flex-direction: column; align-items: flex-end; gap: 3px; margin-left: auto; }
+    .wonbox .wonunits { display: flex; gap: 4px; }
+    .wonbox .wonunits button { font: inherit; font-size: 12px; padding: 2px 9px; border: 1px solid var(--line, #ccc); border-radius: 6px; background: #fff; color: inherit; cursor: pointer; }
+    .wonbox .wonprev { font-size: 11px; color: #888; min-height: 0; }
+    .wonbox .wonprev:empty { display: none; }
     .alts { margin-top: 6px; background: #fff8e6; border: 1px solid #f2d48a; border-radius: 6px; padding: 6px; display: flex; flex-direction: column; gap: 4px; }
     .alt { display: flex; justify-content: space-between; gap: 8px; text-align: left; border: 1px solid #e5d3a1; background: #fff; border-radius: 5px; padding: 5px 8px; cursor: pointer; font-size: 12px; color: #1f2328; }
     .alt:hover { background: #fffbf0; } .alt span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -3421,6 +3582,14 @@ const PCC = (() => {
     if (k >= 0) build.rows[k] = row; else build.rows.push(row);
     build.rows.sort((a, b) => CAT_ORDER.indexOf(a.cat) - CAT_ORDER.indexOf(b.cat));
     saveBuild(); showToast(`견적에 담았습니다: ${it.name}` + (k >= 0 ? ` (기존 ${it.cat} 바꿈)` : ''), 1800); render();
+  }
+  // 1.2.0: 추천 2·0점 부품 경고 줄 — '⚠ 기준 문구 · 이유: 감점 요소 앞 1~2개' (4점은 표시 안 함)
+  const lowWhy = it => String(it.minus || '').split(',').map(t => t.trim()).filter(t => t && !/^(없음|-)$/.test(t)).slice(0, 2).join(', ');
+  function lowRecWarn(it) {
+    const n = parseFloat(it && it.rec);
+    if (!it || it.cat === '케이스' || isNaN(n) || n > 2) return null;
+    const w = lowWhy(it);
+    return el('div', { class: 'lowrec' + (n === 0 ? ' z' : '') }, `⚠ ${PCC.recGuideOf(n)}` + (w ? ` · 이유: ${w}` : ''));
   }
   // 1.1.30: 검색 목록 행의 '+' — 상세로 들어가지 않고 견적·비교에 바로 담기
   const scoreBadges = it => {   // 1.1.31: 검색 목록에도 성능·추천 점수
@@ -3807,7 +3976,7 @@ const PCC = (() => {
       if (posText(r)) parts.push(`(${posText(r)})`);   // 1.1.26: 장착 위치
       const p = rowPrice(r);
       const clean = s => (/^(없음|x|-|해당\s*없음|불명|\s*)$/i.test(String(s || '').trim()) ? '' : String(s).trim());
-      return { cat: it.cat, name: parts.join(' ') + (r.custom != null ? ' (가격 직접 입력)' : ''), price: p, perf: it.perf, rec: it.rec,
+      return { it, cat: it.cat, name: parts.join(' ') + (r.custom != null ? ' (가격 직접 입력)' : ''), price: p, perf: it.perf, rec: it.rec,
         plus: clean(it.plus), minus: clean(it.minus), issue: clean(it.issue),
         ram: it.cat === 'RAM' ? (r.ramMode === 'same' ? '동일스펙 최저가' : '제품 최저가') : '' };
     }).filter(Boolean);
@@ -3818,8 +3987,9 @@ const PCC = (() => {
     const diff = total - real, rate = total ? diff / total * 100 : 0;
     const date = (db.rules.priceDate || '').replace(/^.*?:\s*/, '');
     const avg = PCC.averageScores(checkRows());
+    const verdict = PCC.buildVerdict(checkRows());   // 1.2.0: 구성 안내
     const issues = PCC.checkBuild(checkRows(), { psu: build.psu }).filter(x => x.level !== 'ok');
-    return { rows, parts, asm, total, sale, disc, real, diff, rate, date, avg, issues, version: db.rules.version.replace(/^.*?:\s*/, ''), missing: rows.filter(r => r.price == null).length };
+    return { rows, parts, asm, total, sale, disc, real, diff, rate, date, avg, verdict, issues, version: db.rules.version.replace(/^.*?:\s*/, ''), missing: rows.filter(r => r.price == null).length };
   }
   const priceText = p => p == null ? '판매 정보 없음' : won(p);
   const scoreText = r => (r.perf || r.rec) ? `${r.perf || '-'} / ${r.rec || '-'}` : '-';
@@ -3833,8 +4003,12 @@ const PCC = (() => {
       out.push(`${base}보다 ${d.diff >= 0 ? '저렴' : '비쌈'}: ${won(Math.abs(d.diff))} (${Math.abs(d.rate).toFixed(1)}%)`);
     }
     if (withScore && d.avg && (d.avg.perf !== null || d.avg.rec !== null)) out.push(`평균 점수 (케이스 제외): ${avgText(d.avg)}`);
+    if (withScore && d.verdict) out.push(...verdictLines(d.verdict));   // 1.2.0
     return out;
   };
+  // 1.2.0: 구성 안내 글줄 (텍스트·표·마크다운·이미지 공용)
+  const verdictLines = v => [`구성 안내: ${v.title} · ${v.text}`, ...(v.zero.length ? [`⚠ 0점 부품: ${v.zero.join(', ')} — 교체 권장`] : []),
+    ...(v.weak.length ? ['아쉬운 점: ' + v.weak.join(', ')] : []), ...(v.notes.length ? ['참고: ' + v.notes.join(', ')] : [])];
   const issueLines = d => {
     const line = x => `${x.level === 'bad' ? '✗' : x.level === 'note' ? 'ℹ' : '⚠'} ${x.title}` + (x.detail ? ` - ${x.detail}` : '');
     const bad = d.issues.filter(x => x.level !== 'note'), notes = d.issues.filter(x => x.level === 'note');
@@ -3890,17 +4064,32 @@ const PCC = (() => {
       for (const ch of String(t)) { if (tmp.measureText(line + ch).width / S > width && line) { out.push(line); line = ch; } else line += ch; }
       if (line) out.push(line); return out.length ? out : [''];
     };
-    const nameX = pad + catW, nameW = W - pad - priceW - nameX - 12, evalX = nameX, evalW = W - pad - evalX;
+    const nameX = pad + catW, nameW = W - pad - priceW - nameX - 12, evalX = nameX, evalW = W - pad - evalX - (withEval ? 150 : 0);   // 1.2.0: 오른쪽 점수 알약과 겹치지 않게
     const items = d.rows.map(r => {
       const name = wrap(r.name, nameW, 14, 'bold');
       const ev = withEval ? EVAL.filter(([k]) => r[k]).map(([k, label, mark, c]) => ({ c, mark, lines: wrap(`${label}: ${r[k]}`, evalW - 18, 12.5) })) : [];
+      if (withEval && r.it) { const w = lowRecWarn(r.it); if (w) ev.push({ c: parseFloat(r.it.rec) === 0 ? '#cf222e' : '#9a6700', mark: '⚠', lines: wrap(w.textContent.replace(/^⚠\s*/, ''), evalW - 18, 12.5) }); }   // 1.2.0: 2·0점 경고
       const h = 14 + name.length * 20 + (withEval && hasScore(r) ? 0 : 0) + ev.reduce((s, x) => s + x.lines.length * 18, 0) + (ev.length ? 6 : 0) + 10;
       return { r, name, ev, h: Math.max(h, withEval && hasScore(r) ? 66 : 40) };
     });
     const showAvg = withEval && d.avg && (d.avg.perf !== null || d.avg.rec !== null);
-    const sums = summaryLines(d, withEval).filter(l => !/^평균 점수/.test(l));   // 평균 점수는 아래에 큰 숫자 두 칸으로
+    const vset = new Set(withEval && d.verdict ? verdictLines(d.verdict) : []);
+    const sums = summaryLines(d, withEval).filter(l => !/^평균 점수/.test(l) && !vset.has(l));   // 평균 점수는 아래에 큰 숫자 두 칸으로, 구성 안내는 그 아래 따로
+    // 1.2.0: 구성 안내 상자 + (선택) 추천 점수 기준표 2열×3행
+    const wrapW = (t, width, size) => {   // 단어 단위 줄바꿈 (구성 안내용)
+      tmp.font = font('', size); const out = []; let line = '';
+      for (const w of String(t).split(' ')) { const tryL = line ? line + ' ' + w : w; if (tmp.measureText(tryL).width / S > width && line) { out.push(line); line = w; } else line = tryL; }
+      if (line) out.push(line); return out;
+    };
+    const vbox = showAvg && d.verdict ? [{ t: `${d.verdict.title}`, sub: d.verdict.text, head: true }, ...verdictLines(d.verdict).slice(1).flatMap(l => wrapW(l, W - pad * 2 - 28, 12.5).map(t => ({ t, z: /^⚠/.test(l) })))] : [];
+    const vH = vbox.length ? 14 + 26 + (vbox.length - 1) * 18 + 12 : 0;
+    const guideOn = withEval && GM_getValue('pcc_export_guide', false);
+    // 기준표는 2열×3행(왼쪽 10·8·6 / 오른쪽 4·2·0), 긴 문구는 그 칸 안에서 줄바꿈
+    const gcw = (W - pad * 2) / 2, G = PCC.REC_GUIDE;
+    const gRows = [0, 1, 2].map(r => { const L = wrapW(G[r][1], gcw - 52, 12.5), R = wrapW(G[r + 3][1], gcw - 52, 12.5); return { L, R, h: Math.max(L.length, R.length) * 18 + 4 }; });
+    const gH = guideOn ? 30 + gRows.reduce((a, r) => a + r.h, 0) + 10 : 0;
     const iss = issueLines(d).flatMap(l => /:$/.test(l) ? [{ t: l.slice(0, -1), head: true }] : wrap(l, W - pad * 2 - 24, 12.5).map((t, i) => ({ t, first: i === 0 })));   // 1.1.30: '호환성 확인 필요'·'참고' 제목을 그대로 (참고만 있을 때 제목이 틀리던 것)
-    const H = pad + 44 + 18 + items.reduce((s, x) => s + x.h, 0) + 16 + (showAvg ? 92 : 0) + sums.length * 26 + 16 + (iss.length ? iss.reduce((s, x) => s + (x.head ? 30 : 18), 0) + 10 : 0) + 30 + pad;
+    const H = pad + 44 + 18 + items.reduce((s, x) => s + x.h, 0) + 16 + (showAvg ? 92 : 0) + vH + gH + sums.length * 26 + 16 + (iss.length ? iss.reduce((s, x) => s + (x.head ? 30 : 18), 0) + 10 : 0) + 30 + pad;
     const c = document.createElement('canvas'); c.width = W * S; c.height = H * S;
     const g = c.getContext('2d');
     const T = (txt, x, y, opt = {}) => { g.font = font(opt.w || '', opt.s || 14); g.fillStyle = opt.c || '#1f2328'; g.textAlign = opt.a || 'left'; g.fillText(txt, x * S, y * S); };
@@ -3944,6 +4133,30 @@ const PCC = (() => {
         T(String(num), sx, y + 60, { s: 30, w: 'bold', c: '#375623' }); T(' / 10', sx + nw, y + 60, { s: 14, c: '#8b949e' });
       });
       y += 76 + 16;
+    }
+    if (vbox.length) {   // 1.2.0: 구성 안내
+      const col = { go: ['#f0faf3', '#a7d8b4', '#1a7f37'], ok: ['#fffbea', '#ead9a0', '#7d5600'], change: ['#fff5f4', '#f2b8b5', '#cf222e'] }[d.verdict.tier];
+      const bh = vH - 12;
+      g.fillStyle = col[1]; g.beginPath(); if (g.roundRect) g.roundRect(pad * S, y * S, (W - pad * 2) * S, bh * S, 8 * S); else g.rect(pad * S, y * S, (W - pad * 2) * S, bh * S); g.fill();
+      g.fillStyle = col[0]; g.beginPath(); if (g.roundRect) g.roundRect((pad + 1) * S, (y + 1) * S, (W - pad * 2 - 2) * S, (bh - 2) * S, 7 * S); else g.rect((pad + 1) * S, (y + 1) * S, (W - pad * 2 - 2) * S, (bh - 2) * S); g.fill();
+      T(vbox[0].t, pad + 14, y + 26, { s: 15, w: 'bold', c: col[2] });
+      g.font = font('bold', 15); const tw0 = g.measureText(vbox[0].t).width / S;
+      T(vbox[0].sub, pad + 14 + tw0 + 10, y + 26, { s: 13, c: '#3d444d' });
+      vbox.slice(1).forEach((x, i) => T(x.t, pad + 14, y + 26 + 20 + i * 18, { s: 12.5, c: x.z ? '#cf222e' : '#3d444d', w: x.z ? 'bold' : '' }));
+      y += vH;
+    }
+    if (guideOn) {   // 1.2.0: 추천 점수 기준표
+      T('추천 점수 기준', pad, y + 18, { s: 13, w: 'bold', c: '#57606a' });
+      let gy = y + 30;
+      gRows.forEach((r, i) => {
+        [[G[i], r.L, pad], [G[i + 3], r.R, pad + gcw]].forEach(([[k], lines, cx]) => {
+          const col = k === 0 ? '#cf222e' : '#3d444d';
+          T(k + '점', cx + 34, gy + 14, { s: 12.5, w: 'bold', a: 'right', c: k === 0 ? '#cf222e' : '#1f2328' });
+          lines.forEach((l, j) => T(l, cx + 44, gy + 14 + j * 18, { s: 12.5, c: col }));
+        });
+        gy += r.h;
+      });
+      y += gH;
     }
     g.fillStyle = '#f6f8fa'; g.fillRect(pad * S, (y - 4) * S, (W - pad * 2) * S, (sums.length * 26 + 12) * S);
     sums.forEach((l, i) => {
@@ -4399,7 +4612,7 @@ const PCC = (() => {
     fab.style.height = z ? z[0] + 'px' : ''; fab.style.fontSize = z ? z[1] + 'px' : ''; fab.style.padding = z ? `0 ${z[2]}px` : '';
     fab.style.opacity = st.alpha && st.alpha < 100 ? String(Math.max(40, st.alpha) / 100) : '';
   }
-  const applyFab = () => { styleFab(); fab.hidden = !panel.hidden || fabTemp || !GM_getValue(FAB_KEY, fabDefault()); if (!fab.hidden && typeof placeFab === 'function') placeFab(); };
+  const applyFab = () => { styleFab(); fab.hidden = !panel.hidden || fabTemp || !GM_getValue(FAB_KEY, fabDefault()) || pageOff(); if (!fab.hidden && typeof placeFab === 'function') placeFab(); };
   function openPanel() { panel.hidden = false; applyFab(); if (!state.loading) loadData(false); else render(); }
   // 1.1.31: ESC로 '담기' 메뉴·창(설정·패치노트·공유·오류 제보 등) 닫기
   document.addEventListener('keydown', e => {
@@ -4589,6 +4802,7 @@ const PCC = (() => {
     if (state.error) body.append(el('div', { class: 'msg err', text: state.error }));
     if (state.loading) { controls.replaceChildren(); body.append(el('div', { class: 'msg', text: state.progress || '데이터를 불러오는 중입니다…' })); return; }
     if (!db) { controls.replaceChildren(); return; }
+    if (state.mode !== 'search' || state.selected) searchShown = false;   // 1.2.0: 검색 탭을 떠나면 다음에 들어올 때 다시 커서
     if (state.selected) { controls.replaceChildren(); body.append(renderDetail(state.selected)); return; }
     if (state.mode === 'build') { if (state.specView) renderBuildSpecs(); else { renderBuild(); splitBuild(); } }
     else if (state.mode === 'power') { renderPowerTab(); splitPower(); }
@@ -4639,7 +4853,7 @@ const PCC = (() => {
   }
 
   // 검색 화면
-  let searchInput;
+  let searchInput, searchShown = false;
   function renderSearch() {
     if (!searchInput) {
       searchInput = el('input', { type: 'search', placeholder: '부품 이름 또는 질문 (예: 7500f 소비전력)' });
@@ -4665,7 +4879,8 @@ const PCC = (() => {
     const opts = el('div', { class: 'sopts' }, el('div', { class: 'sleft' }, maxIn, el('label', { class: 'hint' }, onlyChk, '판매 중인 제품만')), sortSel);
     controls.replaceChildren(sbox, chips, opts, state.cat !== '전체' ? renderFilters() : '');
     renderSearchResults();
-    setTimeout(() => searchInput.focus(), 0);
+    // 1.2.0: 검색창 커서는 탭에 처음 들어올 때만 (분류·필터·정렬을 바꿀 때마다 커서를 주면 휴대폰 키보드가 매번 올라옴), 터치 화면은 처음에도 안 줌
+    if (!searchShown) { searchShown = true; let touch = false; try { touch = matchMedia('(pointer: coarse)').matches; } catch (e) { } if (!touch) setTimeout(() => searchInput.focus(), 0); }
   }
   function renderSearchResults() { renderSearchResults0(); markSideCur(); }
   function renderSearchResults0() {
@@ -5070,13 +5285,30 @@ const PCC = (() => {
       el('button', { class: 'x', text: '×', title: '비교에서 빼기', onclick: () => { togglePartCmp(it); render(); } }),
       el('div', {}, el('button', { class: 'btn ghost sm', style: 'margin-top:4px', text: '견적에 담기', onclick: () => addQuiet(it) }))))));
     for (const r of PCC.compareRows(items, onlyDiff))   // 비교표 내용은 core.js 공용 (공유 페이지와 같음)
-      t.append(el('tr', { class: r.differ ? 'drow' : '' }, el('th', { text: r.label }), ...r.txt.map((v, i) => el('td', { class: [r.best.has(i) ? 'best' : '', r.label === '이슈' ? (/^\s*(없음|-)?\s*$/.test(String(v || '')) ? 'iss-none' : 'iss-yes') : ''].filter(Boolean).join(' '), style: slotStyle(r.label), text: slotLines(r.label, v) }))));   // 1.1.31: 이슈 '없음'은 옅게, 있으면 빨강
+      t.append(el('tr', { class: r.differ ? 'drow' : '' }, r.label === '추천 점수' ? el('th', {}, r.label + ' ', recInfoBtn(new Set(items.map(it => PCC.recGuideOf(it.rec))))) : el('th', { text: r.label }), ...r.txt.map((v, i) => el('td', { class: [r.best.has(i) ? 'best' : '', r.label === '이슈' ? (/^\s*(없음|-)?\s*$/.test(String(v || '')) ? 'iss-none' : 'iss-yes') : ''].filter(Boolean).join(' '), style: slotStyle(r.label), text: slotLines(r.label, v) }))));   // 1.1.31: 이슈 '없음'은 옅게, 있으면 빨강
     return t;
+  }
+  // 1.2.0: 파워 계산 '부품 바로 담기'·부품 비교 검색창을 부품 검색 탭과 같은 모양으로 (돋보기·지우기 × + 5×2 분류 칸)
+  //   분류 칸은 data-cat을 쓰지 않음(루트 클릭 처리가 data-cat을 부품 검색 탭 분류 변경으로 잡음) → 자체 클릭 처리
+  function miniSearch({ cats, cur, q, placeholder, onCat, onInput }) {
+    const inp = el('input', { type: 'search', placeholder, value: q || '' });
+    const clr = el('button', { class: 'sclear', title: '지우기', text: '×' });
+    clr.hidden = !inp.value;
+    clr.addEventListener('click', () => { inp.value = ''; clr.hidden = true; onInput(''); inp.focus(); });
+    let t; inp.addEventListener('input', () => { clr.hidden = !inp.value; clearTimeout(t); t = setTimeout(() => onInput(inp.value), 200); });
+    const grid = el('div', { class: 'chips catgrid' }, cats.map(c => {
+      const b = el('button', { class: 'chip' + (c === cur ? ' on' : ''), text: c });
+      b.addEventListener('click', e => { e.stopPropagation(); grid.querySelectorAll('.chip').forEach(x => x.classList.toggle('on', x === b)); onCat(c); });
+      return b;
+    }));
+    return { inp, node: el('div', {}, el('div', { class: 'sbox' }, el('span', { class: 'sicon', text: '⌕' }), inp, clr), grid) };
   }
   // 부품 비교 탭 검색창: 검색 → 후보 최대 8개 → 누르면 탭 이동 없이 비교에 담기 (이미 담은 분류를 먼저)
   function partPicker(items) {
-    const sel = el('select', { style: 'height:28px' }, CATS.map(c => el('option', { value: c, selected: c === (state.pcCat || '전체'), text: c })));
-    const inp = el('input', { type: 'search', placeholder: '비교할 부품 이름 (예: 9800X3D, 5070)', value: state.pcQ || '', style: 'flex:1;min-width:120px;height:28px;box-sizing:border-box' });
+    const sel = { get value() { return state.pcCat || '전체'; } };
+    const ms = miniSearch({ cats: CATS, cur: state.pcCat || '전체', q: state.pcQ, placeholder: '비교할 부품 이름 (예: 9800X3D, 5070)',
+      onCat: c => { state.pcCat = c; draw(); }, onInput: v => { state.pcQ = v; draw(); } });
+    const inp = ms.inp;
     const list = el('div', { class: 'pwlist' });
     const have = new Set(items.map(it => it.cat)), inCmp = new Set(items.map(keyOf));
     const draw = () => {
@@ -5089,10 +5321,8 @@ const PCC = (() => {
         el('span', { style: 'flex:1' }, el('span', { class: 'cat', text: it.cat }), ' ' + it.name),
         el('button', { class: 'btn sm', text: '비교에 담기', onclick: () => { togglePartCmp(it); state.pcQ = ''; showToast(`부품 비교에 담았습니다 (${loadPartCmp().length}개)`, 1500); render(); } }))));
     };
-    let t; inp.addEventListener('input', () => { state.pcQ = inp.value; clearTimeout(t); t = setTimeout(draw, 200); });
-    sel.addEventListener('change', () => { state.pcCat = sel.value; draw(); });
-    setTimeout(() => { draw(); if (state.pcQ) inp.focus(); }, 0);
-    return el('div', { class: 'pwpick' }, el('div', { class: 'btnrow', style: 'align-items:center' }, sel, inp), list);
+    setTimeout(() => { draw(); let touch = false; try { touch = matchMedia('(pointer: coarse)').matches; } catch (e) { } if (state.pcQ && !touch && !inp._focused) { inp._focused = true; inp.focus(); } }, 0);   // 1.2.0: 터치 화면은 키보드가 올라오지 않게
+    return el('div', { class: 'pwpick' }, ms.node, list);
   }
   function renderParts() {
     const items = loadPartCmp().map(k => byKey.get(k)).filter(Boolean);
@@ -5512,7 +5742,9 @@ const PCC = (() => {
         el('button', { class: 'btn ghost sm', text: '상세 스펙 표로 복사', title: '견적 부품의 시트 스펙 전체를 표로', onclick: () => { copyText(specText(specRows(), true), specHtml(specRows(), true)); showToast('상세 스펙(전체 항목)을 표로 복사했습니다.', 1800); } }),
         el('button', { class: 'btn ghost sm', text: '이미지 복사/저장', title: '견적·상세 스펙 이미지 저장/복사', onclick: () => openImageMenu('est', scoreChk.checked, true) }),
         el('button', { class: 'btn ghost sm', text: '링크로 공유', title: '만료 없는 견적 링크', onclick: () => openImageMenu('est', scoreChk.checked, true, 'link') }),
-        el('label', { class: 'hint', style: 'display:flex;gap:4px;align-items:center;margin-left:auto' }, scoreChk, '점수·가감점·이슈 포함')),
+        el('label', { class: 'hint', style: 'display:flex;gap:4px;align-items:center;margin-left:auto' }, scoreChk, '점수·가감점·이슈 포함'),
+        (() => { const g = el('input', { type: 'checkbox' }); g.checked = !!GM_getValue('pcc_export_guide', false); g.addEventListener('change', () => GM_setValue('pcc_export_guide', g.checked));
+          return el('label', { class: 'hint', style: 'display:flex;gap:4px;align-items:center', title: '견적 이미지에 추천 점수 기준표(10~0점)를 넣음' }, g, '이미지에 추천 점수 기준표 포함'); })()),
       el('div', { class: 'btnrow', style: 'margin-top:10px;justify-content:flex-end' },
         el('button', { class: 'btn ghost sm', text: '오류 제보', title: '잘못 읽은 결과·가격·호환성 등 이상한 점 알리기', onclick: () => openReport() }))));
   }
@@ -5581,16 +5813,10 @@ const PCC = (() => {
     const priceEl = el('span', { class: 'pr editable' + (p == null ? ' bad' : ''), title: '눌러서 가격 직접 입력', text: p == null ? '판매 정보 없음' : won(p) });
     if (row.custom != null) priceEl.append(el('span', { class: 'tag', text: '직접 입력' }));
     priceEl.addEventListener('click', () => {
-      const inp = el('input', { inputmode: 'numeric', class: 'priceinput', placeholder: '가격', value: p != null ? String(Math.round(p)) : '' });
-      let closed = false;   // 1.1.29: Esc로 취소한 뒤 blur가 다시 저장하지 않게
-      const done = save => {
-        if (closed) return; closed = true;
-        if (save) { const d = inp.value.replace(/[^\d]/g, ''); row.custom = d ? Number(d) : null; saveBuild(); }
-        render();
-      };
-      inp.addEventListener('keydown', e => { if (e.key === 'Enter') done(true); else if (e.key === 'Escape') done(false); });
-      inp.addEventListener('blur', () => done(true));
-      priceEl.replaceWith(inp); inp.focus(); inp.select();
+      // 1.2.0: 부품 가격 직접 입력도 '45만'처럼 한글 단위 + 조합 중 Enter 처리 (Esc는 취소)
+      const box = wonInput({ cls: 'priceinput', placeholder: '가격 (예: 45만)', value: p != null ? String(Math.round(p)) : '', focus: true,
+        onCommit: (raw, v) => { row.custom = String(raw).trim() ? v : null; saveBuild(); render(); }, onCancel: () => render() });
+      priceEl.replaceWith(box);
     });
     sub.append(el('button', { class: 'info', text: '상세', onclick: () => { state.selected = it; render(); } }));
     if (/^https:\/\//.test(it.link)) sub.append(el('a', { class: 'info', href: it.link, target: '_blank', rel: 'noopener noreferrer', title: '다나와 상품 페이지 (새 탭)', text: '다나와' }));
@@ -5616,7 +5842,7 @@ const PCC = (() => {
       el('div', { class: 'top' }, el('span', { class: 'cat', text: it.cat }), cand,
         row.check ? el('button', { class: 'tag', style: 'border:none;cursor:pointer;flex:none', title: '이름이 비슷한 제품이 있어 확실하지 않습니다. 후보 목록에서 맞는지 확인하세요. (누르면 표시를 지움)', text: '확인 필요', onclick: () => { row.check = false; saveBuild(); render(); } }) : null,
         el('button', { class: 'x', title: '견적에서 빼기', text: '×', onclick: () => { build.rows.splice(idx, 1); saveBuild(); render(); } })),
-      sub, altBox, row.line ? el('div', { class: 'src' }, el('span', { text: '읽은 글자: ', style: 'flex:none' }), editableText(row.line, v => editRowText(idx, v), 'grow'),
+      sub, lowRecWarn(it), altBox, row.line ? el('div', { class: 'src' }, el('span', { text: '읽은 글자: ', style: 'flex:none' }), editableText(row.line, v => editRowText(idx, v), 'grow'),
         el('span', { class: 'edhint', text: '✎' })) : null);
   }
 
@@ -5626,9 +5852,32 @@ const PCC = (() => {
     if (avg.perf === null && avg.rec === null) return null;
     const tile = (label, v) => el('div', { class: 'stile' }, el('div', { class: 'sl', text: label }),
       el('div', { class: 'sv' }, el('b', { text: v ?? '-' }), el('span', { text: ' / 10' })));
+    // 1.2.0: 평균 추천 아래 구성 안내 (바로 이륙 / 가격 보고 판단 / 구성 변경 권장) + 추천 점수 기준표(ⓘ)
+    const v = PCC.buildVerdict(checkRows());
+    const used = new Set(checkRows().filter(r => r.it && r.it.cat !== '케이스').map(r => PCC.recGuideOf(r.it.rec)));
+    const vbox = v ? el('div', { class: 'verdict ' + v.tier },
+      el('div', { class: 'vt' }, el('b', { text: v.title }), el('span', { text: v.text }), el('span', { style: 'margin-left:auto' }, recInfoBtn(used))),
+      v.zero.length ? el('div', { class: 'vl vz', text: `⚠ 0점 부품: ${v.zero.join(', ')} — 교체 권장` }) : null,
+      v.weak.length ? el('div', { class: 'vl', text: '아쉬운 점: ' + v.weak.join(', ') }) : null,
+      v.notes.length ? el('div', { class: 'vl', text: '참고: ' + v.notes.join(', ') }) : null) : null;
     return el('div', { class: 'sum scores', title: '시트 계산기와 같이 케이스를 뺀 부품의 평균 (10점 만점)' },
       el('div', { class: 'sgrid2' }, tile('평균 성능', avg.perf), tile('평균 추천', avg.rec)),
-      el('div', { class: 'hint', style: 'margin-top:4px;text-align:center', text: '케이스를 뺀 부품의 평균 점수' }));
+      el('div', { class: 'hint', style: 'margin-top:4px;text-align:center', text: '케이스를 뺀 부품의 평균 점수' }), vbox);
+  }
+  // 1.2.0: 추천 점수 기준표 — ⓘ를 누르면 바로 아래에 펼침(터치 화면 포함), 견적에 쓰인 점수 단계는 진하게
+  function recInfoBtn(used) {
+    const b = el('button', { class: 'ginfo', text: 'i', title: '추천 점수 기준 보기' });
+    b.addEventListener('click', e => {
+      e.stopPropagation();
+      const holder = b.closest('.verdict, .dhead, .cmpwrap, td, th, .sum') || b.parentElement;
+      const old = holder.querySelector(':scope > .recguide'); if (old) { old.remove(); return; }
+      holder.append(recGuideBox(used));
+    });
+    return b;
+  }
+  function recGuideBox(used) {
+    return el('div', { class: 'recguide' }, el('div', { class: 'hint', style: 'display:block', text: '추천 점수 기준 (10점 만점, 2점 단위)' }),
+      ...PCC.REC_GUIDE.map(([k, t]) => el('div', { class: (used && used.has(t) ? 'cur' : '') + (k === 0 ? ' z' : '') }, el('b', { text: k + '점' }), el('span', { text: t }))));
   }
 
   // '파워 계산' 탭: 계산기 탭의 견적으로 계산
@@ -5636,8 +5885,10 @@ const PCC = (() => {
   function powerPicker() {
     const PCATS = ['전체', 'CPU', '그래픽카드', '메인보드', 'CPU쿨러', '케이스', '파워서플라이', 'RAM', 'SSD', '시스템팬'];
     state.pwCat = state.pwCat || '전체';
-    const sel = el('select', { style: 'height:28px' }, PCATS.map(c => el('option', { value: c, selected: c === state.pwCat, text: c })));
-    const inp = el('input', { type: 'search', placeholder: '부품 이름 (예: 9800X3D, 5070)', value: state.pwQ || '', style: 'flex:1;min-width:120px;height:28px;box-sizing:border-box' });
+    const sel = { get value() { return state.pwCat || '전체'; } };
+    const ms = miniSearch({ cats: PCATS, cur: state.pwCat, q: state.pwQ, placeholder: '부품 이름 (예: 9800X3D, 5070)',
+      onCat: c => { state.pwCat = c; draw(); }, onInput: v => { state.pwQ = v; draw(); } });
+    const inp = ms.inp;
     const list = el('div', { class: 'pwlist' });
     const draw = () => {
       list.replaceChildren();
@@ -5647,12 +5898,10 @@ const PCC = (() => {
       rs.forEach(it => list.append(el('div', { class: 'btnrow', style: 'align-items:center;justify-content:space-between;margin:2px 0' },
         el('span', { style: 'flex:1' }, el('span', { class: 'cat', text: it.cat }), ' ' + it.name), el('button', { class: 'btn sm', text: '담기', onclick: () => { state.pwQ = ''; addQuiet(it); } }))));
     };
-    let t; inp.addEventListener('input', () => { state.pwQ = inp.value; clearTimeout(t); t = setTimeout(draw, 200); });
-    sel.addEventListener('change', () => { state.pwCat = sel.value; draw(); });
     setTimeout(draw, 0);
     return el('details', { class: 'pwpick', open: !checkRows().length || !!state.pwQ },
       el('summary', { text: '부품 바로 담기' }),
-      el('div', { class: 'btnrow', style: 'align-items:center;margin-top:6px' }, sel, inp), list,
+      el('div', { style: 'margin-top:6px' }, ms.node), list,
       el('div', { class: 'hint', text: '여기서 담은 부품은 계산기 탭 견적에도 들어갑니다. CPU·그래픽카드 등은 같은 종류가 있으면 바뀝니다.' }));
   }
   function renderPowerTab() {
@@ -5764,6 +6013,45 @@ const PCC = (() => {
     const m = t.match(/^(?:(.*?)억)?(?:(.*?)만)?(.*)$/);
     return Math.round(small(m[1]) * 1e8 + small(m[2]) * 1e4 + small(m[3]));
   }
+  // 1.2.0: 금액 입력칸 — 한글 입력 중(조합 중) Enter를 눌러도 '만'이 빠지지 않게 조합이 끝난 뒤 값으로 저장
+  //   (예전: 조합 중 Enter → change가 먼저 일어나 '50'만 저장되어 50원이 됨). 입력하는 동안 '= 500,000원' 미리 보기,
+  //   터치 화면은 숫자 키패드로 '만'을 칠 수 없어 [억][만][천] 단위 버튼을 붙임
+  function wonInput({ value = '', placeholder = '', cls = '', title = '', onCommit, onCancel, focus = false }) {
+    const touch = (() => { try { return matchMedia('(pointer: coarse)').matches; } catch (e) { return false; } })();
+    const i = el('input', { class: cls, placeholder, title, value, inputmode: touch ? 'decimal' : 'text', enterkeyhint: 'done' });
+    const prev = el('span', { class: 'wonprev' });
+    const box = el('span', { class: 'wonbox' }, i);
+    let composing = false, enterWait = false, closed = false;
+    const showPrev = () => { const v = i.value; prev.textContent = /[억만천]/.test(v) && parseWon(v) ? '= ' + parseWon(v).toLocaleString('ko-KR') + '원' : ''; };
+    const commit = () => { if (closed) return; closed = true; setTimeout(() => onCommit && onCommit(i.value, parseWon(i.value)), 0); };
+    i.addEventListener('compositionstart', () => { composing = true; });
+    i.addEventListener('compositionend', () => { composing = false; showPrev(); if (enterWait) { enterWait = false; commit(); } });
+    i.addEventListener('input', showPrev);
+    i.addEventListener('keydown', e => {
+      if (e.key === 'Enter' || e.keyCode === 229 && enterWait) {
+        e.preventDefault();
+        if (composing || e.isComposing || e.keyCode === 229) { enterWait = true; return; }   // 조합이 끝나면(compositionend) 저장
+        commit();
+      } else if (e.key === 'Escape') { closed = true; if (onCancel) onCancel(); }
+    });
+    i.addEventListener('blur', () => { if (!closed) setTimeout(() => { if (!closed && !box.contains(document.activeElement) && !(box.getRootNode().activeElement && box.contains(box.getRootNode().activeElement))) commit(); }, 0); });
+    if (touch) {
+      const units = el('span', { class: 'wonunits' }, ...['억', '만', '천'].map(u => {
+        const b = el('button', { type: 'button', text: u, title: u + ' 붙이기' });
+        b.addEventListener('pointerdown', e => e.preventDefault());   // 입력칸 포커스(키패드) 유지
+        b.addEventListener('click', () => { i.value = i.value.replace(/\s+$/, '') + u; showPrev(); i.focus(); });
+        return b;
+      }));
+      units.hidden = true;
+      i.addEventListener('focus', () => { units.hidden = false; });
+      i.addEventListener('blur', () => setTimeout(() => { if (closed) units.hidden = true; }, 0));
+      box.append(units);
+    }
+    box.append(prev);
+    if (focus) setTimeout(() => { i.focus(); i.select(); }, 0);
+    box.input = i;
+    return box;
+  }
   function renderSum() {
     const parts = build.rows.reduce((s, r) => s + (rowPrice(r) || 0), 0);
     const asm = asmCalc(build);
@@ -5772,20 +6060,16 @@ const PCC = (() => {
     const n = parseWon;
     const sale = n(build.sale), disc = n(build.discount), real = Math.max(0, sale - disc);
     const box = el('div', { class: 'sum' });
-    const money = (key) => {
-      const i = el('input', { placeholder: '예: 493만', value: build[key] ? n(build[key]).toLocaleString('ko-KR') : '' });   // 1.1.31: '493만'처럼 한글 단위도
-      i.addEventListener('change', () => { build[key] = String(n(i.value)); saveBuild(); render(); });
-      return i;
-    };
+    const money = (key) => wonInput({ placeholder: '예: 493만', value: build[key] ? n(build[key]).toLocaleString('ko-KR') : '',   // 1.1.31: '493만'처럼 한글 단위도
+      onCommit: (raw, v) => { build[key] = String(v); saveBuild(); render(); }, onCancel: () => render() });
     box.append(el('div', { class: asm ? 'line' : 'line big' }, el('span', { text: '부품 합계' }), el('span', { text: won(parts) })));
     // 조립비: 쿨러 종류로 자동 (싱글공랭·듀얼공랭·수랭), 금액은 눌러서 직접 바꿀 수 있음
     const asmChk = el('input', { type: 'checkbox' }); asmChk.checked = asmOn(build);
     asmChk.addEventListener('change', () => { build.asm = asmChk.checked; GM_setValue('pcc_asm_default', asmChk.checked); saveBuild(); render(); });
     const asmLine = el('div', { class: 'line' }, el('label', { class: 'asm' }, asmChk, ' ' + (asm ? asm.label : '조립비 포함')));
     if (asm) {
-      const fi = el('input', { inputmode: 'numeric', value: asm.fee.toLocaleString('ko-KR'), title: '눌러서 금액 바꾸기 (비우면 기본 금액)' });
-      fi.addEventListener('change', () => { const v = n(fi.value); build.asmCustom = !v || v === asm.base ? null : v; saveBuild(); render(); });
-      asmLine.append(fi);
+      asmLine.append(wonInput({ value: asm.fee.toLocaleString('ko-KR'), title: '눌러서 금액 바꾸기 (비우면 기본 금액)',
+        onCommit: (raw, v) => { build.asmCustom = !v || v === asm.base ? null : v; saveBuild(); render(); }, onCancel: () => render() }));
     }
     box.append(asmLine);
     if (asm) {
@@ -5862,12 +6146,27 @@ const PCC = (() => {
       it.prices.forEach(p => t.append(el('tr', {}, el('th', { text: p.opt || (it.prices.length === 1 ? '가격' : optLabel(it.cat)) }), el('td', { class: 'num', text: won(p.price) }))));
       d.append(t);
     }
-    if (it.perf || it.rec) d.append(el('div', { class: 'sec', text: '점수 (10점 만점)' }), el('div', { class: 'scores' },
-      el('div', { class: 'score' }, '성능', el('b', { text: it.perf || '-' })), el('div', { class: 'score' }, '추천', el('b', { text: it.rec || '-' }))));
+    if (it.perf || it.rec) {
+      const sbox = el('div', { class: 'scores' },
+        el('div', { class: 'score' }, '성능', el('b', { text: it.perf || '-' })), el('div', { class: 'score' }, '추천', el('b', { text: it.rec || '-' })));
+      const sec = el('div', { class: 'sec dhead', style: 'display:flex;align-items:center;gap:6px;flex-wrap:wrap' }, el('span', { text: '점수 (10점 만점)' }));
+      if (it.cat !== '케이스' && it.rec) sec.append(recInfoBtn(new Set([PCC.recGuideOf(it.rec)])));   // 1.2.0: 추천 점수 기준 ⓘ
+      d.append(sec, sbox);
+      if (it.cat !== '케이스' && it.rec) d.append(el('div', { class: 'hint', style: 'display:block;margin-top:2px', text: `추천 ${it.rec}점: ${PCC.recGuideOf(it.rec)}` }));
+      const w = lowRecWarn(it); if (w) d.append(w);
+    }
     d.append(mainBtns);
     // 평가·스펙은 비어 있거나 '없음'이어도 항목을 모두 보여줌 (어떤 항목이 빠졌는지 보이게)
     const evals = [['이슈', it.issue], ['가점 요소', it.plus], ['감점 요소', it.minus]];
-    { d.append(el('div', { class: 'sec', text: '평가' })); const t = el('table', {}); evals.forEach(([k, v]) => t.append(el('tr', {}, el('th', { text: k }), el('td', { text: v || '없음' })))); d.append(t); }
+    // 1.2.0: 가점·감점은 항목마다 쉬운 설명을 작은 글씨로 ('감점 설명' 탭)
+    { d.append(el('div', { class: 'sec', text: '평가' })); const t = el('table', {});
+      evals.forEach(([k, v]) => {
+        const kind = k === '가점 요소' ? '가점' : k === '감점 요소' ? '감점' : '';
+        const items = kind ? PCC.explainItems(db, it, kind) : [];
+        const td = items.length ? el('td', {}, ...items.map(x => el('div', { class: 'exitem' }, el('div', { text: x.t }), x.d ? el('div', { class: 'whyline', style: 'margin-left:0', text: x.d }) : null))) : el('td', { text: v || '없음' });
+        t.append(el('tr', {}, el('th', { text: k }), td));
+      });
+      d.append(t); }
     if (it.note) d.append(el('div', { class: 'sec', text: '주의사항' }), el('div', { class: 'note', text: it.note }));
     // 스펙: 견적 공유 '전체 항목'과 같은 정리본 (시트 원래 칸 + 새 정보를 주는 검색용 항목만, 합친 칸은 나눈 항목으로). 검색 조건은 그대로 모든 항목 사용 (1.1.21~)
     const specRows = PCC.specPairsFor(it, {}, true).slice(3);
@@ -5884,6 +6183,19 @@ const PCC = (() => {
   }
 
   (document.body || document.documentElement).append(host);
+  // 1.2.0: 다나와처럼 Next.js(React)로 다시 그리는 사이트는 붙인 화면 틀을 지워 버림 → 빠지면 다시 붙임 (같은 shadow root라 열린 패널·위치 그대로)
+  //   너무 자주 지워지면(5초에 10번 이상) 잠깐 쉬었다가 한 번만 다시 붙임
+  if (!__pccSiteRun) {
+    let reN = 0, reT = 0, reWait = null;
+    const reattach = () => {
+      if (host.isConnected || host._pccOff) return;
+      const now = Date.now(); if (now - reT > 5000) { reT = now; reN = 0; }
+      if (++reN > 10) { if (!reWait) reWait = setTimeout(() => { reWait = null; reN = 0; reT = Date.now(); if (!host.isConnected) (document.body || document.documentElement).append(host); }, 3000); return; }
+      (document.body || document.documentElement).append(host);
+    };
+    try { new MutationObserver(reattach).observe(document.documentElement, { childList: true, subtree: true }); } catch (e) { }
+    window.addEventListener('load', () => setTimeout(reattach, 500));
+  }
   if (__pccSiteRun) {
     // 1.1.31: 웹 버전 — '원본 시트'는 위쪽에 다시 두고, '닫기'는 숨김 (닫으면 빈 페이지만 남음)
     panel.classList.add('web');
@@ -5894,7 +6206,17 @@ const PCC = (() => {
     openPanel();
   }
   applyFab();
+  // 1.2.0: '이 페이지에서만 끄기'는 주소가 바뀔 때마다 다시 판단 (유튜브처럼 페이지를 새로 읽지 않고 주소만 바꾸는 사이트)
+  if (!__pccSiteRun) {
+    let lastKey = pageKey();
+    const onNav = () => { const k = pageKey(); if (k !== lastKey) { lastKey = k; applyFab(); } };
+    for (const fn of ['pushState', 'replaceState']) { try { const o = history[fn]; history[fn] = function () { const r = o.apply(this, arguments); setTimeout(onNav, 0); return r; }; } catch (e) { } }
+    window.addEventListener('popstate', onNav);
+    setInterval(onNav, 1500);   // 위가 막힌 사이트 대비
+  }
   if (HAS_MENU) {
+    GM_registerMenuCommand('이 사이트에서 끄기', () => { if (!confirm(location.hostname + ' 사이트 전체에서 계산기를 끌까요?')) return; setList(OFF_SITES, l => [...new Set([...l, location.hostname])]); host._pccOff = true; host.remove(); });
+    GM_registerMenuCommand('이 페이지에서만 끄기/다시 켜기', () => { const k = pageKey(); const on = pageOff(); setList(OFF_PAGES, l => on ? l.filter(x => x !== k) : [...new Set([...l, k])]); applyFab(); showToast(on ? '이 페이지에서 화면 버튼을 다시 켰습니다.' : '이 페이지에서 화면 버튼을 숨겼습니다.', 2000); });
     GM_registerMenuCommand('부품 계산기 열기/닫기', togglePanel);
     GM_registerMenuCommand('단축키 바꾸기', () => { capturing = true; showToast('원하는 단축키를 누르세요. 지금: ' + comboText(getShortcut()) + ' (취소: Esc)'); });
     GM_registerMenuCommand('데이터 새로고침', () => { openPanel(); loadData(true); });

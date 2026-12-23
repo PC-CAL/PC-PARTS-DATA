@@ -51,7 +51,24 @@
   .sp .t { font-weight: 700; margin-bottom: 6px; }
   .sp dl { display: grid; grid-template-columns: max-content 1fr; gap: 3px 12px; margin: 0; font-size: 13px; }
   .sp dt { color: var(--mu); } .sp dd { margin: 0; }
-  @media (max-width: 560px) { table { font-size: 13px; } th.sc, td.sc { display: none; } }
+  /* 1.2.0: 추천 점수 2·0점 경고, 구성 안내, 추천 점수 기준표 */
+  .lw { font-size: 12px; color: #9a6700; margin-top: 3px; line-height: 1.45; } .lw.z { color: #cf222e; font-weight: 600; }
+  .lw a, .vd a { color: #0969da; font-weight: 400; margin-left: 4px; white-space: nowrap; }
+  .msc { display: none; font-size: 12px; color: var(--mu); margin-top: 2px; }
+  .vd { margin-top: 10px; border-radius: 8px; padding: 10px 12px; border: 1px solid #e5e7eb; font-size: 13px; line-height: 1.55; }
+  .vd b.vt { font-size: 15px; margin-right: 6px; }
+  .vd.go { background: #f0faf3; border-color: #a7d8b4; } .vd.go b.vt { color: #1a7f37; }
+  .vd.ok { background: #fffbea; border-color: #ead9a0; } .vd.ok b.vt { color: #7d5600; }
+  .vd.change { background: #fff5f4; border-color: #f2b8b5; } .vd.change b.vt { color: #cf222e; }
+  .vd .z { color: #cf222e; font-weight: 600; }
+  details.rg { margin-top: 12px; }
+  details.rg > summary { list-style: none; cursor: pointer; display: inline-block; border: 1px solid #d0d7de; background: #f6f8fa; border-radius: 8px; padding: 6px 12px; font-size: 13px; color: var(--tx); }
+  details.rg > summary::-webkit-details-marker { display: none; }
+  details.rg > summary .op { display: none; } details.rg[open] > summary .op { display: inline; } details.rg[open] > summary .cl { display: none; }
+  details.rg table { margin-top: 8px; font-size: 13px; } details.rg td:first-child { white-space: nowrap; width: 48px; text-align: right; }
+  details.rg tr.cur td { font-weight: 700; } details.rg tr.z td { color: #cf222e; }
+  .pill[title] { cursor: help; }
+  @media (max-width: 560px) { table { font-size: 13px; } th.sc, td.sc { display: none; } .msc { display: block; } }
 </style>
 </head>
 <body>
@@ -78,6 +95,21 @@
   var box = document.getElementById('box');
   var BASE = 'https://pc-cal.github.io/PC-PARTS-DATA/';
   var pill = function (v) { var n = parseFloat(v); if (isNaN(n)) return '-'; return '<span class="pill ' + (n >= 7 ? 'hi' : n >= 5 ? 'md' : 'lo') + '">' + esc(v) + '</span>'; };
+  // 1.2.0: 추천 배지에 기준 문구(마우스를 올리면), 2·0점 부품은 제품명 아래 경고 한 줄 + '기준 보기'
+  var recPill = function (v) { var n = parseFloat(v); if (isNaN(n)) return '-'; return '<span class="pill ' + (n >= 7 ? 'hi' : n >= 5 ? 'md' : 'lo') + '" title="추천 ' + esc(v) + '점: ' + esc(PCC.recGuideOf(v)) + '">' + esc(v) + '</span>'; };
+  var usedGuide = {};
+  var lowWarn = function (it) {
+    if (!it || it.cat === '케이스') return ''; var n = parseFloat(it.rec); if (isNaN(n)) return '';
+    usedGuide[PCC.recGuideOf(n)] = 1;
+    if (n > 2) return '';
+    var why = String(it.minus || '').split(',').map(function (t) { return t.trim(); }).filter(function (t) { return t && !/^(없음|-)$/.test(t); }).slice(0, 2).join(', ');
+    return '<div class="lw' + (n === 0 ? ' z' : '') + '">⚠ ' + esc(PCC.recGuideOf(n)) + (why ? ' · 이유: ' + esc(why) : '') + '<a href="#recg" class="rgl">기준 보기</a></div>';
+  };
+  var guideHtml = function () {
+    return '<details class="rg" id="recg"><summary><span class="cl">▸ 추천 점수 기준 보기 (10점~0점) · 눌러서 펼치기</span><span class="op">▾ 추천 점수 기준 접기</span></summary><table>' +
+      PCC.REC_GUIDE.map(function (g) { return '<tr class="' + (usedGuide[g[1]] ? 'cur' : '') + (g[0] === 0 ? ' z' : '') + '"><td>' + g[0] + '점</td><td>' + esc(g[1]) + '</td></tr>'; }).join('') +
+      '</table><div class="meta">굵은 줄: 이 견적에 쓰인 부품의 점수 단계 · 추천 점수는 2점 단위</div></details>';
+  };
   var won = function (v) { return v == null ? '가격 없음' : Number(v).toLocaleString('ko-KR') + '원'; };
   var esc = function (t) { return String(t == null ? '' : t).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
   var fail = function (t) { box.innerHTML = '<div class="msg">' + t + '</div>'; };
@@ -103,7 +135,8 @@
           box.innerHTML = '<div class="seg"><button data-f="0" class="' + (full ? '' : 'on') + '">주요 항목</button><button data-f="1" class="' + (full ? 'on' : '') + '">전체 항목</button></div>' +
             '<div><span class="cat">' + esc(it.cat) + '</span></div><div class="pname">' + esc(it.name) + '</div>' +
             '<div class="tot"><span>최저가 <b>' + (minP(it) == null ? '가격 없음' : won(minP(it))) + '</b>' + (it.prices.length > 1 ? ' (옵션별 다름)' : '') + dl(it) + '</span>' +
-            (it.cat !== '케이스' && it.perf ? '<span>성능 ' + pill(it.perf) + '</span><span>추천 ' + pill(it.rec) + '</span>' : '') + '</div>' +
+            (it.cat !== '케이스' && it.perf ? '<span>성능 ' + pill(it.perf) + '</span><span>추천 ' + recPill(it.rec) + '</span>' : '') + '</div>' +
+            (it.cat !== '케이스' && it.rec ? '<div class="meta">추천 ' + esc(it.rec) + '점: ' + esc(PCC.recGuideOf(it.rec)) + '</div>' + lowWarn(it).replace(/<a [^>]*>기준 보기<\/a>/, '') : '') +
             '<div class="sp" style="margin-top:12px"><dl>' + pairs.map(function (x) { return '<dt>' + esc(x[0]) + '</dt><dd>' + esc(x[1]) + '</dd>'; }).join('') + '</dl></div>' +
             '<div class="meta">다나와 가격 갱신 ' + esc(date0) + '</div>';
           box.querySelectorAll('.seg button').forEach(function (b) { b.onclick = function () { draw(b.dataset.f === '1'); }; });
@@ -252,7 +285,8 @@
       var dt = diff == null ? '' : diff > 0 ? '<div class="up">+' + won(diff) + '</div>' : diff < 0 ? '<div class="dn">' + won(diff) + '</div>' : '<div class="same">변동 없음</div>';
       if (it) rows.push({ it: it, count: r.c || 1, opt: r.o, pos: r.ps || '' });
       html += '<tr><td><span class="cat">' + esc(cat) + '</span></td><td>' + esc(name) + (r.o && name.indexOf(r.o) < 0 ? ' <span class="same">' + esc(r.o) + '</span>' : '') + (r.ps ? ' <span class="same">(' + esc(cat === 'CPU쿨러' ? '라디 ' + r.ps : r.ps) + ')</span>' : '') + (r.nt ? ' <span class="same">(' + esc(r.nt) + ')</span>' : r.cu ? ' <span class="same">(가격 직접 입력)</span>' : '') + (it ? '' : ' <span class="up">(지금 목록에 없음)</span>') +
-        '</td><td>' + (r.c || 1) + '</td><td class="n">' + won(r.p) + '</td><td class="n">' + (np == null ? '-' : won(np)) + dt + '</td><td class="sc">' + (it ? pill(it.perf) : '-') + '</td><td class="sc">' + (it ? pill(it.rec) : '-') + '</td></tr>';
+        (it && cat !== '케이스' && (it.perf || it.rec) ? '<div class="msc">성능 ' + esc(it.perf || '-') + ' · 추천 ' + esc(it.rec || '-') + '</div>' : '') + lowWarn(it) +
+        '</td><td>' + (r.c || 1) + '</td><td class="n">' + won(r.p) + '</td><td class="n">' + (np == null ? '-' : won(np)) + dt + '</td><td class="sc">' + (it ? pill(it.perf) : '-') + '</td><td class="sc">' + (it ? recPill(it.rec) : '-') + '</td></tr>';
     });
     html += '</table>';
     var fee = d.asm ? d.asm.fee : 0;
@@ -268,6 +302,11 @@
     }
     var avg = PCC.averageScores(rows);
     if (avg.perf != null) html += '<div class="tot"><span>평균 성능 ' + pill(avg.perf) + '</span><span>평균 추천 ' + pill(avg.rec) + '</span></div>';
+    var vd = PCC.buildVerdict ? PCC.buildVerdict(rows) : null;   // 1.2.0: 구성 안내
+    if (vd) html += '<div class="vd ' + vd.tier + '"><b class="vt">' + esc(vd.title) + '</b>' + esc(vd.text) + '<a href="#recg" class="rgl">기준 보기</a>' +
+      (vd.zero.length ? '<div class="z">⚠ 0점 부품: ' + esc(vd.zero.join(', ')) + ' — 교체 권장</div>' : '') +
+      (vd.weak.length ? '<div>아쉬운 점: ' + esc(vd.weak.join(', ')) + '</div>' : '') + (vd.notes.length ? '<div>참고: ' + esc(vd.notes.join(', ')) + '</div>' : '') + '</div>';
+    if (avg.rec != null) html += guideHtml();
     var left = res ? Math.max(0, Math.round(res.left / 60000)) : null;
     html += '<div class="meta">공유 당시 가격 기준: ' + esc(d.date || '-') + ' · 만든 시각 ' + new Date(d.ts).toLocaleString('ko-KR') + (left == null ? ' · 이 링크는 만료되지 않습니다' : ' · 링크 남은 시간 ' + Math.floor(left / 60) + '시간 ' + (left % 60) + '분') + '</div>';
     var issues = PCC.checkBuild(rows, { psu: d.psu || {} }).filter(function (x) { return x.level !== 'ok'; });
@@ -280,6 +319,8 @@
       html = d.spec.only ? sp + '<div class="spec"><h3>견적</h3></div>' + html : html + sp;
     }
     box.innerHTML = html;
+    // 1.2.0: '기준 보기'를 누르면 기준표를 펼치고 그 위치로
+    box.querySelectorAll('a.rgl').forEach(function (a) { a.addEventListener('click', function (e) { e.preventDefault(); var g = document.getElementById('recg'); if (g) { g.open = true; g.scrollIntoView({ behavior: 'smooth', block: 'center' }); } }); });
   } catch (e) {
     fail('견적을 불러오지 못했습니다. 잠시 후 새로고침해 주세요.<br><span style="font-size:12px">' + esc(e && e.message || e) + '</span>');
   }
