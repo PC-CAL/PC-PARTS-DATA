@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기 (베타)
 // @namespace    https://github.com/PC-CAL/PC-PARTS-DATA/beta
-// @version      1.2.1.27
+// @version      1.2.1.28
 // @updateURL    https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @downloadURL  https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
@@ -1837,21 +1837,25 @@ const PCC = (() => {
           let rp = (rows.find(r => r.it === cool) || {}).pos || '';
           if (!rp) {   // 라디 위치를 안 골랐으면 비어 있는 라디 자리 중 상단 → 전면 → 측면 → 하단 순으로 단다고 봄
             rp = ['상단', '전면', '측면', '하단'].find(p => !used[p] && (t => t && !/^\s*x\s*$/i.test(t) && (!rad.size || radFits(t, rad.size)))(String(spec(cs, p + ' 라디') || ''))) || '';
-            if (rp) radNote = `라디에이터는 ${rp}에 단다고 보고 계산했습니다. `; else loose += rad.fans;
+            if (rp) radNote = `라디에이터는 ${rp}에 단다고 보고 계산했습니다.`; else loose += rad.fans;
           }
           if (rp) put(rp, rad.fanSize, rad.fans);
         }
         const empty = p => cap(p) && used[p] < 0.001;
-        const intake = (cap('전면') ? ['전면'] : ['측면', '하단']).filter(empty);   // 전면 흡기 케이스는 하단이 비어도 흔한 구성이라 전면만, 전면 자리가 없는 어항형은 측면·하단이 주 흡기
+        // 위치별 역할 (12/24 기준): 일반 케이스 = 전면이 메인 흡기 / 어항형(전면 자리 없음) = 측면·하단이 메인 흡기, 하나만 차 있으면 빈 쪽은 그래픽카드 쪽 흡기 보강
+        //   일반 케이스의 측면·하단(보강 자리)은 비어 있는 게 흔해서 안내 안 함, 배기는 상단·후면이 둘 다 빌 때만
+        const fish = !cap('전면'), main = fish ? ['측면', '하단'].filter(cap) : ['전면'];
+        const intake = main.filter(empty), noIntake = intake.length === main.length && !['전면', '측면', '하단'].some(p => cap(p) && !empty(p));   // 다른 흡기 자리(일반 케이스 측면 등)에 팬이 있으면 '흡기 팬 없음'은 아님
         const exhaust = cap('상단') && cap('후면') && empty('상단') && empty('후면') ? ['상단', '후면'] : [];
-        const list = [...intake, ...exhaust];
-        const spare = list.reduce((a, p) => a + cap(p), 0);
-        if (list.length && spare > loose) {
+        const spare = [...intake, ...exhaust].reduce((a, p) => a + cap(p), 0);
+        if ((intake.length || exhaust.length) && spare > loose) {
           const txt = p => `${p} ${Object.entries(slots[p]).sort((a, b) => b[0] - a[0]).map(([z, k]) => `${z}mm ${k}자리`).join(' 또는 ')}`;
-          const hint = { 전면: '흡기 보강', 하단: '그래픽카드 쪽 흡기 보강', 측면: '그래픽카드 쪽 흡기 보강', 상단: '배기', 후면: '배기' };
-          add('note', `빈 팬 자리 있음 (${list.map(txt).join(', ')})`,
-            radNote + (loose ? `위치를 고르지 않은 팬 ${loose}개를 달아도 남는 자리입니다. ` : '') +
-            list.map(p => `${p}: ${hint[p]}`).join(' / ') + ' 자리입니다. 꼭 채울 필요는 없지만, 그래픽카드·케이스 온도가 높으면 시스템팬을 더해 보세요.' + (exhaust.length ? ' 배기 팬이 하나도 없으면 케이스 안에 열이 고일 수 있습니다.' : ''));
+          const lead = [radNote, loose ? `위치를 고르지 않은 팬 ${loose}개를 달아도 남는 자리입니다.` : ''];
+          if (intake.length) add(noIntake ? 'warn' : 'note', `${noIntake ? '흡기 팬 없음' : '빈 팬 자리 있음'} (${intake.map(txt).join(', ')})`, [...lead,
+            ...intake.map(p => `${p}은 ${fish && !noIntake ? '그래픽카드 쪽 흡기 보강' : '메인 흡기'} 자리입니다.`),   // 전면·측면·하단 모두 받침 있음 → '은'
+            noIntake ? '흡기 팬이 없으면 케이스 안으로 바람이 잘 들어오지 않아 온도가 높아질 수 있습니다.' : '필수는 아니지만 사용 중 온도가 높다고 생각되면 추가해 보세요.'].filter(Boolean).join('\n'));
+          if (exhaust.length) add('note', `배기 팬 없음 (${exhaust.map(txt).join(', ')})`, [...(intake.length ? [] : lead),
+            '상단·후면은 배기 자리입니다.', '배기 팬이 하나도 없으면 케이스 안에 열이 고일 수 있습니다.'].filter(Boolean).join('\n'));
         }
       }
     }
@@ -3360,7 +3364,7 @@ const PCC = (() => {
     .compat .ic { flex: none; width: 18px; height: 18px; border-radius: 50%; font-size: 11px; font-weight: 700; display: flex; align-items: center; justify-content: center; color: #fff; margin-top: 1px; }
     .compat .bad .ic { background: #cf222e; } .compat .warn .ic { background: #bf8700; } .compat .ok .ic { background: #1a7f37; } .compat .note .ic { background: #0969da; }
     .compat .ct { font-weight: 600; } .compat .bad .ct { color: #cf222e; } .compat .warn .ct { color: #9a6700; }
-    .compat .cd { font-size: 12px; color: #57606a; line-height: 1.45; }
+    .compat .cd { font-size: 12px; color: #57606a; line-height: 1.45; white-space: pre-line; }   /* 1.2.2: 문장마다 줄바꿈(\n) */
     .compat details { margin-top: 4px; } .compat summary { cursor: pointer; font-size: 12px; color: #57606a; }
     .sum .avg { font-weight: 700; }
     .sum.pline1 { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; border-top: 1px solid #e5e7eb; padding: 8px 12px; } .sum.pline1:hover { background: #eef6ea; } .pline1 .plink { color: #0969da; font-size: 12px; flex: none; }
@@ -4184,7 +4188,7 @@ const PCC = (() => {
     const avg = PCC.averageScores(checkRows());
     let verdict = PCC.buildVerdict(checkRows());   // 1.2.0: 구성 안내
     { const lack = lackCats(); if (verdict && lack.length) verdict = { tier: 'hold', title: '판정 보류', text: `빠진 부품: ${lack.join(', ')}`, zero: verdict.zero, weak: [], notes: [] }; }   // 1.2.2: 빠진 부품이 있으면 내보내기·이미지·공유도 '판정 보류'
-    const issues = PCC.checkBuild(checkRows(), { psu: build.psu }).filter(x => x.level !== 'ok');
+    const issues = PCC.checkBuild(checkRows(), { psu: build.psu }).filter(x => x.level !== 'ok').map(x => ({ ...x, detail: String(x.detail || '').replace(/\s*\n\s*/g, ' ') }));   // 내보내기·이미지는 한 줄로
     return { rows, parts, asm, total, sale, disc, real, diff, rate, date, avg, verdict, issues, version: db.rules.version.replace(/^.*?:\s*/, ''), missing: rows.filter(r => r.price == null).length };
   }
   const priceText = p => p == null ? '판매 정보 없음' : won(p);
@@ -6332,7 +6336,7 @@ const PCC = (() => {
       const rows = [['go', '바로 이륙', '평균 추천 6.0 이상 + 0·2점 부품 없음 + 4점 부품 2개까지, 또는 평균 7.0 이상 + 0점 부품 없음'],
         ['ok', '가격 보고 판단', '평균 추천 5.0 이상 + 0점 부품 없음 + 2점 부품 1개까지'],
         ['change', '구성 변경 권장', '그 밖의 경우']];
-      holder.append(el('div', { class: 'recguide' }, el('div', { class: 'hint', style: 'display:block', text: '판정 기준 (케이스를 뺀 부품의 평균 추천 점수와 낮은 점수 부품 수)' }),
+      holder.append(el('div', { class: 'recguide' }, el('div', { class: 'hint', style: 'display:block', text: '판정 기준' }),
         ...rows.map(([k, t, d]) => el('div', { class: k === tier ? 'cur' : '' }, el('b', { style: 'width:auto;text-align:left;white-space:nowrap', text: t }), el('span', { text: d }))),
         el('div', { class: 'hint', style: 'display:block;margin-top:4px', text: 'RTX 5070·RX 9070 GRE 이상 그래픽카드에 디램리스 SSD면 바로 이륙에서 제외' })));
     });
