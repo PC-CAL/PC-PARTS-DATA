@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기 (베타)
 // @namespace    https://github.com/PC-CAL/PC-PARTS-DATA/beta
-// @version      1.2.1.28
+// @version      1.2.1.29
 // @updateURL    https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @downloadURL  https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
@@ -1837,25 +1837,22 @@ const PCC = (() => {
           let rp = (rows.find(r => r.it === cool) || {}).pos || '';
           if (!rp) {   // 라디 위치를 안 골랐으면 비어 있는 라디 자리 중 상단 → 전면 → 측면 → 하단 순으로 단다고 봄
             rp = ['상단', '전면', '측면', '하단'].find(p => !used[p] && (t => t && !/^\s*x\s*$/i.test(t) && (!rad.size || radFits(t, rad.size)))(String(spec(cs, p + ' 라디') || ''))) || '';
-            if (rp) radNote = `라디에이터는 ${rp}에 단다고 보고 계산했습니다.`; else loose += rad.fans;
+            if (rp) radNote = `라디에이터는 ${rp}으로 가정하였습니다.`;   // 상단·전면·측면·하단 모두 받침 ㄴ → '으로' else loose += rad.fans;
           }
           if (rp) put(rp, rad.fanSize, rad.fans);
         }
         const empty = p => cap(p) && used[p] < 0.001;
-        // 위치별 역할 (12/24 기준): 일반 케이스 = 전면이 메인 흡기 / 어항형(전면 자리 없음) = 측면·하단이 메인 흡기, 하나만 차 있으면 빈 쪽은 그래픽카드 쪽 흡기 보강
-        //   일반 케이스의 측면·하단(보강 자리)은 비어 있는 게 흔해서 안내 안 함, 배기는 상단·후면이 둘 다 빌 때만
+        // 12/24 통일: 빈 위치마다 '(위치) 팬 빈 상태로 출고, 추가 장착 가능' (역할·권장 문구 없음). 흡기 자리에 팬이 하나도 없을 때만 주의
+        //   메인 흡기: 일반 케이스 = 전면 / 어항형(전면 자리 없음) = 측면·하단. 흡기 자리(전면·측면·하단) 어디에도 팬이 없으면 '흡기 팬 없음'
         const fish = !cap('전면'), main = fish ? ['측면', '하단'].filter(cap) : ['전면'];
-        const intake = main.filter(empty), noIntake = intake.length === main.length && !['전면', '측면', '하단'].some(p => cap(p) && !empty(p));   // 다른 흡기 자리(일반 케이스 측면 등)에 팬이 있으면 '흡기 팬 없음'은 아님
-        const exhaust = cap('상단') && cap('후면') && empty('상단') && empty('후면') ? ['상단', '후면'] : [];
-        const spare = [...intake, ...exhaust].reduce((a, p) => a + cap(p), 0);
-        if ((intake.length || exhaust.length) && spare > loose) {
-          const txt = p => `${p} ${Object.entries(slots[p]).sort((a, b) => b[0] - a[0]).map(([z, k]) => `${z}mm ${k}자리`).join(' 또는 ')}`;
-          const lead = [radNote, loose ? `위치를 고르지 않은 팬 ${loose}개를 달아도 남는 자리입니다.` : ''];
-          if (intake.length) add(noIntake ? 'warn' : 'note', `${noIntake ? '흡기 팬 없음' : '빈 팬 자리 있음'} (${intake.map(txt).join(', ')})`, [...lead,
-            ...intake.map(p => `${p}은 ${fish && !noIntake ? '그래픽카드 쪽 흡기 보강' : '메인 흡기'} 자리입니다.`),   // 전면·측면·하단 모두 받침 있음 → '은'
-            noIntake ? '흡기 팬이 없으면 케이스 안으로 바람이 잘 들어오지 않아 온도가 높아질 수 있습니다.' : '필수는 아니지만 사용 중 온도가 높다고 생각되면 추가해 보세요.'].filter(Boolean).join('\n'));
-          if (exhaust.length) add('note', `배기 팬 없음 (${exhaust.map(txt).join(', ')})`, [...(intake.length ? [] : lead),
-            '상단·후면은 배기 자리입니다.', '배기 팬이 하나도 없으면 케이스 안에 열이 고일 수 있습니다.'].filter(Boolean).join('\n'));
+        const noIntake = main.length && main.every(empty) && !['전면', '측면', '하단'].some(p => cap(p) && !empty(p));
+        const list = FAN_POS.filter(empty), spare = list.reduce((a, p) => a + cap(p), 0);
+        if (list.length && spare > loose) {
+          const txt = p => Object.entries(slots[p]).sort((a, b) => b[0] - a[0]).map(([z, k]) => `${z}mm ${k}자리`).join(' 또는 ');
+          R.push({ level: noIntake ? 'warn' : 'note', tail: true, title: `${noIntake ? '흡기 팬 없음 · ' : ''}빈 팬 자리 (${list.join(', ')})`, detail: [radNote,
+            loose ? `위치를 고르지 않은 팬 ${loose}개가 있어 실제 빈 자리는 더 적을 수 있습니다.` : '',
+            ...list.map(p => `${p} 팬 빈 상태로 출고, 추가 장착 가능 (${txt(p)})`),
+            noIntake ? `흡기 자리(${fish ? '측면·하단' : '전면'})에 팬이 하나도 없습니다.` : ''].filter(Boolean).join('\n') });
         }
       }
     }
@@ -1928,7 +1925,7 @@ const PCC = (() => {
       if (/Type-C/i.test(front) && head) /Type-C/i.test(head) ? add('ok', '케이스 전면 C타입 포트 사용 가능') : add('warn', '케이스 전면 C타입 포트를 못 씀', '메인보드에 전면 C타입 헤더가 없습니다.');
     }
     const order = { bad: 0, warn: 1, note: 2, ok: 3 };   // 1.1.29: note 순위 명시
-    return R.sort((a, b) => (order[a.level] ?? 9) - (order[b.level] ?? 9));
+    return R.sort((a, b) => (order[a.level] ?? 9) - (order[b.level] ?? 9) || (a.tail ? 1 : 0) - (b.tail ? 1 : 0));   // 12/24: 빈 팬 자리(tail)는 같은 등급 맨 아래
   }
 
 
@@ -3415,7 +3412,7 @@ const PCC = (() => {
     .evb.plus { border-left-color: #4b7a2a; background: #f1f7ec; } .evb.minus { border-left-color: #cf222e; background: #fff1f0; } .evb.issue { border-left-color: #d4760b; background: #fff6e8; }
     .evb .evt { font-weight: 700; display: flex; gap: 6px; align-items: baseline; } .evb .evm { flex: none; width: 10px; }
     .evb.plus .evm { color: #375623; } .evb.minus .evm { color: #cf222e; } .evb.issue .evm { color: #b35900; }
-    .evb.hasd { cursor: pointer; } .evb .evc { margin-left: auto; font-size: 11px; color: #8c959f; font-weight: 400; transition: transform .15s; } .evb.open .evc { transform: rotate(180deg); }
+    .evb.hasd { cursor: pointer; } .evb .evc { margin-left: auto; flex: none; align-self: center; display: inline-flex; align-items: center; gap: 3px; font-size: 12px; font-weight: 600; color: #57606a; background: #fff; border: 1px solid #d0d7de; border-radius: 999px; padding: 1px 8px; line-height: 16px; white-space: nowrap; } .evb .evc i { font-style: normal; font-size: 10px; transition: transform .15s; } .evb.open .evc i { transform: rotate(180deg); } .evb .evx, .evb.open .evo { display: none; } .evb.open .evx { display: inline; } .evb.hasd:hover .evc { border-color: #8c959f; color: #24292f; }
     .evb .evd { display: none; margin-top: 3px; padding-left: 16px; font-size: 12px; color: #57606a; font-weight: 400; } .evb.open .evd { display: block; }
     .prange { display: inline-flex; gap: 4px; align-items: center; flex-wrap: wrap; } .prange .wonbox { display: inline-flex; flex-direction: column; } .prange .maxprice { width: 150px; } .prange .wonprev { font-size: 11px; color: #57606a; }
     .filters .fchips { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0 6px; } .filters .fchip { display: inline-flex; align-items: center; border: 1px solid #b7cfa6; background: #eef6ea; border-radius: 14px; padding: 0 2px 0 10px; font-size: 12px; }
@@ -4440,7 +4437,7 @@ const PCC = (() => {
         el('div', { class: 'notes-hd' }, el('b', { text: link ? '링크로 공유' : '이미지 복사/저장' }), el('button', { class: 'x', text: '×', title: '닫기', onclick: close })),
         el('div', { class: 'notes-list' },
           el('div', { class: 'hint', text: link ? '링크를 열면 무엇을 보여줄까요?' : '어떤 이미지를 만들까요?' }), seg,
-          el('div', { class: 'hint', style: 'margin-top:8px', text: link ? '만료 없는 견적 링크를 만들어 복사합니다. 이미지 댓글이 안 되는 곳용입니다.' : `'둘 다'는 저장하면 두 장, 복사는 한 장으로 이어 붙입니다.` })),
+          el('div', { class: 'hint', style: 'margin-top:8px', text: link ? '만료 없는 견적 링크를 만들어 복사합니다. 이미지 댓글이 안 되는 곳에서 쓰세요.' : `'둘 다'는 저장하면 두 장, 복사는 한 장으로 이어 붙입니다.` })),
         link ? el('div', { class: 'btnrow', style: 'justify-content:flex-end' },
           el('button', { class: 'btn sm', text: '링크 만들기', onclick: () => { close(); shareLink(false, what, specFull); } }))
         : el('div', { class: 'btnrow', style: 'justify-content:flex-end' },
@@ -6642,7 +6639,7 @@ const PCC = (() => {
         if (!g.items.length) box.append(el('div', { class: 'evnone', text: '없음' }));
         g.items.forEach(x => {
           const b = el('div', { class: 'evb ' + g.cls + (x.d ? ' hasd' : '') + (x.d && state.evalOpen ? ' open' : '') },
-            el('div', { class: 'evt' }, el('span', { class: 'evm', text: g.mark }), x.t, x.d ? el('span', { class: 'evc', text: '▾' }) : null),
+            el('div', { class: 'evt' }, el('span', { class: 'evm', text: g.mark }), x.t, x.d ? el('span', { class: 'evc' }, el('span', { class: 'evo', text: '설명' }), el('span', { class: 'evx', text: '접기' }), el('i', { text: '▾' })) : null),   // 12/24: 펼침 표시를 '설명 ▾' 알약 버튼으로(잘 안 보이던 작은 ▾ 대체)
             x.d ? el('div', { class: 'evd', text: x.d }) : null);
           if (x.d) { b.title = '눌러서 설명 보기/접기'; b.addEventListener('click', () => b.classList.toggle('open')); blocks.push(b); }
           box.append(b);
