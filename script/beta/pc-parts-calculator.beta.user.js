@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기 (베타)
 // @namespace    https://github.com/PC-CAL/PC-PARTS-DATA/beta
-// @version      1.2.1.5
+// @version      1.2.1.6
 // @updateURL    https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @downloadURL  https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
@@ -6098,18 +6098,7 @@ const PCC = (() => {
       } else if (e.key === 'Escape') { closed = true; if (onCancel) onCancel(); }
     });
     i.addEventListener('blur', () => { if (!closed) setTimeout(() => { if (!closed && !box.contains(document.activeElement) && !(box.getRootNode().activeElement && box.contains(box.getRootNode().activeElement))) commit(); }, 0); });
-    if (touch) {
-      const units = el('span', { class: 'wonunits' }, ...['억', '만', '천'].map(u => {
-        const b = el('button', { type: 'button', text: u, title: u + ' 붙이기' });
-        b.addEventListener('pointerdown', e => e.preventDefault());   // 입력칸 포커스(키패드) 유지
-        b.addEventListener('click', () => { i.value = i.value.replace(/\s+$/, '') + u; showPrev(); i.focus(); });
-        return b;
-      }));
-      units.hidden = true;
-      i.addEventListener('focus', () => { units.hidden = false; });
-      i.addEventListener('blur', () => setTimeout(() => { if (closed) units.hidden = true; }, 0));
-      box.append(units);
-    }
+    // 1.2.2: 터치 화면 [억][만][천] 단위 버튼은 너무 작아 누르기 힘들어서 뺌 (숫자 키패드로 숫자만 입력)
     box.append(prev);
     if (focus) setTimeout(() => { i.focus(); i.select(); }, 0);
     box.input = i;
