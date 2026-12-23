@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="ko" data-pcc-site="1">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>완본체 부품 계산기 (웹 베타)</title>
+<meta name="description" content="완본체 사양표를 붙여넣거나 이미지로 올리면 '완본체 부품리스트&계산기' 시트의 부품 스펙과 다나와 최저가로 견적표를 만들어 줍니다. 설치 없이 쓰는 웹 버전.">
+<style>
+  html, body { margin: 0; height: 100%; background: #eef1ec; font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif; color: #1f2328; }
+  .boot { max-width: 560px; margin: 0 auto; padding: 48px 20px; line-height: 1.6; font-size: 14px; }
+  .boot h1 { font-size: 20px; color: #375623; margin: 0 0 8px; }
+  .boot a { color: #375623; }
+  .boot .err { color: #b42318; white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<div class="boot" id="boot">
+  <h1>완본체 부품 계산기 · 웹 베타</h1>
+  <p id="msg">불러오는 중…</p>
+  <p>설치 없이 쓰는 웹 버전입니다. 완본체 판매 페이지에서 바로 읽으려면 <a href="https://greasyfork.org/ko/scripts/607272" target="_blank" rel="noopener">스크립트 설치</a>를 이용하세요.<br>
+  웹 버전에서는 사양표 이미지를 붙여넣거나(Ctrl+V) 올리고, 글자로 된 사양은 그대로 붙여넣으면 됩니다. 저장한 견적은 이 브라우저에만 저장됩니다.</p>
+</div>
+<script>
+// 스크립트 파일(script/pc-parts-calculator.user.js)을 그대로 불러와 실행 → 스크립트를 고치면 웹 버전도 같이 바뀜
+(async () => {
+  const msg = document.getElementById('msg');
+  const fail = e => { msg.className = 'err'; msg.textContent = '불러오지 못했습니다. 새로고침해 주세요.\n' + (e && e.message || e); };
+  const load = src => new Promise((ok, no) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => no(new Error(src)); document.head.append(s); });
+  try {
+    let v = '';
+    try { v = (await (await fetch('../../script/latest.json?t=' + Date.now(), { cache: 'no-store' })).json()).version || ''; } catch (e) {}
+    const code = await fetch('../../script/beta/pc-parts-calculator.beta.user.js?t=' + Date.now(), { cache: 'no-store' }).then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); });
+    // OCR 엔진은 처음 이미지를 읽을 때 불러옴 (1.1.30~). 예전 스크립트면 미리 불러옴
+    const OCR_JS = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
+    window.__pccLoadOcr = () => (window.Tesseract ? Promise.resolve() : (window.__pccOcrP = window.__pccOcrP || load(OCR_JS).catch(e => { window.__pccOcrP = null; throw e; })));
+    if (!/__pccLoadOcr/.test(code)) await window.__pccLoadOcr().catch(() => null);
+    const ver = (code.match(/@version\s+(\S+)/) || [])[1] || v;
+    window.GM_info = { script: { name: '완본체 부품 계산기 (웹 베타)', version: ver }, scriptHandler: 'web' };
+    const s = document.createElement('script');
+    s.dataset.pccSiteRun = '1';
+    s.textContent = code + '\n//# sourceURL=pc-parts-calculator.user.js';
+    document.body.append(s);
+    msg.textContent = '버전 ' + ver + ' · 계산기 창을 닫았다면 오른쪽 아래 버튼으로 다시 열 수 있습니다.';
+  } catch (e) { fail(e); }
+})();
+</script>
+</body>
+</html>
