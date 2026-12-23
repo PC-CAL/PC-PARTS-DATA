@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기 (베타)
 // @namespace    https://github.com/PC-CAL/PC-PARTS-DATA/beta
-// @version      1.2.1.3
+// @version      1.2.1.4
 // @updateURL    https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @downloadURL  https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
@@ -4849,7 +4849,7 @@ const PCC = (() => {
     if (state.loading) { controls.replaceChildren(); body.append(el('div', { class: 'msg', text: state.progress || '데이터를 불러오는 중입니다…' })); return; }
     if (!db) { controls.replaceChildren(); return; }
     if (state.mode !== 'search' || state.selected) searchShown = false;   // 1.2.0: 검색 탭을 떠나면 다음에 들어올 때 다시 커서
-    if (state.selected) { controls.replaceChildren(); body.append(renderDetail(state.selected)); return; }
+    if (state.selected) { controls.replaceChildren(); const det = renderDetail(state.selected); body.append(state.mode === 'build' && build.rows.some(r => r.key === keyOf(state.selected)) ? noAddBtn(det) : det); return; }
     if (state.mode === 'build') { if (state.specView) renderBuildSpecs(); else { renderBuild(); splitBuild(); } }
     else if (state.mode === 'power') { renderPowerTab(); splitPower(); }
     else if (state.mode === 'saved') renderSaved(); else if (state.mode === 'parts') renderParts(); else renderSearch();
@@ -4889,6 +4889,8 @@ const PCC = (() => {
     body.classList.add('splitbody');
     body.replaceChildren(el('div', { class: 'layout-split' }, el('div', { class: 'lcol' }, controls, optBox), el('div', { class: 'rcol' }, box)));
   }
+  // 1.2.2: 계산기에 이미 담긴 부품의 상세에서는 '견적에 담기' 버튼을 뺌
+  function noAddBtn(det) { det.querySelectorAll('.dmain button').forEach(b => { if (b.textContent === '견적에 담기') b.remove(); }); return det; }
   function splitBuild() {
     if (!WIDE_MQ || !WIDE_MQ.matches || !build.rows.length) return;
     const kids = [...body.children], left = kids.filter(n => n.classList.contains('part') || n.classList.contains('miss') || n.classList.contains('err'));
@@ -4898,7 +4900,7 @@ const PCC = (() => {
     if (state.buildSide && !sideIt) state.buildSide = null;
     if (sideIt) {
       const close = () => { state.buildSide = null; render(); };
-      const det = renderDetail(sideIt);
+      const det = noAddBtn(renderDetail(sideIt));
       det.querySelectorAll('[data-act="back"]').forEach(b => { b.removeAttribute('data-act'); b.textContent = '× 닫고 점수 보기'; b.onclick = e => { e.stopPropagation(); close(); }; });
       right = [el('div', { class: 'bside' }, det)];
     }
