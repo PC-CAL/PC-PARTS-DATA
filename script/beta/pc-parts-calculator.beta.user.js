@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기 (베타)
 // @namespace    https://github.com/PC-CAL/PC-PARTS-DATA/beta
-// @version      1.2.1.8
+// @version      1.2.1.9
 // @updateURL    https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @downloadURL  https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
@@ -3302,6 +3302,11 @@ const PCC = (() => {
     .actrow .chk { display: inline-flex; flex: none; gap: 5px; align-items: center; font-size: 12px; color: #24292f; cursor: pointer; white-space: nowrap; } .actrow .chk input { width: auto; margin: 0; flex: none; } .actrow .linkbtn { flex: none; white-space: nowrap; } .actrow .savegrp { margin-left: auto; display: inline-flex; gap: 6px; align-items: center; }
     .linkbtn { background: none; border: none; padding: 2px 0; font-size: 12px; color: #57606a; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; } .linkbtn.on, .linkbtn:hover { color: #375623; }
     .seg.vseg { margin: 0; }
+    /* 1.2.2: 버튼 줄이 왼쪽에 몰리지 않게 크기·간격을 키우고 넓은 화면에서는 줄 전체를 씀 */
+    .actrow { gap: 10px 18px; padding: 4px 0; } .actrow .seg.vseg button { padding: 7px 18px; font-size: 13px; }
+    .actrow .chk, .actrow .linkbtn { font-size: 13px; } .actrow .chk input { width: 16px; height: 16px; }
+    .actrow .savegrp .btn.sm { padding: 7px 22px; font-size: 13px; font-weight: 600; }
+    @media (min-width: 700px) { .actrow { justify-content: space-between; } .actrow .savegrp { margin-left: 0; } .panel.web .actrow .seg.vseg { min-width: 260px; } .panel.web .actrow .seg.vseg button { flex: 1; } .panel.web .actrow .savegrp .btn.sm { min-width: 160px; } }
     .expgrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; } .expgrid .btn { padding: 11px 6px; font-size: 14px; font-weight: 600; }
     .recguide div { display: flex; gap: 8px; padding: 2px 0; } .recguide b { flex: none; width: 34px; text-align: right; } .recguide .cur { background: #f6f8fa; font-weight: 600; border-radius: 4px; }
     .recguide .z { color: #cf222e; }
