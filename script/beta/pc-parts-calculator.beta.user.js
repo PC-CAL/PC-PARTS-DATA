@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기 (베타)
 // @namespace    https://github.com/PC-CAL/PC-PARTS-DATA/beta
-// @version      1.2.1.31
+// @version      1.2.1.32
 // @updateURL    https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @downloadURL  https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
@@ -3755,6 +3755,19 @@ const PCC = (() => {
     build.rows.sort((a, b) => CAT_ORDER.indexOf(a.cat) - CAT_ORDER.indexOf(b.cat));
     saveBuild(); showToast(`견적에 담았습니다: ${it.name}` + (k >= 0 ? ` (기존 ${it.cat} 바꿈)` : ''), 1800); render();
   }
+  // 12/24: 케이스 가점 'NGbps Type-C 지원'에 지금 견적의 메인보드 기준 꼬리말 — 보드 헤더가 더 느리면 '(현재 조합: 10Gbps로 동작)', 헤더가 없으면 '사용 불가'
+  //   점수·시트 값은 그대로, 표시할 때만 붙임. 보드가 없거나 속도가 같거나 빠르면 붙이지 않음
+  function cTypeTail(it) {
+    if (!it || it.cat !== '케이스') return null;
+    const mb = checkRows().map(r => r.it).find(x => x && x.cat === '메인보드'); if (!mb) return null;
+    const sv = (x, k) => String((x.allSpecs.find(([a]) => a === k) || [])[1] || '');
+    const gb = t => Math.max(0, ...[...t.matchAll(/(\d+)\s*Gbps\s*Type-C/gi)].map(m => Number(m[1])));
+    const head = sv(mb, '전면 USB 헤더'), cs = gb(sv(it, '전면 USB'));
+    if (!head || !cs) return null;
+    if (!/Type-C/i.test(head)) return ' (현재 조합: 메인보드에 C타입 헤더가 없어 사용 불가)';
+    const m = gb(head); return m && m < cs ? ` (현재 조합: ${m}Gbps로 동작)` : null;
+  }
+  const withCTail = (it, items) => { const tl = cTypeTail(it); return tl ? items.map(x => /Type-C|C타입/i.test(x.t) ? { ...x, t: x.t + tl } : x) : items; };
   // 1.2.1: 계산기 부품 줄의 가점·감점·이슈 (토글). 항목에 마우스를 올리면 '감점 설명' 탭의 설명
   function partEvalLines(it) {
     if (!it) return null;
@@ -3779,7 +3792,7 @@ const PCC = (() => {
       });
       box.append(row);
     };
-    line('+', 'plus', '가점', PCC.explainItems(db, it, '가점'));
+    line('+', 'plus', '가점', withCTail(it, PCC.explainItems(db, it, '가점')));
     line('−', 'minus', '감점', PCC.explainItems(db, it, '감점'));
     const iss = String(it.issue || '').split(',').map(t => t.trim()).filter(t => t && !/^(없음|-)$/.test(t));
     line('!', 'iss', '이슈', iss.map(t => ({ t, d: '' })));
@@ -4180,7 +4193,7 @@ const PCC = (() => {
       const p = rowPrice(r);
       const clean = s => (/^(없음|x|-|해당\s*없음|불명|\s*)$/i.test(String(s || '').trim()) ? '' : String(s).trim());
       return { it, cat: it.cat, name: parts.join(' ') + (r.custom != null ? ' (가격 직접 입력)' : ''), price: p, perf: it.perf, rec: it.rec,
-        plus: clean(it.plus), minus: clean(it.minus), issue: clean(it.issue),
+        plus: clean(it.plus) && withCTail(it, clean(it.plus).split(',').map(t => ({ t: t.trim() }))).map(x => x.t).join(', '), minus: clean(it.minus), issue: clean(it.issue),   // 12/24: C타입 꼬리말
         ram: it.cat === 'RAM' ? (r.ramMode === 'same' ? '동일스펙 최저가' : '제품 최저가') : '' };
     }).filter(Boolean);
     const parts = rows.reduce((s, r) => s + (r.price || 0), 0);
@@ -4192,7 +4205,7 @@ const PCC = (() => {
     const avg = PCC.averageScores(checkRows());
     let verdict = PCC.buildVerdict(checkRows());   // 1.2.0: 구성 안내
     { const lack = lackCats(); if (verdict && lack.length) verdict = { tier: 'hold', title: '판정 보류', text: `빠진 부품: ${lack.join(', ')}`, zero: verdict.zero, weak: [], notes: [] }; }   // 1.2.2: 빠진 부품이 있으면 내보내기·이미지·공유도 '판정 보류'
-    const issues = PCC.checkBuild(checkRows(), { psu: build.psu }).filter(x => x.level !== 'ok').map(x => ({ ...x, detail: String(x.detail || '').replace(/\s*\n\s*/g, ' ') }));   // 내보내기·이미지는 한 줄로
+    const issues = PCC.checkBuild(checkRows(), { psu: build.psu }).filter(x => x.level !== 'ok' && !/^케이스 전면 C타입 \d+Gbps → /.test(x.title))   // 12/24: 내보내기는 C타입 속도를 케이스 가점 꼬리말로만 (화면 호환성엔 그대로).map(x => ({ ...x, detail: String(x.detail || '').replace(/\s*\n\s*/g, ' ') }));   // 내보내기·이미지는 한 줄로
     return { rows, parts, asm, total, sale, disc, real, diff, rate, date, avg, verdict, issues, version: db.rules.version.replace(/^.*?:\s*/, ''), missing: rows.filter(r => r.price == null).length };
   }
   const priceText = p => p == null ? '판매 정보 없음' : won(p);
@@ -4306,7 +4319,7 @@ const PCC = (() => {
       if (withEval) for (const [k, label, mark, c] of EVAL) {
         if (!r[k]) continue;
         const kc = EV_KEY[k];
-        if (mdesc && r.it && k !== 'issue') PCC.explainItems(db, r.it, label).forEach(x => entries.push({ mark, c: kc, segs: [{ t: x.t, w: 'bold', col: kc }, ...(x.d ? [{ t: ': ' + x.d, col: '#6e7781' }] : [])] }));
+        if (mdesc && r.it && k !== 'issue') (k === 'plus' ? withCTail(r.it, PCC.explainItems(db, r.it, label)) : PCC.explainItems(db, r.it, label)).forEach(x => entries.push({ mark, c: kc, segs: [{ t: x.t, w: 'bold', col: kc }, ...(x.d ? [{ t: ': ' + x.d, col: '#6e7781' }] : [])] }));
         else if (mdesc) String(r[k]).split(',').map(t => t.trim()).filter(Boolean).forEach(t => entries.push({ mark, c: kc, segs: [{ t, w: 'bold', col: kc }] }));
         else entries.push({ mark, c, segs: [{ t: `${label}: ${r[k]}`, col: k === 'issue' ? '#7d5600' : '#3d444d' }] });
       }
