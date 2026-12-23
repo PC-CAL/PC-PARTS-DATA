@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기 (베타)
 // @namespace    https://github.com/PC-CAL/PC-PARTS-DATA/beta
-// @version      1.2.1.33
+// @version      1.2.1.34
 // @updateURL    https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @downloadURL  https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
@@ -3468,6 +3468,10 @@ const PCC = (() => {
     .textinput { flex: 1; min-width: 0; font-size: 12px; padding: 2px 6px; }
     .x { border: none; background: none; color: #8b949e; font-size: 16px; cursor: pointer; padding: 0 2px; }
     .info { border: none; background: none; color: #375623; cursor: pointer; font-size: 12px; padding: 0 2px; text-decoration: underline; font-family: inherit; }
+    .expopts { display: flex; flex-direction: column; gap: 4px; margin-top: 10px; }
+    .expopts label { display: flex; gap: 5px; align-items: center; cursor: pointer; width: fit-content; }
+    .expopts .expsub { padding-left: 6px; } .expopts .expel { color: #8c959f; font-size: 12px; width: 12px; }
+    .expopts .expsub.off { opacity: .45; cursor: not-allowed; }
     .lackcats { padding: 7px 12px; border-bottom: 1px solid #eef0f2; display: flex; flex-wrap: wrap; gap: 5px; align-items: center; font-size: 13px; color: #6b7280; }
     .lackcats b { color: #8b5e00; font-weight: 600; }
     .lackcats .lackchip { border: 1px dashed #d4a72c; background: transparent; color: #8b5e00; border-radius: 999px; padding: 1px 9px; font-size: 12.5px; cursor: pointer; }
@@ -6259,12 +6263,17 @@ const PCC = (() => {
         el('button', { class: 'btn ghost', text: '상세 스펙', title: '견적 부품의 시트 스펙 전체를 표로 복사', onclick: () => { copyText(specText(specRows(), true), specHtml(specRows(), true)); showToast('상세 스펙(전체 항목)을 표로 복사했습니다.', 1800); } }),
         el('button', { class: 'btn ghost key', text: '이미지', title: '견적·상세 스펙 이미지 저장/복사', onclick: () => openImageMenu('est', scoreChk.checked, true) }),
         el('button', { class: 'btn ghost key', text: '링크 공유', title: '만료 없는 견적 링크', onclick: () => openImageMenu('est', scoreChk.checked, true, 'link') })),
-      el('div', { class: 'ocrbar', style: 'margin-top:8px;gap:14px' },
-        el('label', { class: 'hint', style: 'display:flex;gap:4px;align-items:center' }, scoreChk, '점수·가감점·이슈 포함'),
-        (() => { const g = el('input', { type: 'checkbox' }); g.checked = !!GM_getValue('pcc_export_guide', false); g.addEventListener('change', () => GM_setValue('pcc_export_guide', g.checked));
-          return el('label', { class: 'hint', style: 'display:flex;gap:4px;align-items:center', title: '견적 이미지에 추천 점수 기준표(10~0점)를 넣음' }, g, '이미지에 추천 점수 기준표 포함'); })(),
-        (() => { const g = el('input', { type: 'checkbox' }); g.checked = GM_getValue('pcc_export_mdesc', true) !== false; g.addEventListener('change', () => GM_setValue('pcc_export_mdesc', g.checked));   // 12/24: 이미지 감점 설명
-          return el('label', { class: 'hint', style: 'display:flex;gap:4px;align-items:center', title: '견적 이미지의 가점·감점을 항목마다 쉬운 설명과 함께 표시 (설명이 없는 항목은 이름만)' }, g, '이미지에 가감점 설명 포함'); })()),
+      // 12/24: 내보내기 옵션을 줄마다 — '점수·가감점·이슈 포함' 아래에 하위 옵션 두 개를 └ 들여쓰기로. 상위를 끄면 하위는 흐리게·비활성(체크 상태는 기억)
+      (() => {
+        const sub = (key, def, text, title) => { const g = el('input', { type: 'checkbox' }); const v = GM_getValue(key, def); g.checked = def ? v !== false : !!v; g.addEventListener('change', () => GM_setValue(key, g.checked));
+          return el('label', { class: 'hint expsub', title }, el('span', { class: 'expel', text: '└' }), g, text); };
+        const subs = [sub('pcc_export_mdesc', true, '이미지에 가감점 설명 포함', '견적 이미지의 가점·감점을 항목마다 쉬운 설명과 함께 표시 (설명이 없는 항목은 이름만)'),
+          sub('pcc_export_guide', false, '이미지에 추천 점수 기준표 포함', '견적 이미지에 추천 점수 기준표(10~0점)를 넣음')];
+        const sync = () => subs.forEach(l => { const on = scoreChk.checked; l.classList.toggle('off', !on); l.querySelector('input').disabled = !on; l.title = on ? l.dataset.t : "'점수·가감점·이슈 포함'을 켜면 쓸 수 있습니다"; });
+        subs.forEach(l => { l.dataset.t = l.title; });
+        scoreChk.addEventListener('change', sync); sync();
+        return el('div', { class: 'expopts' }, el('label', { class: 'hint expmain' }, scoreChk, '점수·가감점·이슈 포함'), ...subs);
+      })(),
       ),
       // 1.2.2: 오류 제보는 내보내기 카드 밖 (오른쪽 아래 작은 글자)
       el('div', { class: 'reportln' }, el('button', { class: 'linkbtn', text: '오류 제보', title: '잘못 읽은 결과·가격·호환성 등 이상한 점 알리기', onclick: () => openReport() })));
