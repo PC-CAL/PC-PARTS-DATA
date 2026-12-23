@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기 (베타)
 // @namespace    https://github.com/PC-CAL/PC-PARTS-DATA/beta
-// @version      1.2.1.9
+// @version      1.2.1.10
 // @updateURL    https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @downloadURL  https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
@@ -47,7 +47,7 @@ const __pccGM = (() => {
     menu: typeof GM_registerMenuCommand === 'function' ? GM_registerMenuCommand : null,
     info: typeof GM_info !== 'undefined' ? GM_info : (g.info || undefined)
   };
-  const KNOWN = ['pcc_show_eval', 'pcc_off_sites', 'pcc_off_pages', 'pcc_export_guide', 'pcc_build_v1', 'pcc_cache_v1', 'pcc_partial_v1', 'pcc_saved_v1', 'pcc_partcmp_v1', 'pcc_show_fab', 'pcc_fab_pos', 'pcc_shortcut', 'pcc_notes_seen_v1', 'pcc_asm_default', 'pcc_export_eval', 'pcc_share_token_v1', 'pcc_notice_hidden_v1', 'pcc_share_last_v1'];
+  const KNOWN = ['pcc_spec_full', 'pcc_show_eval', 'pcc_off_sites', 'pcc_off_pages', 'pcc_export_guide', 'pcc_build_v1', 'pcc_cache_v1', 'pcc_partial_v1', 'pcc_saved_v1', 'pcc_partcmp_v1', 'pcc_show_fab', 'pcc_fab_pos', 'pcc_shortcut', 'pcc_notes_seen_v1', 'pcc_asm_default', 'pcc_export_eval', 'pcc_share_token_v1', 'pcc_notice_hidden_v1', 'pcc_share_last_v1'];
   const cache = {};
   const ls = { get: (k, d) => { try { const v = localStorage.getItem('pcc:' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
     set: (k, v) => { try { localStorage.setItem('pcc:' + k, JSON.stringify(v)); } catch (e) {} } };
@@ -3302,11 +3302,12 @@ const PCC = (() => {
     .actrow .chk { display: inline-flex; flex: none; gap: 5px; align-items: center; font-size: 12px; color: #24292f; cursor: pointer; white-space: nowrap; } .actrow .chk input { width: auto; margin: 0; flex: none; } .actrow .linkbtn { flex: none; white-space: nowrap; } .actrow .savegrp { margin-left: auto; display: inline-flex; gap: 6px; align-items: center; }
     .linkbtn { background: none; border: none; padding: 2px 0; font-size: 12px; color: #57606a; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; } .linkbtn.on, .linkbtn:hover { color: #375623; }
     .seg.vseg { margin: 0; }
+    .actrow .savegrp { position: relative; } .savepop { position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; width: min(320px, 86vw); background: #fff; border: 1px solid #d0d7de; border-radius: 8px; padding: 8px; box-shadow: 0 6px 18px rgba(0,0,0,.15); } .savepop .savename { width: 100%; box-sizing: border-box; padding: 7px 8px; font-size: 14px; border: 1px solid #d0d7de; border-radius: 6px; }
     /* 1.2.2: 버튼 줄이 왼쪽에 몰리지 않게 크기·간격을 키우고 넓은 화면에서는 줄 전체를 씀 */
     .actrow { gap: 10px 18px; padding: 4px 0; } .actrow .seg.vseg button { padding: 7px 18px; font-size: 13px; }
     .actrow .chk, .actrow .linkbtn { font-size: 13px; } .actrow .chk input { width: 16px; height: 16px; }
     .actrow .savegrp .btn.sm { padding: 7px 22px; font-size: 13px; font-weight: 600; }
-    @media (min-width: 700px) { .actrow { justify-content: space-between; } .actrow .savegrp { margin-left: 0; } .panel.web .actrow .seg.vseg { min-width: 260px; } .panel.web .actrow .seg.vseg button { flex: 1; } .panel.web .actrow .savegrp .btn.sm { min-width: 160px; } }
+    @media (min-width: 700px) { .actrow { justify-content: space-between; } .actrow .savegrp { margin-left: 0; } .panel.web .actrow .seg.vseg { min-width: 260px; } .panel.web .actrow .seg.vseg button { flex: 1; } .panel.web .actrow .savegrp .btn.sm:not(.ghost) { min-width: 130px; } }
     .expgrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; } .expgrid .btn { padding: 11px 6px; font-size: 14px; font-weight: 600; }
     .recguide div { display: flex; gap: 8px; padding: 2px 0; } .recguide b { flex: none; width: 34px; text-align: right; } .recguide .cur { background: #f6f8fa; font-weight: 600; border-radius: 4px; }
     .recguide .z { color: #cf222e; }
@@ -4537,6 +4538,7 @@ const PCC = (() => {
       el('button', { class: spec ? 'on' : '', text: '상세 스펙', title: '견적 부품의 주요 스펙을 한눈에 (표·이미지로 복사 가능)', onclick: () => { if (!state.specView) { state.specView = true; render(); } } }));
   }
   function renderBuildSpecs() {
+    if (state.specFull === undefined) state.specFull = GM_getValue('pcc_spec_full', true) !== false;   // 1.2.2: 전체 항목 기본, 마지막 선택 기억
     const rows = specRows(), full = !!state.specFull;
     controls.replaceChildren(el('div', { class: 'btnrow', style: 'align-items:center' },
       viewSeg(true),
@@ -4544,8 +4546,8 @@ const PCC = (() => {
       el('button', { class: 'btn ghost sm', text: '이미지 복사/저장', onclick: () => openImageMenu('spec', GM_getValue('pcc_export_eval', true) !== false, full) }),
       el('button', { class: 'btn ghost sm', text: '링크로 공유', onclick: () => openImageMenu('spec', GM_getValue('pcc_export_eval', true) !== false, full, 'link') })),
       el('div', { class: 'seg', style: 'margin-top:6px' },
-        el('button', { class: full ? '' : 'on', text: '주요 항목', onclick: () => { state.specFull = false; render(); } }),
-        el('button', { class: full ? 'on' : '', text: '전체 항목', onclick: () => { state.specFull = true; render(); } })));
+        el('button', { class: full ? '' : 'on', text: '주요 항목', onclick: () => { state.specFull = false; GM_setValue('pcc_spec_full', false); render(); } }),
+        el('button', { class: full ? 'on' : '', text: '전체 항목', onclick: () => { state.specFull = true; GM_setValue('pcc_spec_full', true); render(); } })));
     if (!rows.length) { body.append(el('div', { class: 'msg', text: '견적에 부품이 없습니다.' })); return; }
     rows.forEach(r => {
       const it = byKey.get(r.key);
@@ -5448,7 +5450,19 @@ const PCC = (() => {
     const gpu = git ? ((git.name.match(/(RTX|GTX|RX|ARC)\s*[A-Z]?\d{3,4}(\s*(Ti|XTX|XT|SUPER|GRE))*/i) || [''])[0] || shortName(git)) : '';
     return [one('CPU'), gpu, numOf(b.sale) ? won(numOf(b.sale)) : ''].filter(Boolean).join(' · ') || '견적';
   }
-  function saveCurrent(asNew) {
+  // 1.2.2: 새로 저장할 때 견적 이름 입력 (비우면 지금처럼 자동 이름)
+  function askSaveName(btn, asNew) {
+    const grp = btn.closest('.savegrp'); const old = grp.querySelector('.savepop'); if (old) { old.remove(); return; }
+    const inp = el('input', { class: 'savename', placeholder: '견적 이름 (비우면 자동: ' + autoName(build) + ')', maxlength: '60', enterkeyhint: 'done' });
+    let composing = false;
+    const done = () => { pop.remove(); saveCurrent(asNew, inp.value); };
+    inp.addEventListener('compositionstart', () => { composing = true; }); inp.addEventListener('compositionend', () => { composing = false; });
+    inp.addEventListener('keydown', e => { if (e.key === 'Enter' && !composing && !e.isComposing) { e.preventDefault(); done(); } else if (e.key === 'Escape') pop.remove(); });
+    const pop = el('div', { class: 'savepop' }, inp, el('div', { class: 'btnrow', style: 'justify-content:flex-end;margin-top:6px' },
+      el('button', { class: 'btn ghost sm', text: '취소', onclick: () => pop.remove() }), el('button', { class: 'btn sm', text: '저장', onclick: done })));
+    grp.append(pop); setTimeout(() => inp.focus(), 0);
+  }
+  function saveCurrent(asNew, nameIn) {
     const list = loadSaved();
     const snap = JSON.parse(JSON.stringify({ rows: build.rows, misses: build.misses, text: build.text, sale: build.sale, discount: build.discount, asm: asmOn(build), asmOs: !!build.asmOs, asmCustom: build.asmCustom ?? null, psu: build.psu || null }));
     const total = buildStats(build).total;
@@ -5458,7 +5472,7 @@ const PCC = (() => {
       list.splice(list.indexOf(old), 1); list.unshift(old);
       storeSaved(list); showToast('저장한 견적을 덮어썼습니다: ' + old.name, 2000);
     } else {
-      const item = { id: 's' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name: autoName(build), savedAt: Date.now(),
+      const item = { id: 's' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name: String(nameIn || '').trim().slice(0, 60) || autoName(build), savedAt: Date.now(),
         url: location.href, pageTitle: document.title.slice(0, 120), build: snap, totalAtSave: total, dataVersion: db.rules.version };
       list.unshift(item); storeSaved(list); build.savedId = item.id; saveBuild();
       showToast(`견적을 저장했습니다 (${list.length}/${SAVED_MAX}). "저장한 견적" 탭에서 비교할 수 있습니다.`, 2400);
@@ -5753,10 +5767,10 @@ const PCC = (() => {
       viewSeg(false),
       el('label', { class: 'chk', title: '부품마다 가점·감점·이슈 보이기/숨기기' }, evalChk, '가감점 표시'),
       el('button', { class: 'linkbtn' + (state.showRecGuide ? ' on' : ''), text: 'ⓘ 추천 점수 기준', title: '부품 하나하나의 추천 점수(10~0점) 기준 보기', onclick: () => { state.showRecGuide = !state.showRecGuide; render(); } }),
-      el('span', { class: 'savegrp' },
-        savedById(build.savedId) ? el('span', { class: 'hint', text: '불러온 견적: ' + savedById(build.savedId).name }) : '',
-        savedById(build.savedId) ? el('button', { class: 'btn ghost sm', text: '새로 저장', onclick: () => saveCurrent(true) }) : null,
-        el('button', { class: 'btn sm', text: savedById(build.savedId) ? '저장한 견적 덮어쓰기' : '견적 저장', onclick: () => saveCurrent(false) })),
+      // 1.2.2: 저장 뒤에도 줄이 바뀌지 않게 — 견적 이름은 버튼에 마우스를 올리면, 버튼 글자는 짧게
+      (() => { const sv = savedById(build.savedId); return el('span', { class: 'savegrp', title: sv ? '저장한 견적: ' + sv.name : '' },
+        sv ? el('button', { class: 'btn ghost sm', text: '새로 저장', title: '지금 견적을 새 견적으로 하나 더 저장', onclick: e => askSaveName(e.currentTarget, true) }) : null,
+        el('button', { class: 'btn sm', text: sv ? '덮어쓰기' : '견적 저장', title: sv ? '저장한 견적 "' + sv.name + '"에 덮어쓰기' : '지금 견적 저장 ("저장한 견적" 탭에서 비교)', onclick: e => sv ? saveCurrent(false) : askSaveName(e.currentTarget, false) })); })(),
       state.showRecGuide ? el('div', { style: 'flex-basis:100%' }, recGuideBox(new Set(checkRows().filter(r => r.it && r.it.cat !== '케이스').map(r => PCC.recGuideOf(r.it.rec))), '추천 점수 기준 — 부품 하나의 점수 (10점 만점, 2점 단위, 진한 줄은 지금 견적에 있는 점수)')) : null) : '';
     if (state.inFold && build.rows.length) {
       // 1.1.30: 접힌 입력 영역 — 한 줄 요약 + 사진 추가·다시 입력·추가로 찾기
