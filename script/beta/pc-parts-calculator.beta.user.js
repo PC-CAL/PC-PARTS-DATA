@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기 (베타)
 // @namespace    https://github.com/PC-CAL/PC-PARTS-DATA/beta
-// @version      1.2.1.1
+// @version      1.2.1.2
 // @updateURL    https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @downloadURL  https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
@@ -776,7 +776,9 @@ const PCC = (() => {
       if (onlyOne(cands[0].it) || (key.length && key.some(t => t.length >= 3))) {   // 1.2.1: 시트에 하나뿐인 제품이면 짧은 이름도 확정
         const first = it => (it.name.split(/\s+/)[0] || '').toLowerCase();
         const same = pool.filter(it => it.cat === cands[0].it.cat && T.every(t => hasTok(it, t)));
-        if (same.length && new Set(same.map(first)).size === 1) return { ...p, cands, cat: p.cat || cands[0].it.cat, check: true };
+        // 1.2.1: 후보가 그 제품 하나뿐이거나 색상만 다른 같은 제품이면 '확인 필요' 표시도 하지 않음
+        const base = it => it.name.replace(/\s*(블랙|화이트|black|white)\s*/gi, ' ').replace(/\s+/g, ' ').trim();
+        if (same.length && new Set(same.map(first)).size === 1) return { ...p, cands, cat: p.cat || cands[0].it.cat, check: new Set(same.map(base)).size > 1 };
       }
     }
     if (cands[0].it.brandReq && !brandIn(cands[0].it, p.line)) return { ...p, cands: [], weak: true, cat: p.cat || cands[0].it.cat, why: '제조사 확인 필요', picks };
