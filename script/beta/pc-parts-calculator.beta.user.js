@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기 (베타)
 // @namespace    https://github.com/PC-CAL/PC-PARTS-DATA/beta
-// @version      1.2.1.22
+// @version      1.2.1.23
 // @updateURL    https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @downloadURL  https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
@@ -3348,6 +3348,20 @@ const PCC = (() => {
     .evb.plus .evm { color: #375623; } .evb.minus .evm { color: #cf222e; } .evb.issue .evm { color: #b35900; }
     .evb.hasd { cursor: pointer; } .evb .evc { margin-left: auto; font-size: 11px; color: #8c959f; font-weight: 400; transition: transform .15s; } .evb.open .evc { transform: rotate(180deg); }
     .evb .evd { display: none; margin-top: 3px; padding-left: 16px; font-size: 12px; color: #57606a; font-weight: 400; } .evb.open .evd { display: block; }
+    .prange { display: inline-flex; gap: 4px; align-items: center; } .prange .maxprice { width: 120px; }
+    .filters .fchips { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0 6px; } .filters .fchip { display: inline-flex; align-items: center; border: 1px solid #b7cfa6; background: #eef6ea; border-radius: 14px; padding: 0 2px 0 10px; font-size: 12px; }
+    .filters .fchip .fct { border: none; background: none; color: #2d5016; font-size: 12px; padding: 4px 2px; cursor: pointer; font-family: inherit; } .filters .fchip .x { border: none; background: none; color: #57606a; cursor: pointer; font-size: 14px; padding: 0 6px; }
+    .filters .fname { font-weight: 700; font-size: 13px; color: #24292f; align-self: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .filters .frow { grid-template-columns: minmax(0, 1fr) 88px minmax(0, 1.2fr) auto 22px !important; } .filters .frow.frange { grid-template-columns: minmax(0, 1fr) minmax(0, .8fr) auto minmax(0, .8fr) auto 22px !important; }
+    .filters .fdone { padding: 3px 10px; } .filters .fadd.on { border-style: solid; background: #eef6ea; }
+    .fpop { margin-top: 6px; border: 1px solid #b7cfa6; border-radius: 10px; background: #fff; box-shadow: 0 6px 18px rgba(0,0,0,.10); padding: 10px; max-height: 60vh; overflow-y: auto; }
+    .fpop .fpq { width: 100%; box-sizing: border-box; margin-bottom: 8px; padding: 6px 8px; border: 1px solid #d0d7de; border-radius: 6px; font-size: 13px; }
+    .fpop .fgrp + .fgrp { margin-top: 10px; } .fpop .fgh { font-size: 12px; font-weight: 700; color: #375623; margin-bottom: 5px; }
+    .fpop .fgrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; }
+    .fpop .fchipbtn { border: 1px solid #d0d7de; background: #fff; border-radius: 6px; padding: 5px 6px; font-size: 12px; text-align: left; cursor: pointer; color: #24292f; font-family: inherit; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .fpop .fchipbtn:hover { border-color: #375623; background: #eef6ea; } .fpop .fchipbtn.used { border-color: #375623; background: #eef6ea; color: #2d5016; font-weight: 700; }
+    .fpop .fradt { border-collapse: collapse; width: 100%; font-size: 12px; table-layout: fixed; } .fpop .fradt tr > :first-child { width: 44px; } .fpop .fradt th { font-weight: 600; color: #57606a; padding: 3px; text-align: center; } .fpop .fradt td { padding: 2px; text-align: center; } .fpop .fradt .fchipbtn { width: 100%; text-align: center; }
+    @media (max-width: 600px) { .fpop .fgrid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .fpop { max-height: none; box-shadow: none; } .filters .frow, .filters .frow.frange { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 22px !important; } .filters .frow .fname { grid-column: 1 / -1; } }
     .btn.danger { background: #cf222e; border-color: #cf222e; color: #fff; }
     .actrow .savegrp { position: relative; } .savepop { position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; width: min(320px, 86vw); background: #fff; border: 1px solid #d0d7de; border-radius: 8px; padding: 8px; box-shadow: 0 6px 18px rgba(0,0,0,.15); } .savepop .savename { width: 100%; box-sizing: border-box; padding: 7px 8px; font-size: 14px; border: 1px solid #d0d7de; border-radius: 6px; }
     /* 1.2.2: 버튼 줄이 왼쪽에 몰리지 않게 크기·간격을 키우고 넓은 화면에서는 줄 전체를 씀 */
@@ -4843,7 +4857,7 @@ const PCC = (() => {
     else if (t.dataset.act === 'sheet') window.open('https://docs.google.com/spreadsheets/d/' + PCC.SHEET_ID + '/copy', '_blank', 'noopener');   // 사본 만들기 화면으로 (편집 권한 요청 방지)
     else if (t.dataset.act === 'back') { state.selected = null; render(); }
     else if (t.dataset.mode) { state.mode = t.dataset.mode; state.selected = null; state.specView = false; state.buildSide = null; render(); }
-    else if (t.dataset.cat) { if (state.cat !== t.dataset.cat) state.filters = []; state.cat = t.dataset.cat; state.selected = null; render(); }
+    else if (t.dataset.cat) { if (state.cat !== t.dataset.cat) { state.filters = []; state.fEdit = null; state.fPop = false; } state.cat = t.dataset.cat; state.selected = null; render(); }
     else if (t.dataset.idx !== undefined) {
       const it = currentResults[Number(t.dataset.idx)];
       if (isWide() && state.mode === 'search') { state.side = it; renderSide(); }   // 1.1.31: 웹 넓은 화면은 오른쪽 칸에 상세
@@ -4995,8 +5009,10 @@ const PCC = (() => {
     const sortSel = el('select', { class: 'sortsel' }, [['auto', '관련순'], ['rec', '추천 점수순'], ['perf', '성능 점수순'], ['price', '낮은 가격순']]
       .map(([v, t]) => el('option', { value: v, text: t, selected: (state.sort || 'auto') === v ? '' : null })));
     sortSel.addEventListener('change', () => { state.sort = sortSel.value; renderSearchResults(); });
-    const maxIn = el('input', { class: 'maxprice', inputmode: 'numeric', placeholder: '최대 가격 (원)', value: state.maxPrice || '' });
-    maxIn.addEventListener('input', () => { state.maxPrice = maxIn.value; clearTimeout(maxIn._t); maxIn._t = setTimeout(renderSearchResults, 250); });
+    // 1.2.2: 가격은 '최소 ~ 최대' 범위 (조건 목록의 '가격'은 뺌)
+    const priceIn = (key, ph) => { const x = el('input', { class: 'maxprice', inputmode: 'numeric', placeholder: ph, value: state[key] || '' });
+      x.addEventListener('input', () => { state[key] = x.value; clearTimeout(x._t); x._t = setTimeout(renderSearchResults, 250); }); return x; };
+    const maxIn = el('span', { class: 'prange' }, priceIn('minPrice', '최소 가격 (원)'), el('span', { class: 'hint', text: '~' }), priceIn('maxPrice', '최대 가격 (원)'));
     const onlyChk = el('input', { type: 'checkbox' }); onlyChk.checked = state.onlyPriced !== false;
     onlyChk.addEventListener('change', () => { state.onlyPriced = onlyChk.checked; renderSearchResults(); });
     // 1.1.31: 필터는 왼쪽, 정렬은 오른쪽 끝
@@ -5048,9 +5064,9 @@ const PCC = (() => {
     const m = state.query.match(/^(.+?)\s*\+\s*([^+]+?)\s*$/); if (!m) return false;
     const left = m[1].trim().toLowerCase(), term = m[2].trim().toLowerCase().replace(/\s+/g, ' ');
     const whole = PLUS_CAT[left.replace(/\s+/g, '')];
-    const maxP = Number(String(state.maxPrice || '').replace(/[^\d]/g, '')) || 0;
+    const maxP = Number(String(state.maxPrice || '').replace(/[^\d]/g, '')) || 0, minP = Number(String(state.minPrice || '').replace(/[^\d]/g, '')) || 0;
     const items = (whole ? db.items.filter(it => it.cat === whole && (!cat || it.cat === cat)) : PCC.search(db, left, cat))
-      .filter(it => (state.onlyPriced === false || minPrice(it) !== null) && (!maxP || minPrice(it) == null || minPrice(it) <= maxP));   // '판매 중인 제품만'·최대 가격 반영
+      .filter(it => (state.onlyPriced === false || minPrice(it) !== null) && (!maxP || minPrice(it) == null || minPrice(it) <= maxP) && (!minP || minPrice(it) == null || minPrice(it) >= minP));   // '판매 중인 제품만'·가격 범위 반영
     if (!items.length) return false;
     // 항목 찾기: 줄임말 → 이름이 같은 항목 → 이름에 그 말이 들어간 항목 (가장 많은 제품이 가진 것)
     const want = (PLUS_ALIAS[term] || term).toLowerCase(), cnt = new Map();
@@ -5079,31 +5095,32 @@ const PCC = (() => {
     'CPU': { hide: ['코어/스레드', '소비 전력 / 권장 전원부', 'L3 캐시'],
       ops: { '제조사': EN, '소켓': EN, '코어 수': EGL, '스레드 수': EGL, '소비 전력': GL, '권장 전원부': GL, '최대 클럭': GL, 'CCD당 L3 캐시': EGL } },
     '메인보드': { hide: ['전원부 성능', '방열판', 'M.2 방열판 여부', 'M.2 이지 클립', 'PCIe 슬롯', '팬/RGB 헤더', '전면 USB 헤더', '후면 USB 포트', '레인 공유 여부', '유선랜 속도', 'WIFI, 블루투스', '부가기능', 'M.2'],
-      ops: { '소켓': EN, '제조사': EN, '칩셋': 'eq,not,ge,le', '규격': 'eq,not,ge,le', 'BTF': 'eq,not', '전원부 총 전류': GL, '모스펫 종류': EGL, '전원부 방열판 등급': EGL, 'PCB': GL, '보조전원': EGL,
+      ops: { '색상': 'has,eq,not', '슬롯 위치': 'has,eq,not', '소켓': EN, '제조사': EN, '칩셋': 'eq,not,ge,le', '규격': 'eq,not,ge,le', 'BTF': 'eq,not', '전원부 총 전류': GL, '모스펫 종류': EGL, '전원부 방열판 등급': EGL, 'PCB': GL, '보조전원': EGL,
         '램 슬롯': 'eq', '램 용량': GL, '램 속도': GL, 'SATA': GL, '메인 슬롯': EGL, '레거시 PCI': 'eq', 'PCIE 슬롯 이지 래치': 'eq,has',
         '전면 C타입 헤더 속도': GL, '후면 C타입 최고 속도': GL, '랜 속도': GL, '썬더볼트': EG, '레인 공유 분류': HAN, 'x8/x8 지원': 'eq', '무선랜·블루투스': 'eq',
         '랜 포트 수': EG, 'WIFI 규격': EG, '블루투스 버전': EG, '사운드칩셋': 'has', '사운드 등급': EG, '디버그 표시': EG, '부가기능 태그': HAN },
       opsRe: [[/(슬롯|헤더|커넥터) 수$|^후면 (A타입 3\.x|2\.0|A타입|C타입) 수$/, GL]] },
     'RAM': { hide: ['클럭-CL', '다이', '방열판과 RGB 유무', '다이 근거'],
-      ops: { '세대': 'eq', '클럭': EGL, 'CL': EGL, '클럭÷CL': GL, '유통 용량': HAN, '다이 제조사': EN, '다이 종류': HN, '수율': EGL, '방열판': 'eq', 'RGB': 'eq', '램 높이': GL, '이슈 태그': HN, '보증 기간': EG } },
+      ops: { '방열판 색상': 'has,eq,not', '세대': 'eq', '클럭': EGL, 'CL': EGL, '클럭÷CL': GL, '유통 용량': HAN, '다이 제조사': EN, '다이 종류': HN, '수율': EGL, '방열판': 'eq', 'RGB': 'eq', '램 높이': GL, '이슈 태그': HN, '보증 기간': EG } },
     '그래픽카드': { hide: ['전원 포트', '전원부', '소비 전력(최대 제한 전력)', '쿨링팬', '히트파이프', '베이퍼챔버', '상·중·하급기 여부', '슬롯 수'],
-      ops: { '칩셋 제조사': 'eq', '칩셋': 'eq,not,ge,le', 'VRAM 용량': EGL, '제조사': EN, '가로 길이': GL, '세로 길이': GL, '두께': GL, '커넥터 종류': 'eq', '8핀 개수': EGL, '전원부 총 전류': GL,
+      ops: { '색상': 'has,eq,not', '출력 포트': 'has,eq,not', '부가기능': 'has,eq,not', '칩셋 제조사': 'eq', '칩셋': 'eq,not,ge,le', 'VRAM 용량': EGL, '제조사': EN, '가로 길이': GL, '세로 길이': GL, '두께': GL, '커넥터 종류': 'eq', '8핀 개수': EGL, '전원부 총 전류': GL,
         '기본 전력': GL, '최대 제한 전력': GL, '파워 리밋': GL, '부스트 클럭': GL, '팩토리 오버': GL, '팬 개수': EGL, '후면 팬': 'eq', '팬 크기': GL, '쿨링 방식': 'eq', '히트파이프 개수': GL, '베이퍼챔버 여부': EG, '쿨링 등급': EGL } },
     'SSD': { hide: ['분류', '용량', '디램 스펙', '낸드 안내', '컨트롤러', '낸드 정보'],
       ops: { '인터페이스': EGL, '낸드 종류': 'eq', '디램': 'eq', '용량 급': EGL, '컨트롤러 제조사': HN, '낸드 제조사': HN, '낸드 혼용': 'eq', '양면/단면': 'eq', '디램 종류': EN, 'TB당 디램': GL,
         '순차 읽기': GL, '순차 쓰기': GL, '랜덤 4K 읽기': GL, '랜덤 4K 쓰기': GL, 'SLC 캐싱': GL, 'TBW': GL, 'TB당 TBW': GL, '보증 기간': EG } },
-    '파워서플라이': { hide: ['용량', '80PLUS 인증', '모듈러 여부', 'AS 기간', '콘덴서', 'CPU 보조전원', 'PCIe 8핀 케이블', '12V-2x6 케이블', 'SATA 전원 커넥터', 'MOLEX 커넥터', 'Cybenetics 인증', 'Cybenetics 리포트', '자체제작'],
-      ops: { '정격 출력': EGL, '80PLUS 등급': EGL, '유통사': EN, 'OEM 제조사': EN, '모듈러 방식': EG, '무상 AS': GL, '1차 콘덴서 원산지': EN, '1차 콘덴서 온도': EN, '2차 콘덴서 원산지': HN,
+    '파워서플라이': { hide: ['80PLUS', '용량', '80PLUS 인증', '모듈러 여부', 'AS 기간', '콘덴서', 'CPU 보조전원', 'PCIe 8핀 케이블', '12V-2x6 케이블', 'SATA 전원 커넥터', 'MOLEX 커넥터', 'Cybenetics 인증', 'Cybenetics 리포트', '자체제작'],
+      ops: { '깊이': GL, '규격': EN, '정격 출력': EGL, '80PLUS 등급': EGL, '유통사': EN, 'OEM 제조사': EN, '모듈러 방식': EG, '무상 AS': GL, '1차 콘덴서 원산지': EN, '1차 콘덴서 온도': EN, '2차 콘덴서 원산지': HN,
         'CPU 보조전원 구성': EG, '보조전원 케이블': 'eq', 'PCIe 8핀 커넥터 수': GL, 'PCIe 케이블 가닥 수': GL, '12V-2x6 개수': EG, '12V-2x6 최대 W': 'ge', 'SATA 커넥터 수': GL, 'MOLEX 커넥터 수': GL,
         '사이베네틱스 효율': EG, '사이베네틱스 소음': EG } },
     '케이스': { hide: ['사이즈', '최대 지원 보드 규격', '기본 제공 팬', '전면팬', '상단팬', '후면팬', '하단팬', '측면팬', '전면 라디', '상단 라디', '하단 라디', '측면 라디', '그래픽카드', '그래픽카드 길이 조건', '파워서플라이', '전면 USB', '확장', '부가기능'],
       hideRe: [/^(전면|상단|후면|하단|측면) 1[24]0mm 팬$/],
-      ops: { '제조사': EN, '타입': EN, '가로': GL, '깊이': GL, '높이': GL, '부피': GL, '보드 규격 등급': EGL, 'BTF 지원': HN, '기본 팬 개수': EGL, '리버스팬 개수': EGL, '기본 팬 크기': 'eq', '팬 MOLEX 연결': 'eq',
+      ops: { '색상': 'has,eq,not', '기본 팬 위치': 'has,eq,not', 'PCIe 슬롯': 'has,eq,not', '제조사': EN, '타입': EN, '가로': GL, '깊이': GL, '높이': GL, '부피': GL, '보드 규격 등급': EGL, 'BTF 지원': HN, '기본 팬 개수': EGL, '리버스팬 개수': EGL, '기본 팬 크기': 'eq', '팬 MOLEX 연결': 'eq',
         '120mm 팬 장착 수': GL, '140mm 팬 장착 수': GL, '기타 크기 팬': 'has', '공랭 쿨러 최대 높이': GL, '그래픽카드 최대 길이': GL, '그래픽카드 최대두께': GL, '파워 규격': HN, '파워 최대 길이': GL,
         '전면 C타입 속도': GL, '전면 C타입 수': GL, '전면 A타입 수': GL, '전면 2.0 수': GL, '2.5" 최대': GL, '3.5" 최대': GL, '부가기능 태그': HAN, '주의사항': 'has' },
       opsRe: [[/라디 1[24]0계열$/, EGL], [/라디 최대(두께|길이)$/, GL]] },
+    '시스템팬': { ops: { '크기': GL, '팬 두께': GL, '최대 RPM': GL, '최대 풍량': GL, '풍압': GL, '최대 소음': GL, '베어링': 'has,eq,not', '커넥터': 'has,eq,not', 'LED': 'has,eq,not', '부가기능': 'has,eq,not' } },
     'CPU쿨러': { hide: ['분류', '펌프 RPM', '히트파이프', '팬 사양', '수치', '램 높이', '부가기능', '라디 계열'],
-      ops: { '쿨러 종류': 'eq', '타워': 'eq', '라디 크기': EGL, '히트파이프 개수': GL, '펌프 최대 RPM': GL, '팬 개수': EGL, '팬 크기': EGL, '리버스팬 개수': EG, '쿨러 높이': GL, '수랭 호스': GL,
+      ops: { '색상': 'has,eq,not', '쿨러 종류': 'eq', '타워': 'eq', '라디 크기': EGL, '히트파이프 개수': GL, '펌프 최대 RPM': GL, '팬 개수': EGL, '팬 크기': EGL, '리버스팬 개수': EG, '쿨러 높이': GL, '수랭 호스': GL,
         '램 최대 높이': 'ge', '라디 길이': GL, '라디 두께': GL, '팬 두께': GL, '라디+팬 두께': GL, '부가기능 태그': HAN, '주의사항': 'has' } }
   };
   function opsFor(cat, h) {
@@ -5118,7 +5135,7 @@ const PCC = (() => {
     const hidden = h => !h || /^[AC]$/.test(h) || hide.has(h) || (c.hideRe || []).some(re => re.test(h));
     const cols = [];
     db.items.forEach(it => { if (it.cat !== cat) return; let at = 0; (it.allSpecs || it.specs).forEach(([h]) => { if (hidden(h)) return; const k = cols.indexOf(h); if (k < 0) cols.splice(at++, 0, h); else at = k + 1; }); });
-    const extra = ['@가격', '@성능 점수', '@추천 점수'];
+    const extra = ['@성능 점수', '@추천 점수'];   // 1.2.2: 가격은 위쪽 범위 칸으로
     return [...extra, ...cols];
   }
   const MULTI_OPS = ['has', 'all', 'eq', 'not'];
@@ -5149,6 +5166,11 @@ const PCC = (() => {
   // 값 여러 개(쉼표): 포함·같음 = 하나라도 맞으면, 모두 포함 = 전부 맞아야, 제외 = 하나도 안 맞아야
   function passFilters(it) {
     return (state.filters || []).every(f => {
+      if (f.op === 'range') {   // 1.2.2: 최소 ~ 최대
+        if (!f.h) return true;
+        const lo = String(f.min || '').trim(), hi = String(f.max || '').trim();
+        return (!lo || testOne(it, f.h, 'ge', lo)) && (!hi || testOne(it, f.h, 'le', hi));
+      }
       if (!f.h || String(f.v).trim() === '') return true;
       const vals = MULTI_OPS.includes(f.op) ? splitVals(f.v) : [String(f.v).trim()];
       if (!vals.length) return true;
@@ -5263,12 +5285,9 @@ const PCC = (() => {
         el('div', { class: 'btnrow', style: 'justify-content:flex-end' }, el('button', { class: 'btn sm', text: '확인', onclick: close }))));
     panel.append(m);
   }
-  function renderFilters() {
-    const cols = filterCols(state.cat);
-    state.filters = state.filters || [];
-    const box = el('div', { class: 'filters' });
-    state.filters.forEach((f, i) => {
-      const colSel = el('select', {}, el('option', { value: '', text: '항목 선택' }), cols.map(h => el('option', { value: h, text: h.replace(/^@/, ''), selected: f.h === h ? '' : null })));
+  // 1.2.2: 조건 편집 줄 (선택형·등급형: 비교 방식 + 값 목록) — 항목 이름은 고정 표시, 바꾸려면 지우고 다시 추가
+  function editRow(box, f, i) {
+      const colSel = el('span', { class: 'fname', text: f.h.replace(/^@/, '') });
       const allowed = f.h ? opsFor(state.cat, f.h) : FOPS.map(x => x[0]);
       if (f.h && !allowed.includes(f.op)) f.op = allowed[0];
       const opSel = el('select', {}, FOPS.filter(([v]) => allowed.includes(v)).map(([v, t]) => el('option', { value: v, text: t, selected: f.op === v ? '' : null })));
@@ -5308,7 +5327,6 @@ const PCC = (() => {
         const c = pop.querySelector('.hi') || pop.querySelector('.cur'); if (c) c.scrollIntoView({ block: 'nearest' });
       };
       fillList();
-      colSel.addEventListener('change', () => { f.h = colSel.value; f.v = ''; render(); });   // 항목이 바뀌면 쓸 수 있는 비교도 바뀜
       opSel.addEventListener('change', () => {
         f.op = opSel.value;
         if (!multiOk()) { const one = splitVals(f.v)[0] || ''; if (one !== String(f.v).trim()) valIn.value = f.v = one; }   // 이상·이하는 값 하나만
@@ -5327,20 +5345,132 @@ const PCC = (() => {
           openPop();
         } else if ((e.key === 'Enter' || (e.key === ' ' && multiOk())) && pop.classList.contains('on') && hi >= 0) { e.preventDefault(); pick(vals[hi]); }
       });
+      valIn.addEventListener('keydown', e => { if (e.key === 'Enter' && !pop.classList.contains('on') && String(f.v).trim()) { e.preventDefault(); state.fEdit = null; render(); } });
       box.append(el('div', { class: 'frow' }, colSel, opSel, el('div', { class: 'vwrap' }, valIn, pop),
-        el('button', { class: 'x', text: '×', title: '조건 지우기', onclick: () => { state.filters.splice(i, 1); render(); } })));
+        el('button', { class: 'btn sm fdone', text: '완료', onclick: () => { state.fEdit = null; render(); } }),
+        el('button', { class: 'x', text: '×', title: '조건 지우기', onclick: () => { state.filters.splice(i, 1); state.fEdit = null; render(); } })));
+      if (state.fFocus) { state.fFocus = false; setTimeout(() => valIn.focus(), 0); }
       const fh = fieldHint(state.cat, f.h);   // 고른 항목에 해당하는 규칙만 그 조건 아래에 짧게
       if (fh) box.append(el('div', { class: 'fhint frowhint', text: fh }));
+  }
+  // 1.2.2: 숫자 항목(이상·이하만, 또는 같음·이상·이하이고 등급이 아닌 것)은 '최소 ~ 최대' 한 줄로
+  function isRangeCol(cat, h) {
+    const o = opsFor(cat, h);
+    if (META(h) && META(h).type === 'rank') return false;
+    return o.includes('ge') && o.includes('le') && o.every(x => ['eq', 'ge', 'le'].includes(x));
+  }
+  const fDone = f => !!f.h && (f.op === 'range' ? String(f.min || '').trim() !== '' || String(f.max || '').trim() !== '' : String(f.v || '').trim() !== '');
+  // 조건 항목 묶음 (카테고리별 소제목) — 여기에 없는 항목은 '기타'
+  const FGROUPS = {
+    'CPU': [['점수', ['성능 점수', '추천 점수']], ['기본 · 규격', ['제조사', '소켓']], ['코어 · 성능', ['코어 수', '스레드 수', '최대 클럭', 'CCD당 L3 캐시']], ['전력 · 전원부', ['소비 전력', '권장 전원부']]],
+    'RAM': [['점수', ['성능 점수', '추천 점수']], ['기본 · 성능', ['세대', '유통 용량', '클럭', 'CL', '클럭÷CL']], ['다이 · 수율', ['다이 제조사', '다이 종류', '수율']], ['외형 · 크기', ['방열판', 'RGB', '방열판 색상', '램 높이']], ['이슈 · 보증', ['이슈 태그', '보증 기간']]],
+    '시스템팬': [['점수', ['성능 점수', '추천 점수']], ['크기', ['크기', '팬 두께']], ['성능 · 소음', ['최대 RPM', '최대 풍량', '풍압', '최대 소음']], ['구조 · 외형 · 부가', ['베어링', '커넥터', 'LED', '부가기능']]],
+    '그래픽카드': [['점수', ['성능 점수', '추천 점수']], ['기본 · 칩셋', ['칩셋 제조사', '칩셋', 'VRAM 용량', '제조사', '색상']], ['크기', ['가로 길이', '세로 길이', '두께']], ['전원 · 전력', ['커넥터 종류', '8핀 개수', '전원부 총 전류', '기본 전력', '최대 제한 전력', '파워 리밋']], ['클럭', ['부스트 클럭', '팩토리 오버']], ['쿨링', ['쿨링 등급', '쿨링 방식', '팬 개수', '후면 팬', '팬 크기', '히트파이프 개수', '베이퍼챔버 여부']], ['출력 · 부가', ['출력 포트', '부가기능']]],
+    'SSD': [['점수', ['성능 점수', '추천 점수']], ['기본 · 규격', ['인터페이스', '용량 급', '양면/단면']], ['구성', ['낸드 종류', '낸드 제조사', '낸드 혼용', '컨트롤러 제조사', '디램', '디램 종류', 'TB당 디램']], ['속도 · 캐싱', ['순차 읽기', '순차 쓰기', '랜덤 4K 읽기', '랜덤 4K 쓰기', 'SLC 캐싱']], ['수명 · 보증', ['TBW', 'TB당 TBW', '보증 기간']]],
+    '파워서플라이': [['점수', ['성능 점수', '추천 점수']], ['기본 · 규격', ['정격 출력', '규격', '깊이', '모듈러 방식', '유통사', 'OEM 제조사', '무상 AS']], ['인증 · 소음', ['80PLUS 등급', '사이베네틱스 효율', '사이베네틱스 소음']], ['콘덴서', ['1차 콘덴서 원산지', '1차 콘덴서 온도', '2차 콘덴서 원산지']], ['케이블 · 커넥터', ['CPU 보조전원 구성', '보조전원 케이블', 'PCIe 8핀 커넥터 수', 'PCIe 케이블 가닥 수', '12V-2x6 개수', '12V-2x6 최대 W', 'SATA 커넥터 수', 'MOLEX 커넥터 수']]],
+    'CPU쿨러': [['점수', ['성능 점수', '추천 점수']], ['기본 · 종류', ['쿨러 종류', '타워', '라디 크기', '색상']], ['쿨링 구조 · 팬', ['펌프 최대 RPM', '히트파이프 개수', '팬 개수', '팬 크기', '리버스팬 개수']], ['크기 · 호환', ['라디 길이', '라디 두께', '팬 두께', '라디+팬 두께', '수랭 호스', '쿨러 높이', '램 최대 높이']], ['부가 · 주의', ['부가기능 태그', '주의사항']]],
+    '메인보드': [['점수', ['성능 점수', '추천 점수']], ['기본 · 규격', ['소켓', '칩셋', '규격', 'BTF', '제조사', '색상']], ['전원부 · PCB', ['전원부 총 전류', '모스펫 종류', 'PCB', '전원부 방열판 등급', '보조전원']], ['메모리', ['램 슬롯', '램 용량', '램 속도']],
+      ['저장장치', ['M.2 전체 슬롯 수', 'M.2 5.0 슬롯 수', 'M.2 SATA 지원 슬롯 수', 'SATA', 'M.2 방열판 슬롯 수', '양면 방열판 슬롯 수', '무나사 방열판 슬롯 수', '이지 클립 슬롯 수']],
+      ['확장 슬롯 · 레인', ['메인 슬롯', 'x16 형태 슬롯 수', '전체 슬롯 수', '슬롯 위치', '레거시 PCI', '우측 뚫림 슬롯 수', 'PCIE 슬롯 이지 래치', '레인 공유 분류', 'x8/x8 지원']],
+      ['내부 헤더', ['팬헤더 수', 'ARGB 헤더 수', '12V RGB 헤더 수', '전용 커넥터 수', '전면 C타입 헤더 속도', '전면 C타입 헤더 수', '전면 A타입 헤더 수', '전면 2.0 헤더 수']],
+      ['후면 포트', ['썬더볼트', '후면 C타입 최고 속도', '후면 C타입 수', '후면 A타입 3.x 수', '후면 A타입 수', '후면 2.0 수']], ['네트워크', ['랜 속도', '랜 포트 수', '무선랜·블루투스', 'WIFI 규격', '블루투스 버전']], ['사운드 · 부가', ['사운드칩셋', '사운드 등급', '부가기능 태그', '디버그 표시']]],
+    '케이스': [['점수', ['성능 점수', '추천 점수']], ['기본 · 규격', ['제조사', '타입', '색상', '보드 규격 등급', 'BTF 지원']], ['크기', ['가로', '깊이', '높이', '부피']], ['호환', ['공랭 쿨러 최대 높이', '그래픽카드 최대 길이', '그래픽카드 최대두께', 'PCIe 슬롯', '파워 규격', '파워 최대 길이']],
+      ['팬', ['기본 팬 개수', '리버스팬 개수', '기본 팬 크기', '팬 MOLEX 연결', '기본 팬 위치', '120mm 팬 장착 수', '140mm 팬 장착 수', '기타 크기 팬']], ['라디에이터', '@RAD'], ['전면 포트 · 저장장치', ['전면 C타입 속도', '전면 C타입 수', '전면 A타입 수', '전면 2.0 수', '2.5" 최대', '3.5" 최대']], ['부가 · 주의', ['부가기능 태그', '주의사항']]]
+  };
+  const RAD_ROWS = ['전면', '상단', '하단', '측면'], RAD_COLS = ['120계열', '140계열', '최대두께', '최대길이'];
+  // 항목 고르기 → 새 조건(또는 이미 있으면 그 조건 편집)
+  function pickFilterCol(h) {
+    const k = state.filters.findIndex(x => x.h === h);
+    if (k >= 0) state.fEdit = k;
+    else { const al = opsFor(state.cat, h); state.filters.push(isRangeCol(state.cat, h) ? { h, op: 'range', min: '', max: '' } : { h, op: al[0], v: '' }); state.fEdit = state.filters.length - 1; }
+    state.fPop = false; state.fQ = ''; state.fFocus = true; render();
+  }
+  function filterPopover(cols) {
+    const have = new Set(cols), used = new Set(state.filters.filter(fDone).map(f => f.h));
+    const nm = h => h.replace(/^@/, '');
+    const q = String(state.fQ || '').trim().toLowerCase();
+    const chip = (h, label) => el('button', { type: 'button', class: 'fchipbtn' + (used.has(h) ? ' used' : ''), title: nm(h), onclick: () => pickFilterCol(h) }, used.has(h) ? '✓ ' : '', label || nm(h));
+    const pop = el('div', { class: 'fpop' });
+    const big = cols.length >= 20;
+    let search = null;
+    if (big) {
+      search = el('input', { type: 'search', class: 'fpq', placeholder: '조건 검색 (예: 길이, M.2, 팬)', value: state.fQ || '' });
+      search.addEventListener('input', () => { state.fQ = search.value; const pos = search.selectionStart; render(); const n = root.querySelector('.fpq'); if (n) { n.focus(); try { n.setSelectionRange(pos, pos); } catch (e) {} } });
+      pop.append(search);
+    }
+    const groups = (FGROUPS[state.cat] || []).map(([g, list]) => [g, list]);
+    const placed = new Set();
+    groups.forEach(([g, list]) => {
+      if (list === '@RAD') {
+        const rad = RAD_ROWS.flatMap(r => RAD_COLS.map(c => `${r} 라디 ${c}`)).filter(h => have.has(h));
+        rad.forEach(h => placed.add(h));
+        const hits = rad.filter(h => !q || h.toLowerCase().includes(q));
+        if (!hits.length) return;
+        const t = el('table', { class: 'fradt' }, el('tr', {}, el('th', {}), ...RAD_COLS.map(c => el('th', { text: c }))),
+          ...RAD_ROWS.map(r => el('tr', {}, el('th', { text: r }), ...RAD_COLS.map(c => { const h = `${r} 라디 ${c}`; return el('td', {}, have.has(h) && hits.includes(h) ? chip(h, used.has(h) ? '' : '선택') : ''); }))));
+        pop.append(el('div', { class: 'fgrp' }, el('div', { class: 'fgh', text: g }), t));
+        return;
+      }
+      const hs = list.map(x => cols.find(h => nm(h) === x)).filter(Boolean);
+      hs.forEach(h => placed.add(h));
+      const hits = hs.filter(h => !q || nm(h).toLowerCase().includes(q));
+      if (hits.length) pop.append(el('div', { class: 'fgrp' }, el('div', { class: 'fgh', text: g }), el('div', { class: 'fgrid' }, hits.map(h => chip(h)))));
     });
-    // A안: 목록 아래 전체 폭 '+ 조건 추가' 버튼 + ⓘ 도움말 (버튼 높이 고정, 긴 설명은 팝업으로)
+    const rest = cols.filter(h => !placed.has(h) && (!q || nm(h).toLowerCase().includes(q)));
+    if (rest.length) pop.append(el('div', { class: 'fgrp' }, el('div', { class: 'fgh', text: groups.length ? '기타' : '항목' }), el('div', { class: 'fgrid' }, rest.map(h => chip(h)))));
+    if (q && pop.querySelectorAll('.fchipbtn').length === 0) pop.append(el('div', { class: 'hint', text: '맞는 조건이 없습니다.' }));
+    if (big) setTimeout(() => { const n = root.querySelector('.fpq'); if (n && !state.fQ) n.focus(); }, 0);
+    return pop;
+  }
+  let fPopWired = false;
+  function renderFilters() {
+    const cols = filterCols(state.cat);
+    state.filters = state.filters || [];
+    // 다 채우지 않고 편집도 끝난 조건은 정리
+    const keep = state.filters.map((f, i) => fDone(f) || i === state.fEdit);
+    const editF = state.fEdit != null ? state.filters[state.fEdit] : null;
+    state.filters = state.filters.filter((f, i) => keep[i]);
+    state.fEdit = editF ? state.filters.indexOf(editF) : null; if (state.fEdit < 0) state.fEdit = null;
+    if (!fPopWired) {
+      fPopWired = true;
+      document.addEventListener('keydown', e => { if (e.key === 'Escape' && state.fPop) { state.fPop = false; state.fQ = ''; render(); } }, true);
+      document.addEventListener('pointerdown', e => { if (!state.fPop) return; const p = e.composedPath(); if (p.some(n => n.classList && (n.classList.contains('fpop') || n.classList.contains('fadd')))) return; state.fPop = false; state.fQ = ''; render(); }, true);
+    }
+    const box = el('div', { class: 'filters' });
+    // 적용된 조건: 얇은 칩 (누르면 고치기, ×로 지우기)
+    const done = state.filters.map((f, i) => [f, i]).filter(([f, i]) => fDone(f) && i !== state.fEdit);
+    if (done.length) box.append(el('div', { class: 'fchips' }, done.map(([f, i]) => el('span', { class: 'fchip' },
+      el('button', { type: 'button', class: 'fct', title: '눌러서 고치기', text: filterText(f), onclick: () => { state.fEdit = i; state.fFocus = true; render(); } }),
+      el('button', { type: 'button', class: 'x', title: '조건 지우기', text: '×', onclick: () => { state.filters.splice(i, 1); if (state.fEdit != null && state.fEdit > i) state.fEdit--; render(); } })))));
+    // 편집 중인 조건
+    if (state.fEdit != null) {
+      const f = state.filters[state.fEdit], i = state.fEdit;
+      if (f.op === 'range') {
+        const mk = (k, ph) => { const x = el('input', { class: 'frin', inputmode: 'decimal', placeholder: ph, value: f[k] || '', autocomplete: 'off' });
+          x.addEventListener('input', () => { f[k] = x.value; clearTimeout(x._t); x._t = setTimeout(renderSearchResults, 250); });
+          x.addEventListener('keydown', e => { if (e.key === 'Enter' && fDone(f)) { e.preventDefault(); state.fEdit = null; render(); } }); return x; };
+        const lo = mk('min', '최소'), hiIn = mk('max', '최대');
+        box.append(el('div', { class: 'frow frange' }, el('span', { class: 'fname', text: f.h.replace(/^@/, '') }), lo, el('span', { class: 'hint', text: '~' }), hiIn,
+          el('button', { class: 'btn sm fdone', text: '완료', onclick: () => { state.fEdit = null; render(); } }),
+          el('button', { class: 'x', text: '×', title: '조건 지우기', onclick: () => { state.filters.splice(i, 1); state.fEdit = null; render(); } })));
+        const fh = fieldHint(state.cat, f.h); if (fh) box.append(el('div', { class: 'fhint frowhint', text: fh }));
+        if (state.fFocus) { state.fFocus = false; setTimeout(() => lo.focus(), 0); }
+      } else editRow(box, f, i);
+    }
     box.append(el('div', { class: 'faddrow' },
-      el('button', { class: 'fadd', onclick: () => { state.filters.push({ h: '', op: 'has', v: '' }); render(); } }, '+ 조건 추가'),
+      el('button', { class: 'fadd' + (state.fPop ? ' on' : ''), onclick: () => { state.fPop = !state.fPop; state.fQ = ''; render(); } }, state.fPop ? '조건 고르기 닫기' : '+ 조건 추가'),
       el('button', { class: 'finfo', text: 'ⓘ', title: '스펙 조건 도움말', onclick: openFilterHelp })));
-    if (!state.filters.length) box.append(el('div', { class: 'fhint', text: '예) 칩셋 이상 B650 · M.2 전체 슬롯 수 이상 4' }));
+    if (state.fPop) box.append(filterPopover(cols));
+    if (!state.filters.length && !state.fPop) box.append(el('div', { class: 'fhint', text: '예) 칩셋 이상 B650 · M.2 전체 슬롯 수 이상 4' }));
     return box;
   }
   // 조건 문구: "M.2: 4개 이상", "칩셋: X870E", "레인 공유 분류: M.2와 메인 슬롯 공유 제외"
   function filterText(f) {
+    if (f.op === 'range') {
+      const lo = String(f.min || '').trim(), hi = String(f.max || '').trim(), u = x => filterText({ h: f.h, op: 'eq', v: x }).replace(/^[^:]+:\s*/, '');
+      const h = f.h.replace(/^@/, '');
+      return lo && hi ? `${h}: ${u(lo)} ~ ${u(hi)}` : lo ? `${h} ≥ ${u(lo)}` : `${h} ≤ ${u(hi)}`;
+    }
     const h = f.h.replace(/^@/, ''), v = String(f.v).trim();
     let val = v;
     if (h === '보조전원' && /^\d+(\s*\+\s*\d+)*\s*핀?$/.test(v)) val = v.replace(/\s*핀$/, '').replace(/\s*\+\s*/g, '+') + '핀';
@@ -5356,17 +5486,17 @@ const PCC = (() => {
     const word = { has: '포함', all: '모두 포함', not: '제외', ge: '이상', le: '이하' }[f.op];
     return `${h}: ${val}${word ? ' ' + word : ''}`;
   }
-  const activeFilters = () => (state.filters || []).filter(f => f.h && String(f.v).trim() !== '');
+  const activeFilters = () => (state.filters || []).filter(f => fDone(f));
 
   // 추천 목록: 점수·가격으로 정렬해서 순위로 보여줌
   function renderRanking(items, cat) {
     const sc = v => { const n = parseFloat(v); return isNaN(n) ? -1 : n; };
-    const maxP = Number(String(state.maxPrice || '').replace(/[^\d]/g, '')) || 0;
+    const maxP = Number(String(state.maxPrice || '').replace(/[^\d]/g, '')) || 0, minP = Number(String(state.minPrice || '').replace(/[^\d]/g, '')) || 0;
     let sort = ['rec', 'perf', 'price'].includes(state.sort) ? state.sort : 'rec';
     const noScore = cat === '케이스';
     if (noScore && sort !== 'price') sort = 'price';   // 케이스는 시트에 점수가 없음
     let list = items.filter(passFilters).map(it => ({ it, p: minPrice(it) }))
-      .filter(x => !(state.onlyPriced !== false && x.p === null) && !(maxP && (x.p === null || x.p > maxP)));
+      .filter(x => !(state.onlyPriced !== false && x.p === null) && !(maxP && (x.p === null || x.p > maxP)) && !(minP && (x.p === null || x.p < minP)));
     const byPrice = (a, b) => (a.p ?? 1e12) - (b.p ?? 1e12);
     const cmp = {
       rec: (a, b) => sc(b.it.rec) - sc(a.it.rec) || sc(b.it.perf) - sc(a.it.perf) || byPrice(a, b),
@@ -5377,7 +5507,7 @@ const PCC = (() => {
     currentResults = list.slice(0, 100).map(x => x.it);
     const label = { rec: '추천 점수순', perf: '성능 점수순', price: '낮은 가격순' }[sort];
     const fdesc = activeFilters().map(filterText).join(', ');
-    body.append(el('div', { class: 'hint', style: 'padding:8px 12px 0' , text: `${cat || '전체'} ${label}${fdesc ? ` · 조건: ${fdesc}` : ''}${maxP ? ` · ${won(maxP)} 이하` : ''} · ${list.length.toLocaleString()}개 중 ${currentResults.length}개` + (noScore ? ' (케이스는 점수가 없어 가격순)' : '') }));
+    body.append(el('div', { class: 'hint', style: 'padding:8px 12px 0' , text: `${cat || '전체'} ${label}${fdesc ? ` · 조건: ${fdesc}` : ''}${minP || maxP ? ` · ${minP ? won(minP) : ''}~${maxP ? won(maxP) : ''}` : ''} · ${list.length.toLocaleString()}개 중 ${currentResults.length}개` + (noScore ? ' (케이스는 점수가 없어 가격순)' : '') }));
     if (!currentResults.length) { body.append(el('div', { class: 'msg', text: '조건에 맞는 제품이 없습니다. 최대 가격이나 "판매 중인 제품만"을 바꿔 보세요.' })); return; }
     const lv = v => { const n = parseFloat(v); return isNaN(n) ? '' : n < 5 ? 'lo' : n < 7 ? 'mid' : 'hi'; };
     currentResults.forEach((it, i) => {
