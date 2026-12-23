@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기 (베타)
 // @namespace    https://github.com/PC-CAL/PC-PARTS-DATA/beta
-// @version      1.2.1.29
+// @version      1.2.1.30
 // @updateURL    https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @downloadURL  https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
@@ -47,7 +47,7 @@ const __pccGM = (() => {
     menu: typeof GM_registerMenuCommand === 'function' ? GM_registerMenuCommand : null,
     info: typeof GM_info !== 'undefined' ? GM_info : (g.info || undefined)
   };
-  const KNOWN = ['pcc_spec_full', 'pcc_show_eval', 'pcc_off_sites', 'pcc_off_pages', 'pcc_export_guide', 'pcc_build_v1', 'pcc_cache_v1', 'pcc_partial_v1', 'pcc_saved_v1', 'pcc_partcmp_v1', 'pcc_show_fab', 'pcc_fab_pos', 'pcc_shortcut', 'pcc_notes_seen_v1', 'pcc_asm_default', 'pcc_export_eval', 'pcc_share_token_v1', 'pcc_notice_hidden_v1', 'pcc_share_last_v1'];
+  const KNOWN = ['pcc_spec_full', 'pcc_export_mdesc', 'pcc_show_eval', 'pcc_off_sites', 'pcc_off_pages', 'pcc_export_guide', 'pcc_build_v1', 'pcc_cache_v1', 'pcc_partial_v1', 'pcc_saved_v1', 'pcc_partcmp_v1', 'pcc_show_fab', 'pcc_fab_pos', 'pcc_shortcut', 'pcc_notes_seen_v1', 'pcc_asm_default', 'pcc_export_eval', 'pcc_share_token_v1', 'pcc_notice_hidden_v1', 'pcc_share_last_v1'];
   const cache = {};
   const ls = { get: (k, d) => { try { const v = localStorage.getItem('pcc:' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
     set: (k, v) => { try { localStorage.setItem('pcc:' + k, JSON.stringify(v)); } catch (e) {} } };
@@ -4207,7 +4207,13 @@ const PCC = (() => {
   const verdictLines = v => [`구성 안내: ${v.title} · ${v.text}`, ...(v.zero.length ? [`⚠ 0점 부품: ${v.zero.join(', ')} — 교체 권장`] : []),
     ...(v.weak.length ? ['아쉬운 점: ' + v.weak.join(', ')] : []), ...(v.notes.length ? ['참고: ' + v.notes.join(', ')] : [])];
   const issueLines = d => {
-    const line = x => `${x.level === 'bad' ? '✗' : x.level === 'note' ? 'ℹ' : '⚠'} ${x.title}` + (x.detail ? ` - ${x.detail}` : '');
+    const line = x => {
+      const mk = x.level === 'bad' ? '✗' : x.level === 'note' ? 'ℹ' : '⚠';
+      // 12/24: 제목 끝 괄호의 위치가 설명 앞에 또 나오면 합침 ('360mm 수랭: … 확인 필요 (상단)' + '상단: 두께 1mm 초과…' → '360mm 수랭 (상단): 두께 1mm 초과…')
+      const m = String(x.title).match(/^(.+?):\s.*\(([^()]+)\)$/);
+      if (m && x.detail && x.detail.startsWith(m[2] + ': ') && !/[·,]/.test(m[2])) return `${mk} ${m[1]} (${m[2]}): ${x.detail.slice(m[2].length + 2)}`;
+      return `${mk} ${x.title}` + (x.detail ? ` - ${x.detail}` : '');
+    };
     const bad = d.issues.filter(x => x.level !== 'note'), notes = d.issues.filter(x => x.level === 'note');
     return [...(bad.length ? ['호환성 확인 필요:', ...bad.map(line)] : []), ...(notes.length ? ['참고:', ...notes.map(line)] : [])];
   };
@@ -4256,22 +4262,59 @@ const PCC = (() => {
     const S = 2, W = 860, pad = 24, priceW = 130, catW = 96;
     const font = (w, s) => `${w} ${s * S}px 'Malgun Gothic','Apple SD Gothic Neo','Pretendard',sans-serif`;
     const tmp = document.createElement('canvas').getContext('2d');
+    // 12/24: 단어 단위 줄바꿈(word-break: keep-all처럼). 한 단어가 한 줄보다 길 때만 글자 단위로 끊음
     const wrap = (t, width, size, w = '') => {
-      tmp.font = font(w, size); const out = []; let line = '';
-      for (const ch of String(t)) { if (tmp.measureText(line + ch).width / S > width && line) { out.push(line); line = ch; } else line += ch; }
+      tmp.font = font(w, size); const fits = x => tmp.measureText(x).width / S <= width; const out = []; let line = '';
+      for (const word of String(t).split(' ')) {
+        const tryL = line ? line + ' ' + word : word;
+        if (fits(tryL)) { line = tryL; continue; }
+        if (line) out.push(line);
+        line = '';
+        for (const ch of word) { if (!fits(line + ch) && line) { out.push(line); line = ch; } else line += ch; }
+      }
       if (line) out.push(line); return out.length ? out : [''];
     };
-    const nameX = pad + catW, nameW = W - pad - priceW - nameX - 12, evalX = nameX, evalW = W - pad - evalX - (withEval ? 150 : 0);   // 1.2.0: 오른쪽 점수 알약과 겹치지 않게
+    const mdesc = GM_getValue('pcc_export_mdesc', false);
+    const EV_KEY = { plus: '#4d6b1f', minus: '#9b3324', issue: '#7d5600' };   // 키워드 색: 가점 올리브그린, 감점 적갈색, 이슈 갈색
+    // 글 조각(굵기·색이 다른 부분) 여러 개를 단어 단위로 줄바꿈 → [[{t,w,col,x}]]. widthAt(줄 기준선 y)로 줄마다 너비를 다르게
+    const layoutSegs = (segs, widthAt, y0, lh) => {
+      const lines = [[]]; let x = 0, ly = y0;
+      const put = (t, sg) => { lines[lines.length - 1].push({ t, w: sg.w || '', col: sg.col, x }); tmp.font = font(sg.w || '', 12.5); x += tmp.measureText(t).width / S; };
+      for (const sg of segs) for (const tok of sg.t.split(/(\s+)/)) {
+        if (!tok) continue;
+        tmp.font = font(sg.w || '', 12.5); const tw = tmp.measureText(tok).width / S;
+        if (/^\s+$/.test(tok)) { if (x > 0) put(' ', sg); continue; }
+        if (x + tw > widthAt(ly) && x > 0) { const L = lines[lines.length - 1]; if (L.length && L[L.length - 1].t === ' ') L.pop(); lines.push([]); x = 0; ly += lh; }
+        if (tw > widthAt(ly)) { let buf = ''; for (const ch of tok) { tmp.font = font(sg.w || '', 12.5); if (tmp.measureText(buf + ch).width / S > widthAt(ly) - x && buf) { put(buf, sg); lines.push([]); x = 0; ly += lh; buf = ch; } else buf += ch; } if (buf) put(buf, sg); }
+        else put(tok, sg);
+      }
+      return lines;
+    };
+    const nameX = pad + catW, nameW = W - pad - priceW - nameX - 12, evalX = nameX, evalW = W - pad - evalX - (withEval ? 150 : 0), evalFull = W - pad - evalX;   // 1.2.0: 오른쪽 점수 알약과 겹치지 않게 (12/24: 알약 아래 줄은 evalFull)
     const items = d.rows.map(r => {
       const name = wrap(r.name, nameW, 14, 'bold');
-      const ev = withEval ? EVAL.filter(([k]) => r[k]).map(([k, label, mark, c]) => ({ c, mark, lines: wrap(`${label}: ${r[k]}`, evalW - 18, 12.5) })) : [];
-      if (withEval && r.it) { const w = lowRecWarn(r.it); if (w) ev.push({ c: parseFloat(r.it.rec) === 0 ? '#cf222e' : '#9a6700', mark: '⚠', lines: wrap(w.textContent.replace(/^⚠\s*/, ''), evalW - 18, 12.5) }); }   // 1.2.0: 2·0점 경고
-      const h = 14 + name.length * 20 + (withEval && hasScore(r) ? 0 : 0) + ev.reduce((s, x) => s + x.lines.length * 18, 0) + (ev.length ? 6 : 0) + 10;
+      // 12/24: 가감점 줄 — 꺼짐: '가점: a, b' 한 줄 압축 / 켜짐(설명 포함): 항목마다 '굵은 키워드: 회색 설명'(설명 없으면 키워드만)
+      //   점수 알약 아래부터는 오른쪽 끝까지 넓게 씀 (알약과 겹치는 위쪽 줄만 좁게)
+      const entries = [];
+      if (withEval) for (const [k, label, mark, c] of EVAL) {
+        if (!r[k]) continue;
+        const kc = EV_KEY[k];
+        if (mdesc && r.it && k !== 'issue') PCC.explainItems(db, r.it, label).forEach(x => entries.push({ mark, c: kc, segs: [{ t: x.t, w: 'bold', col: kc }, ...(x.d ? [{ t: ': ' + x.d, col: '#6e7781' }] : [])] }));
+        else if (mdesc) String(r[k]).split(',').map(t => t.trim()).filter(Boolean).forEach(t => entries.push({ mark, c: kc, segs: [{ t, w: 'bold', col: kc }] }));
+        else entries.push({ mark, c, segs: [{ t: `${label}: ${r[k]}`, col: k === 'issue' ? '#7d5600' : '#3d444d' }] });
+      }
+      if (withEval && r.it) { const w = lowRecWarn(r.it); if (w) entries.push({ mark: '⚠', c: parseFloat(r.it.rec) === 0 ? '#cf222e' : '#9a6700', segs: [{ t: w.textContent.replace(/^⚠\s*/, ''), col: '#3d444d' }] }); }   // 1.2.0: 2·0점 경고
+      const top = 22 + name.length * 20 + 4, narrowTo = withEval && hasScore(r) ? 72 : 0;   // 알약(위 34~56)과 겹치는 기준선까지만 좁게
+      const ev = []; let ry = top;
+      // 12/24: 알약 옆 줄 너비는 이 부품의 실제 알약 폭만큼만 비움 (고정 150px → 한 단어만 넘어가던 줄 줄이기)
+      tmp.font = font('bold', 13); const pillW = withEval && hasScore(r) ? tmp.measureText(`성능 ${r.perf || '-'}`).width / S + tmp.measureText(`추천 ${r.rec || '-'}`).width / S + 32 + 6 : 0, narrowW = evalFull - pillW - 16 - 8;   // 글 시작(+16)·알약과 8px 띄움
+      for (const e of entries) { const ls = layoutSegs(e.segs, ly => ly < narrowTo ? narrowW : evalFull - 18, ry, 18); ev.push({ mark: e.mark, c: e.c, y: ry, lines: ls }); ry += ls.length * 18; }
+      const h = ev.length ? ry + 4 : top - 2;
       return { r, name, ev, h: Math.max(h, withEval && hasScore(r) ? 66 : 40) };
     });
     const showAvg = withEval && d.avg && (d.avg.perf !== null || d.avg.rec !== null);
     const vset = new Set(withEval && d.verdict ? verdictLines(d.verdict) : []);
-    const sums = summaryLines(d, withEval).filter(l => !/^평균 점수/.test(l) && !vset.has(l));   // 평균 점수는 아래에 큰 숫자 두 칸으로, 구성 안내는 그 아래 따로
+    const sums = summaryLines(d, withEval).filter(l => !/^평균 점수/.test(l) && !vset.has(l)).flatMap(l => l.split(' / '));   // 12/24: '판매가 / 할인 / 체감가'는 줄을 나눠 라벨 왼쪽·금액 오른쪽   // 평균 점수는 아래에 큰 숫자 두 칸으로, 구성 안내는 그 아래 따로
     // 1.2.0: 구성 안내 상자 + (선택) 추천 점수 기준표 2열×3행
     const wrapW = (t, width, size) => {   // 단어 단위 줄바꿈 (구성 안내용)
       tmp.font = font('', size); const out = []; let line = '';
@@ -4309,11 +4352,9 @@ const PCC = (() => {
       name.forEach((l, i) => T(l, nameX, y + 22 + i * 20, { s: 14, w: 'bold' }));
       T(priceText(r.price), W - pad, y + 22, { s: 14, w: 'bold', a: 'right', c: r.price == null ? '#cf222e' : '#1f2328' });
       if (withEval && hasScore(r)) { const w2 = pill(`추천 ${r.rec || '-'}`, r.rec, W - pad, y + 34); pill(`성능 ${r.perf || '-'}`, r.perf, W - pad - w2 - 6, y + 34); }
-      let ey = y + 22 + name.length * 20 + 4;
       for (const x of ev) {
-        T(x.mark, evalX, ey, { s: 12.5, w: 'bold', c: x.c });
-        x.lines.forEach((l, i) => T(l, evalX + 16, ey + i * 18, { s: 12.5, c: x.c === '#9a6700' ? '#7d5600' : '#3d444d' }));
-        ey += x.lines.length * 18;
+        T(x.mark, evalX, y + x.y, { s: 12.5, w: 'bold', c: x.c });
+        x.lines.forEach((L, i) => L.forEach(p => T(p.t, evalX + 16 + p.x, y + x.y + i * 18, { s: 12.5, w: p.w, c: p.col })));
       }
       y += h; line(y, '#eef0f2');
     }
@@ -4357,8 +4398,11 @@ const PCC = (() => {
     }
     g.fillStyle = '#f6f8fa'; g.fillRect(pad * S, (y - 4) * S, (W - pad * 2) * S, (sums.length * 26 + 12) * S);
     sums.forEach((l, i) => {
-      const isDiff = /보다 (저렴|비쌈):/.test(l), strong = isDiff || /^(부품 합계|합계)/.test(l);
-      T(l, pad + 12, y + 18 + i * 26, { s: strong ? 15 : 14, w: strong ? 'bold' : '', c: isDiff ? (d.diff >= 0 ? '#1a7f37' : '#cf222e') : '#1f2328' });
+      // 12/24: '총합'만 굵고 1px 크게, 그 위에 얇은 구분선 (총합이 없으면 부품 합계를 강조)
+      const isTot = /^총합:/.test(l) || (!sums.some(x => /^총합:/.test(x)) && /^부품 합계/.test(l)), isDiff = /보다 (저렴|비쌈):/.test(l), strong = isDiff || isTot;
+      if (/^총합:/.test(l)) { g.fillStyle = '#d0d7de'; g.fillRect((pad + 14) * S, (y + 18 + i * 26 - 19) * S, (W - pad * 2 - 28) * S, 1 * S); }
+      const o = { s: isTot ? 16 : strong ? 15 : 14, w: strong ? 'bold' : '', c: isDiff ? (d.diff >= 0 ? '#1a7f37' : '#cf222e') : '#1f2328' }, m = l.match(/^([^:]+):\s*(.+)$/);
+      if (m) { T(m[1], pad + 14, y + 18 + i * 26, o); T(m[2], W - pad - 14, y + 18 + i * 26, { ...o, a: 'right' }); } else T(l, pad + 14, y + 18 + i * 26, o);
     });
     y += sums.length * 26 + 16;
     if (iss.length) {
@@ -4615,7 +4659,18 @@ const PCC = (() => {
     const W = pad * 2 + keyW + colW * n;
     const font = (w, sz) => `${w} ${sz * S}px 'Malgun Gothic','Apple SD Gothic Neo','Pretendard',sans-serif`;
     const tmp = document.createElement('canvas').getContext('2d');
-    const wrap = (t, width, size, w = '') => { tmp.font = font(w, size); const out = []; let line = ''; for (const ch of String(t)) { if (tmp.measureText(line + ch).width / S > width && line) { out.push(line); line = ch; } else line += ch; } if (line) out.push(line); return out.length ? out : ['']; };
+    // 12/24: 단어 단위 줄바꿈(word-break: keep-all처럼). 한 단어가 한 줄보다 길 때만 글자 단위로 끊음
+    const wrap = (t, width, size, w = '') => {
+      tmp.font = font(w, size); const fits = x => tmp.measureText(x).width / S <= width; const out = []; let line = '';
+      for (const word of String(t).split(' ')) {
+        const tryL = line ? line + ' ' + word : word;
+        if (fits(tryL)) { line = tryL; continue; }
+        if (line) out.push(line);
+        line = '';
+        for (const ch of word) { if (!fits(line + ch) && line) { out.push(line); line = ch; } else line += ch; }
+      }
+      if (line) out.push(line); return out.length ? out : [''];
+    };
     const groups = CAT_ORDER.map(cat => items.map((it, i) => ({ it, o: (opts || [])[i] || '' })).filter(x => x.it.cat === cat)).filter(g => g.length).map(gx => {
       const g = gx.map(x => x.it), go = gx.map(x => x.o);
       const head = gx.map(x => wrap(x.it.name + (x.o && !x.it.name.includes(x.o) ? ' ' + x.o : ''), colW - 12, 13, 'bold'));
@@ -4716,9 +4771,16 @@ const PCC = (() => {
     const S = 2, W = 900, pad = 24, colW = (W - pad * 2 - 24) / 2, keyW = 110;
     const font = (w, s) => `${w} ${s * S}px 'Malgun Gothic','Apple SD Gothic Neo','Pretendard',sans-serif`;
     const tmp = document.createElement('canvas').getContext('2d');
+    // 12/24: 단어 단위 줄바꿈(word-break: keep-all처럼). 한 단어가 한 줄보다 길 때만 글자 단위로 끊음
     const wrap = (t, width, size, w = '') => {
-      tmp.font = font(w, size); const out = []; let line = '';
-      for (const ch of String(t)) { if (tmp.measureText(line + ch).width / S > width && line) { out.push(line); line = ch; } else line += ch; }
+      tmp.font = font(w, size); const fits = x => tmp.measureText(x).width / S <= width; const out = []; let line = '';
+      for (const word of String(t).split(' ')) {
+        const tryL = line ? line + ' ' + word : word;
+        if (fits(tryL)) { line = tryL; continue; }
+        if (line) out.push(line);
+        line = '';
+        for (const ch of word) { if (!fits(line + ch) && line) { out.push(line); line = ch; } else line += ch; }
+      }
       if (line) out.push(line); return out.length ? out : [''];
     };
     // 부품마다: 제목 + 2단 칸(항목: 값)
@@ -5931,7 +5993,18 @@ const PCC = (() => {
     const S = 2, pad = 24, keyW = 110, n = items.length, colW = n >= 4 ? 230 : n === 3 ? 270 : 330, W = pad * 2 + keyW + colW * n;
     const font = (w, sz) => `${w} ${sz * S}px 'Malgun Gothic','Apple SD Gothic Neo','Pretendard',sans-serif`;
     const tmp = document.createElement('canvas').getContext('2d');
-    const wrap = (t, width, size, w = '') => { tmp.font = font(w, size); const out = []; let line = ''; for (const ch of String(t)) { if (tmp.measureText(line + ch).width / S > width && line) { out.push(line); line = ch; } else line += ch; } if (line) out.push(line); return out.length ? out : ['']; };
+    // 12/24: 단어 단위 줄바꿈(word-break: keep-all처럼). 한 단어가 한 줄보다 길 때만 글자 단위로 끊음
+    const wrap = (t, width, size, w = '') => {
+      tmp.font = font(w, size); const fits = x => tmp.measureText(x).width / S <= width; const out = []; let line = '';
+      for (const word of String(t).split(' ')) {
+        const tryL = line ? line + ' ' + word : word;
+        if (fits(tryL)) { line = tryL; continue; }
+        if (line) out.push(line);
+        line = '';
+        for (const ch of word) { if (!fits(line + ch) && line) { out.push(line); line = ch; } else line += ch; }
+      }
+      if (line) out.push(line); return out.length ? out : [''];
+    };
     const rows = [];
     for (const cat of CAT_ORDER) {
       const cells = stats.map(st => st.rows.filter(r => r.cat === cat));
@@ -6167,7 +6240,9 @@ const PCC = (() => {
       el('div', { class: 'ocrbar', style: 'margin-top:8px;gap:14px' },
         el('label', { class: 'hint', style: 'display:flex;gap:4px;align-items:center' }, scoreChk, '점수·가감점·이슈 포함'),
         (() => { const g = el('input', { type: 'checkbox' }); g.checked = !!GM_getValue('pcc_export_guide', false); g.addEventListener('change', () => GM_setValue('pcc_export_guide', g.checked));
-          return el('label', { class: 'hint', style: 'display:flex;gap:4px;align-items:center', title: '견적 이미지에 추천 점수 기준표(10~0점)를 넣음' }, g, '이미지에 추천 점수 기준표 포함'); })()),
+          return el('label', { class: 'hint', style: 'display:flex;gap:4px;align-items:center', title: '견적 이미지에 추천 점수 기준표(10~0점)를 넣음' }, g, '이미지에 추천 점수 기준표 포함'); })(),
+        (() => { const g = el('input', { type: 'checkbox' }); g.checked = !!GM_getValue('pcc_export_mdesc', false); g.addEventListener('change', () => GM_setValue('pcc_export_mdesc', g.checked));   // 12/24: 이미지 감점 설명
+          return el('label', { class: 'hint', style: 'display:flex;gap:4px;align-items:center', title: '견적 이미지의 가점·감점을 항목마다 쉬운 설명과 함께 표시 (설명이 없는 항목은 이름만)' }, g, '이미지에 가감점 설명 포함'); })()),
       ),
       // 1.2.2: 오류 제보는 내보내기 카드 밖 (오른쪽 아래 작은 글자)
       el('div', { class: 'reportln' }, el('button', { class: 'linkbtn', text: '오류 제보', title: '잘못 읽은 결과·가격·호환성 등 이상한 점 알리기', onclick: () => openReport() })));
