@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기 (베타)
 // @namespace    https://github.com/PC-CAL/PC-PARTS-DATA/beta
-// @version      1.2.1.23
+// @version      1.2.1.24
 // @updateURL    https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @downloadURL  https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
@@ -3348,20 +3348,23 @@ const PCC = (() => {
     .evb.plus .evm { color: #375623; } .evb.minus .evm { color: #cf222e; } .evb.issue .evm { color: #b35900; }
     .evb.hasd { cursor: pointer; } .evb .evc { margin-left: auto; font-size: 11px; color: #8c959f; font-weight: 400; transition: transform .15s; } .evb.open .evc { transform: rotate(180deg); }
     .evb .evd { display: none; margin-top: 3px; padding-left: 16px; font-size: 12px; color: #57606a; font-weight: 400; } .evb.open .evd { display: block; }
-    .prange { display: inline-flex; gap: 4px; align-items: center; } .prange .maxprice { width: 120px; }
+    .prange { display: inline-flex; gap: 4px; align-items: center; flex-wrap: wrap; } .prange .wonbox { display: inline-flex; flex-direction: column; } .prange .maxprice { width: 150px; } .prange .wonprev { font-size: 11px; color: #57606a; }
     .filters .fchips { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0 6px; } .filters .fchip { display: inline-flex; align-items: center; border: 1px solid #b7cfa6; background: #eef6ea; border-radius: 14px; padding: 0 2px 0 10px; font-size: 12px; }
     .filters .fchip .fct { border: none; background: none; color: #2d5016; font-size: 12px; padding: 4px 2px; cursor: pointer; font-family: inherit; } .filters .fchip .x { border: none; background: none; color: #57606a; cursor: pointer; font-size: 14px; padding: 0 6px; }
     .filters .fname { font-weight: 700; font-size: 13px; color: #24292f; align-self: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .filters .frow { grid-template-columns: minmax(0, 1fr) 88px minmax(0, 1.2fr) auto 22px !important; } .filters .frow.frange { grid-template-columns: minmax(0, 1fr) minmax(0, .8fr) auto minmax(0, .8fr) auto 22px !important; }
     .filters .fdone { padding: 3px 10px; } .filters .fadd.on { border-style: solid; background: #eef6ea; }
-    .fpop { margin-top: 6px; border: 1px solid #b7cfa6; border-radius: 10px; background: #fff; box-shadow: 0 6px 18px rgba(0,0,0,.10); padding: 10px; max-height: 60vh; overflow-y: auto; }
-    .fpop .fpq { width: 100%; box-sizing: border-box; margin-bottom: 8px; padding: 6px 8px; border: 1px solid #d0d7de; border-radius: 6px; font-size: 13px; }
-    .fpop .fgrp + .fgrp { margin-top: 10px; } .fpop .fgh { font-size: 12px; font-weight: 700; color: #375623; margin-bottom: 5px; }
-    .fpop .fgrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; }
-    .fpop .fchipbtn { border: 1px solid #d0d7de; background: #fff; border-radius: 6px; padding: 5px 6px; font-size: 12px; text-align: left; cursor: pointer; color: #24292f; font-family: inherit; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .fpop { position: relative; margin-top: 6px; border: 1px solid #b7cfa6; border-radius: 10px; background: #fff; box-shadow: 0 6px 18px rgba(0,0,0,.10); padding: 0 10px 10px; max-height: 60vh; overflow-y: auto; }
+    .fpop .ffade { position: sticky; bottom: -10px; height: 34px; margin: -34px -10px -10px; background: linear-gradient(rgba(255,255,255,0), #fff 85%); pointer-events: none; } .fpop .ffade[hidden] { display: none; }
+    .fpop .fpq { position: sticky; top: 0; z-index: 2; width: 100%; box-sizing: border-box; margin: 0 0 8px; padding: 6px 8px; border: 1px solid #d0d7de; border-radius: 6px; font-size: 13px; background: #fff; box-shadow: 0 -10px 0 #fff, 0 4px 6px -4px rgba(0,0,0,.08); }
+    .fpop > :first-child { margin-top: 10px; }
+    .fpop .fgrp + .fgrp { margin-top: 10px; padding-top: 10px; border-top: 1px solid #edf0eb; } .fpop .fgh { font-size: 12px; font-weight: 700; color: #5b7f3a; margin-bottom: 6px; }
+    .fpop .fgrid { display: flex; flex-wrap: wrap; gap: 5px 6px; }
+    .fpop .fchipbtn { border: 1px solid #d0d7de; background: #fff; border-radius: 14px; padding: 4px 11px; max-width: 100%; font-size: 12px; text-align: left; cursor: pointer; color: #24292f; font-family: inherit; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .fpop .fchipbtn:hover { border-color: #375623; background: #eef6ea; } .fpop .fchipbtn.used { border-color: #375623; background: #eef6ea; color: #2d5016; font-weight: 700; }
-    .fpop .fradt { border-collapse: collapse; width: 100%; font-size: 12px; table-layout: fixed; } .fpop .fradt tr > :first-child { width: 44px; } .fpop .fradt th { font-weight: 600; color: #57606a; padding: 3px; text-align: center; } .fpop .fradt td { padding: 2px; text-align: center; } .fpop .fradt .fchipbtn { width: 100%; text-align: center; }
-    @media (max-width: 600px) { .fpop .fgrid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .fpop { max-height: none; box-shadow: none; } .filters .frow, .filters .frow.frange { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 22px !important; } .filters .frow .fname { grid-column: 1 / -1; } }
+    .fpop .fradt { border-collapse: collapse; width: 100%; font-size: 12px; table-layout: fixed; } .fpop .fradt tr > :first-child { width: 44px; } .fpop .fradt th { font-weight: 600; color: #57606a; padding: 3px; text-align: center; } .fpop .fradt td { padding: 2px; text-align: center; } .fpop .fradt .fchipbtn { width: 100%; text-align: center; border-radius: 6px; padding: 4px 6px; }
+    .filters .fchips .faddrow.inl { margin: 0; } .filters .fchips .faddrow.inl .fadd { flex: none; width: auto; padding: 0 14px; height: 26px; }
+    @media (max-width: 600px) { .filters .fchips .faddrow.inl { flex-basis: 100%; } .filters .fchips .faddrow.inl .fadd { flex: 1; height: 28px; } .fpop { max-height: none; box-shadow: none; } .fpop .ffade { display: none; } .filters .frow, .filters .frow.frange { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 22px !important; } .filters .frow .fname { grid-column: 1 / -1; } }
     .btn.danger { background: #cf222e; border-color: #cf222e; color: #fff; }
     .actrow .savegrp { position: relative; } .savepop { position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; width: min(320px, 86vw); background: #fff; border: 1px solid #d0d7de; border-radius: 8px; padding: 8px; box-shadow: 0 6px 18px rgba(0,0,0,.15); } .savepop .savename { width: 100%; box-sizing: border-box; padding: 7px 8px; font-size: 14px; border: 1px solid #d0d7de; border-radius: 6px; }
     /* 1.2.2: 버튼 줄이 왼쪽에 몰리지 않게 크기·간격을 키우고 넓은 화면에서는 줄 전체를 씀 */
@@ -5010,8 +5013,9 @@ const PCC = (() => {
       .map(([v, t]) => el('option', { value: v, text: t, selected: (state.sort || 'auto') === v ? '' : null })));
     sortSel.addEventListener('change', () => { state.sort = sortSel.value; renderSearchResults(); });
     // 1.2.2: 가격은 '최소 ~ 최대' 범위 (조건 목록의 '가격'은 뺌)
-    const priceIn = (key, ph) => { const x = el('input', { class: 'maxprice', inputmode: 'numeric', placeholder: ph, value: state[key] || '' });
-      x.addEventListener('input', () => { state[key] = x.value; clearTimeout(x._t); x._t = setTimeout(renderSearchResults, 250); }); return x; };
+    //   '150만'·'1500만'처럼 한글 단위도 (Enter·칸 벗어나면 적용, 입력 중 '= …원' 미리 보기)
+    const priceIn = (key, ph) => wonInput({ cls: 'maxprice', placeholder: ph, value: state[key] ? Number(state[key]).toLocaleString('ko-KR') : '',
+      onCommit: (raw, v) => { state[key] = String(raw).trim() && v ? String(v) : ''; render(); }, onCancel: () => render() });
     const maxIn = el('span', { class: 'prange' }, priceIn('minPrice', '최소 가격 (원)'), el('span', { class: 'hint', text: '~' }), priceIn('maxPrice', '최대 가격 (원)'));
     const onlyChk = el('input', { type: 'checkbox' }); onlyChk.checked = state.onlyPriced !== false;
     onlyChk.addEventListener('change', () => { state.onlyPriced = onlyChk.checked; renderSearchResults(); });
@@ -5420,6 +5424,10 @@ const PCC = (() => {
     if (rest.length) pop.append(el('div', { class: 'fgrp' }, el('div', { class: 'fgh', text: groups.length ? '기타' : '항목' }), el('div', { class: 'fgrid' }, rest.map(h => chip(h)))));
     if (q && pop.querySelectorAll('.fchipbtn').length === 0) pop.append(el('div', { class: 'hint', text: '맞는 조건이 없습니다.' }));
     if (big) setTimeout(() => { const n = root.querySelector('.fpq'); if (n && !state.fQ) n.focus(); }, 0);
+    // 1.2.2: 아래에 항목이 더 있으면 맨 아래 옅은 그라데이션 (끝까지 내리면 사라짐)
+    const fade = el('div', { class: 'ffade' }); pop.append(fade);
+    const upd = () => { fade.hidden = pop.scrollHeight - pop.clientHeight - pop.scrollTop < 6; };
+    pop.addEventListener('scroll', upd); setTimeout(upd, 0);
     return pop;
   }
   let fPopWired = false;
@@ -5439,9 +5447,10 @@ const PCC = (() => {
     const box = el('div', { class: 'filters' });
     // 적용된 조건: 얇은 칩 (누르면 고치기, ×로 지우기)
     const done = state.filters.map((f, i) => [f, i]).filter(([f, i]) => fDone(f) && i !== state.fEdit);
-    if (done.length) box.append(el('div', { class: 'fchips' }, done.map(([f, i]) => el('span', { class: 'fchip' },
+    const chipRow = done.length ? el('div', { class: 'fchips' }) : null;
+    if (done.length) box.append(chipRow.appendChild(el('span', { style: 'display:contents' }, ...done.map(([f, i]) => el('span', { class: 'fchip' },
       el('button', { type: 'button', class: 'fct', title: '눌러서 고치기', text: filterText(f), onclick: () => { state.fEdit = i; state.fFocus = true; render(); } }),
-      el('button', { type: 'button', class: 'x', title: '조건 지우기', text: '×', onclick: () => { state.filters.splice(i, 1); if (state.fEdit != null && state.fEdit > i) state.fEdit--; render(); } })))));
+      el('button', { type: 'button', class: 'x', title: '조건 지우기', text: '×', onclick: () => { state.filters.splice(i, 1); if (state.fEdit != null && state.fEdit > i) state.fEdit--; render(); } }))))).parentNode);
     // 편집 중인 조건
     if (state.fEdit != null) {
       const f = state.filters[state.fEdit], i = state.fEdit;
@@ -5457,7 +5466,8 @@ const PCC = (() => {
         if (state.fFocus) { state.fFocus = false; setTimeout(() => lo.focus(), 0); }
       } else editRow(box, f, i);
     }
-    box.append(el('div', { class: 'faddrow' },
+    // 1.2.2: 조건 칩이 있으면 '+ 조건 추가'를 칩 줄 끝에 (PC는 같은 줄, 휴대폰은 아래 전체 폭)
+    (chipRow && state.fEdit == null ? chipRow : box).append(el('div', { class: 'faddrow' + (chipRow && state.fEdit == null ? ' inl' : '') },
       el('button', { class: 'fadd' + (state.fPop ? ' on' : ''), onclick: () => { state.fPop = !state.fPop; state.fQ = ''; render(); } }, state.fPop ? '조건 고르기 닫기' : '+ 조건 추가'),
       el('button', { class: 'finfo', text: 'ⓘ', title: '스펙 조건 도움말', onclick: openFilterHelp })));
     if (state.fPop) box.append(filterPopover(cols));
