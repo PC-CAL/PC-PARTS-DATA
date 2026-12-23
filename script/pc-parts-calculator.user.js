@@ -2869,8 +2869,8 @@ const PCC = (() => {
   const NOTES_SHEET_URL = 'https://docs.google.com/spreadsheets/d/' + PCC.SHEET_ID + '/htmlview?gid=1908038046';   // 보기 전용 (편집 권한 요청 버튼 안 뜸)
   // 스크립트 패치노트: 1.0 배포부터 기록 (판올림할 때 맨 위에 ['버전', '추가|수정|삭제', '내용'] 추가)
   const SCRIPT_NOTES = [
-    ['1.2.1', '추가', "계산기: '가감점 보기' 버튼으로 부품마다 가점·감점·이슈 보이기/숨기기 (항목에 마우스를 올리면 설명)"],
-    ['1.2.1', '변경', "추천 2·0점 경고 줄은 기준 문구 대신 그 제품의 이유만 ('⚠ 추천 0점: 디램리스, QLC'), 기준은 ⓘ 추천 점수표에서"],
+    ['1.2.1', '추가', "계산기 '가감점 보기' 버튼: 부품마다 가점·감점·이슈를 보이거나 숨김. 점선이 있는 항목은 누르면(또는 마우스를 올리면) 설명이 나옴"],
+    ['1.2.1', '변경', "추천 2·0점 경고 줄은 그 제품의 이유만 표시 (예: '⚠ 추천 0점: 디램리스, QLC'). 점수 기준은 ⓘ 추천 점수표에서 확인"],
     ['1.2.0', '추가', "평균 추천 아래 구성 안내: 바로 이륙(구성 변경 없이 바로 구매해도 좋음) / 가격 보고 판단(아쉬운 부품 있음, 가격이 괜찮다면 버릴 수준은 아님) / 구성 변경 권장 — 아쉬운 점·0점 부품을 같이 표시, RTX 5070·RX 9070 GRE 이상에 디램리스 SSD면 바로 이륙 제외"],
     ['1.2.0', '추가', "추천 점수 기준(10~0점) 보기: 평균 추천·부품 상세·부품 비교의 ⓘ, 공유 페이지의 접는 기준표·'기준 보기', 견적 이미지에 '추천 점수 기준표 포함' 선택"],
     ['1.2.0', '추가', "추천 2·0점 부품은 경고 한 줄(기준 문구 · 이유) — 견적·부품 상세·공유 페이지·이미지 / 부품 상세의 가점·감점 항목마다 쉬운 설명"],
@@ -3290,7 +3290,8 @@ const PCC = (() => {
     .recguide { margin-top: 6px; border: 1px solid #e5e7eb; border-radius: 8px; padding: 6px 8px; background: #fff; font-size: 12px; }
     .recguide div { display: flex; gap: 8px; padding: 2px 0; } .recguide b { flex: none; width: 34px; text-align: right; } .recguide .cur { background: #f6f8fa; font-weight: 600; border-radius: 4px; }
     .recguide .z { color: #cf222e; }
-    .pev { margin: 3px 0 2px; font-size: 12px; line-height: 1.5; } .pevl b { font-weight: 600; } .pevl.plus b { color: #1a7f37; } .pevl.minus b { color: #cf222e; } .pevl.iss { color: #7d5600; } .pevl .hasd { border-bottom: 1px dotted #b0b7bf; cursor: help; }
+    .pev { margin: 3px 0 2px; font-size: 12px; line-height: 1.5; } .pevl b { font-weight: 600; } .pevl.plus b { color: #1a7f37; } .pevl.minus b { color: #cf222e; } .pevl.iss { color: #7d5600; } .pevl .hasd { border-bottom: 1px dotted #b0b7bf; cursor: pointer; } .pevl .hasd:hover, .pevl .hasd.on { background: #eef1f4; border-radius: 3px; }
+    .pevpop { margin: 2px 0 4px 14px; padding: 5px 9px; background: #f6f8fa; border: 1px solid #d0d7de; border-radius: 6px; font-size: 12px; color: #3d444d; line-height: 1.5; } .pevpop b { color: #1f2328; }
     .lowrec { font-size: 12px; color: #9a6700; margin: 2px 0; line-height: 1.45; } .lowrec.z { color: #cf222e; font-weight: 600; }
     .dhead .recguide, th .recguide { flex-basis: 100%; font-weight: 400; text-align: left; min-width: 220px; }
     .exitem + .exitem { margin-top: 4px; }
@@ -3590,8 +3591,26 @@ const PCC = (() => {
   function partEvalLines(it) {
     if (!it) return null;
     const box = el('div', { class: 'pev' });
-    const line = (mark, cls, label, items) => { if (!items.length) return; box.append(el('div', { class: 'pevl ' + cls }, el('b', { text: mark + ' ' + label + ': ' }),
-      ...items.flatMap((x, i) => [i ? ', ' : '', el('span', { text: x.t, title: x.d || '', class: x.d ? 'hasd' : '' })]))); };
+    // 1.2.2: 설명이 있는 항목은 눌러서 바로 아래에 설명 팝업 (마우스를 올려도 보임), 다시 누르면 닫힘
+    let open = null;
+    const pop = (sp, x, row) => {
+      const was = open && open.sp === sp;
+      if (open) { open.box.remove(); open.sp.classList.remove('on'); open = null; }
+      if (was) return;
+      const b = el('div', { class: 'pevpop' }, el('b', { text: x.t }), el('span', { text: ' — ' + x.d }));
+      row.after(b); sp.classList.add('on'); open = { sp, box: b };
+    };
+    const line = (mark, cls, label, items) => {
+      if (!items.length) return;
+      const row = el('div', { class: 'pevl ' + cls }, el('b', { text: mark + ' ' + label + ': ' }));
+      items.forEach((x, i) => {
+        if (i) row.append(', ');
+        const sp = el('span', { text: x.t, title: x.d || '', class: x.d ? 'hasd' : '' });
+        if (x.d) { sp.setAttribute('role', 'button'); sp.tabIndex = 0; sp.addEventListener('click', e => { e.stopPropagation(); pop(sp, x, row); }); }
+        row.append(sp);
+      });
+      box.append(row);
+    };
     line('+', 'plus', '가점', PCC.explainItems(db, it, '가점'));
     line('−', 'minus', '감점', PCC.explainItems(db, it, '감점'));
     const iss = String(it.issue || '').split(',').map(t => t.trim()).filter(t => t && !/^(없음|-)$/.test(t));
