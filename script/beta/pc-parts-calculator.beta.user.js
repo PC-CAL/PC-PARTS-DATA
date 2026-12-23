@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기 (베타)
 // @namespace    https://github.com/PC-CAL/PC-PARTS-DATA/beta
-// @version      1.2.1.32
+// @version      1.2.1.33
 // @updateURL    https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @downloadURL  https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
@@ -4205,7 +4205,7 @@ const PCC = (() => {
     const avg = PCC.averageScores(checkRows());
     let verdict = PCC.buildVerdict(checkRows());   // 1.2.0: 구성 안내
     { const lack = lackCats(); if (verdict && lack.length) verdict = { tier: 'hold', title: '판정 보류', text: `빠진 부품: ${lack.join(', ')}`, zero: verdict.zero, weak: [], notes: [] }; }   // 1.2.2: 빠진 부품이 있으면 내보내기·이미지·공유도 '판정 보류'
-    const issues = PCC.checkBuild(checkRows(), { psu: build.psu }).filter(x => x.level !== 'ok' && !/^케이스 전면 C타입 \d+Gbps → /.test(x.title))   // 12/24: 내보내기는 C타입 속도를 케이스 가점 꼬리말로만 (화면 호환성엔 그대로).map(x => ({ ...x, detail: String(x.detail || '').replace(/\s*\n\s*/g, ' ') }));   // 내보내기·이미지는 한 줄로
+    const issues = PCC.checkBuild(checkRows(), { psu: build.psu }).filter(x => x.level !== 'ok').map(x => ({ ...x, detail: String(x.detail || '').replace(/\s*\n\s*/g, ' ') }));   // 내보내기·이미지는 한 줄로
     return { rows, parts, asm, total, sale, disc, real, diff, rate, date, avg, verdict, issues, version: db.rules.version.replace(/^.*?:\s*/, ''), missing: rows.filter(r => r.price == null).length };
   }
   const priceText = p => p == null ? '판매 정보 없음' : won(p);
@@ -4226,7 +4226,7 @@ const PCC = (() => {
   // 1.2.0: 구성 안내 글줄 (텍스트·표·마크다운·이미지 공용)
   const verdictLines = v => [`구성 안내: ${v.title} · ${v.text}`, ...(v.zero.length ? [`⚠ 0점 부품: ${v.zero.join(', ')} — 교체 권장`] : []),
     ...(v.weak.length ? ['아쉬운 점: ' + v.weak.join(', ')] : []), ...(v.notes.length ? ['참고: ' + v.notes.join(', ')] : [])];
-  const issueLines = d => {
+  const issueLines = (d, withEval) => {
     const line = x => {
       const mk = x.level === 'bad' ? '✗' : x.level === 'note' ? 'ℹ' : '⚠';
       // 12/24: 제목 끝 괄호의 위치가 설명 앞에 또 나오면 합침 ('360mm 수랭: … 확인 필요 (상단)' + '상단: 두께 1mm 초과…' → '360mm 수랭 (상단): 두께 1mm 초과…')
@@ -4234,7 +4234,9 @@ const PCC = (() => {
       if (m && x.detail && x.detail.startsWith(m[2] + ': ') && !/[·,]/.test(m[2])) return `${mk} ${m[1]} (${m[2]}): ${x.detail.slice(m[2].length + 2)}`;
       return `${mk} ${x.title}` + (x.detail ? ` - ${x.detail}` : '');
     };
-    const bad = d.issues.filter(x => x.level !== 'note'), notes = d.issues.filter(x => x.level === 'note');
+    // 12/24: 가감점을 같이 내보내면 C타입 속도 안내는 케이스 가점 꼬리말로만 (가감점을 끄면 참고에 남김 → 어느 쪽이든 한 번)
+    const list = d.issues.filter(x => !(withEval && /^케이스 전면 C타입 \d+Gbps → /.test(x.title)));
+    const bad = list.filter(x => x.level !== 'note'), notes = list.filter(x => x.level === 'note');
     return [...(bad.length ? ['호환성 확인 필요:', ...bad.map(line)] : []), ...(notes.length ? ['참고:', ...notes.map(line)] : [])];
   };
   const footer = d => `다나와 최저가 기준 (${d.date || '날짜 정보 없음'}, ${d.version}) · ` + (d.asm ? '조립비는 컴퓨존 기준' : '조립비 미포함');
@@ -4252,7 +4254,7 @@ const PCC = (() => {
       }
       return out.join('\n');
     });
-    const iss = issueLines(d);
+    const iss = issueLines(d, withEval);
     return [blocks.join(withEval ? '\n\n' : '\n'), '', ...summaryLines(d, withEval), ...(iss.length ? ['', ...iss] : []), footer(d)].join('\n');
   }
   function toMarkdown(d, withEval) {
@@ -4260,7 +4262,7 @@ const PCC = (() => {
     const head = withEval ? '| 부품 | 제품명 | 가격 | 성능/추천 | 가점 요소 | 감점 요소 | 이슈 |\n|---|---|---:|:---:|---|---|---|' : '| 부품 | 제품명 | 가격 |\n|---|---|---:|';
     const body = d.rows.map(r => `| ${r.cat} | ${esc(r.name)} | ${priceText(r.price)} |` +
       (withEval ? ` ${hasScore(r) ? scoreText(r) : '-'} | ${esc(r.plus) || '-'} | ${esc(r.minus) || '-'} | ${esc(r.issue) || '-'} |` : '')).join('\n');
-    const iss = issueLines(d);
+    const iss = issueLines(d, withEval);
     return [head, body, '', ...summaryLines(d, withEval).map(l => '**' + l.replace(/: /, ':** ')), ...(iss.length ? ['', ...iss.map(l => /:$/.test(l) ? '**' + l + '**' : '- ' + l)] : []), '', '_' + footer(d) + '_'].join('\n');
   }
   function toHtml(d, withEval) {
@@ -4272,7 +4274,7 @@ const PCC = (() => {
     const rows = d.rows.map(r => `<tr><td ${td}>${e(r.cat)}</td><td ${td}>${e(r.name)}</td><td ${td} align="right">${e(priceText(r.price))}</td>` +
       (withEval ? `<td ${td} align="center">${e(hasScore(r) ? scoreText(r) : '-')}</td>` + EVAL.map(([k, , , c]) => `<td ${tdS(c)}>${e(r[k]) || '-'}</td>`).join('') : '') + '</tr>').join('');
     const sums = summaryLines(d, withEval).map(l => `<tr><td ${td} colspan="${heads.length}"><b>${e(l)}</b></td></tr>`).join('');
-    const iss = issueLines(d);
+    const iss = issueLines(d, withEval);
     const issHtml = iss.length ? `<p style="font-size:13px;color:#9a6700">${iss.map(l => /:$/.test(l) ? `<b>${e(l)}</b>` : e(l)).join('<br>')}</p>` : '';
     return `<table style="border-collapse:collapse"><tr>${heads.map(h => `<th ${th}>${h}</th>`).join('')}</tr>${rows}${sums}</table>${issHtml}<p style="font-size:12px;color:#666">${e(footer(d))}</p>`;
   }
@@ -4294,7 +4296,7 @@ const PCC = (() => {
       }
       if (line) out.push(line); return out.length ? out : [''];
     };
-    const mdesc = GM_getValue('pcc_export_mdesc', false);
+    const mdesc = GM_getValue('pcc_export_mdesc', true) !== false;   // 12/24: 기본 켬
     const EV_KEY = { plus: '#4d6b1f', minus: '#9b3324', issue: '#7d5600' };   // 키워드 색: 가점 올리브그린, 감점 적갈색, 이슈 갈색
     // 글 조각(굵기·색이 다른 부분) 여러 개를 단어 단위로 줄바꿈 → [[{t,w,col,x}]]. widthAt(줄 기준선 y)로 줄마다 너비를 다르게
     const layoutSegs = (segs, widthAt, y0, lh) => {
@@ -4348,7 +4350,7 @@ const PCC = (() => {
     const gcw = (W - pad * 2) / 2, G = PCC.REC_GUIDE;
     const gRows = [0, 1, 2].map(r => { const L = wrapW(G[r][1], gcw - 52, 12.5), R = wrapW(G[r + 3][1], gcw - 52, 12.5); return { L, R, h: Math.max(L.length, R.length) * 18 + 4 }; });
     const gH = guideOn ? 30 + gRows.reduce((a, r) => a + r.h, 0) + 10 : 0;
-    const iss = issueLines(d).flatMap(l => /:$/.test(l) ? [{ t: l.slice(0, -1), head: true }] : wrap(l, W - pad * 2 - 24, 12.5).map((t, i) => ({ t, first: i === 0 })));   // 1.1.30: '호환성 확인 필요'·'참고' 제목을 그대로 (참고만 있을 때 제목이 틀리던 것)
+    const iss = issueLines(d, withEval).flatMap(l => /:$/.test(l) ? [{ t: l.slice(0, -1), head: true }] : wrap(l, W - pad * 2 - 24, 12.5).map((t, i) => ({ t, first: i === 0 })));   // 1.1.30: '호환성 확인 필요'·'참고' 제목을 그대로 (참고만 있을 때 제목이 틀리던 것)
     const H = pad + 44 + 18 + items.reduce((s, x) => s + x.h, 0) + 16 + (showAvg ? 92 : 0) + vH + gH + sums.length * 26 + 16 + (iss.length ? iss.reduce((s, x) => s + (x.head ? 30 : 18), 0) + 10 : 0) + 30 + pad;
     const c = document.createElement('canvas'); c.width = W * S; c.height = H * S;
     const g = c.getContext('2d');
@@ -6261,7 +6263,7 @@ const PCC = (() => {
         el('label', { class: 'hint', style: 'display:flex;gap:4px;align-items:center' }, scoreChk, '점수·가감점·이슈 포함'),
         (() => { const g = el('input', { type: 'checkbox' }); g.checked = !!GM_getValue('pcc_export_guide', false); g.addEventListener('change', () => GM_setValue('pcc_export_guide', g.checked));
           return el('label', { class: 'hint', style: 'display:flex;gap:4px;align-items:center', title: '견적 이미지에 추천 점수 기준표(10~0점)를 넣음' }, g, '이미지에 추천 점수 기준표 포함'); })(),
-        (() => { const g = el('input', { type: 'checkbox' }); g.checked = !!GM_getValue('pcc_export_mdesc', false); g.addEventListener('change', () => GM_setValue('pcc_export_mdesc', g.checked));   // 12/24: 이미지 감점 설명
+        (() => { const g = el('input', { type: 'checkbox' }); g.checked = GM_getValue('pcc_export_mdesc', true) !== false; g.addEventListener('change', () => GM_setValue('pcc_export_mdesc', g.checked));   // 12/24: 이미지 감점 설명
           return el('label', { class: 'hint', style: 'display:flex;gap:4px;align-items:center', title: '견적 이미지의 가점·감점을 항목마다 쉬운 설명과 함께 표시 (설명이 없는 항목은 이름만)' }, g, '이미지에 가감점 설명 포함'); })()),
       ),
       // 1.2.2: 오류 제보는 내보내기 카드 밖 (오른쪽 아래 작은 글자)
