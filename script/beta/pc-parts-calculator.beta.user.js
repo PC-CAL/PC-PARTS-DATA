@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기 (베타)
 // @namespace    https://github.com/PC-CAL/PC-PARTS-DATA/beta
-// @version      1.2.1.4
+// @version      1.2.1.5
 // @updateURL    https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @downloadURL  https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
@@ -3299,6 +3299,7 @@ const PCC = (() => {
     .ginfo { border: 1px solid #c9d1d9; background: #fff; color: #57606a; border-radius: 50%; width: 18px; height: 18px; padding: 0; font-size: 11px; line-height: 16px; cursor: pointer; flex: none; }
     .ginfo:hover { background: #f1f3f5; }
     .recguide { margin-top: 6px; border: 1px solid #e5e7eb; border-radius: 8px; padding: 6px 8px; background: #fff; font-size: 12px; }
+    .expgrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; } .expgrid .btn { padding: 11px 6px; font-size: 14px; font-weight: 600; }
     .recguide div { display: flex; gap: 8px; padding: 2px 0; } .recguide b { flex: none; width: 34px; text-align: right; } .recguide .cur { background: #f6f8fa; font-weight: 600; border-radius: 4px; }
     .recguide .z { color: #cf222e; }
     .pev { margin: 3px 0 2px; font-size: 12px; line-height: 1.5; } .pevl b { font-weight: 600; } .pevl.plus b { color: #1a7f37; } .pevl.minus b { color: #cf222e; } .pevl.iss { color: #7d5600; } .pevl .hasd { border-bottom: 1px dotted #b0b7bf; cursor: pointer; } .pevl .hasd:hover, .pevl .hasd.on { background: #eef1f4; border-radius: 3px; }
@@ -5792,16 +5793,18 @@ const PCC = (() => {
     scoreChk.addEventListener('change', () => GM_setValue('pcc_export_eval', scoreChk.checked));
     const act = k => () => exportAction(k, scoreChk.checked);
     body.append(el('div', { class: 'sum', style: 'border-top:none;padding-top:0' },
+      // 1.2.2: 버튼 글자를 줄이고('~로 복사' 뺌) 크게, 3칸 격자로
       el('div', { class: 'sec', style: 'margin-top:4px', text: '내보내기' }),
-      el('div', { class: 'ocrbar' },
-        el('button', { class: 'btn ghost sm', text: '표로 복사', title: '커뮤니티 글쓰기 편집기에 표로 붙여넣기', onclick: act('html') }),
-        el('button', { class: 'btn ghost sm', text: '텍스트로 복사', onclick: act('plain') }),
-        el('button', { class: 'btn ghost sm', text: '마크다운 복사', onclick: act('md') })),
-      el('div', { class: 'ocrbar', style: 'margin-top:6px' },
-        el('button', { class: 'btn ghost sm', text: '상세 스펙 표로 복사', title: '견적 부품의 시트 스펙 전체를 표로', onclick: () => { copyText(specText(specRows(), true), specHtml(specRows(), true)); showToast('상세 스펙(전체 항목)을 표로 복사했습니다.', 1800); } }),
-        el('button', { class: 'btn ghost sm', text: '이미지 복사/저장', title: '견적·상세 스펙 이미지 저장/복사', onclick: () => openImageMenu('est', scoreChk.checked, true) }),
-        el('button', { class: 'btn ghost sm', text: '링크로 공유', title: '만료 없는 견적 링크', onclick: () => openImageMenu('est', scoreChk.checked, true, 'link') }),
-        el('label', { class: 'hint', style: 'display:flex;gap:4px;align-items:center;margin-left:auto' }, scoreChk, '점수·가감점·이슈 포함'),
+      el('div', { class: 'hint', style: 'margin:-2px 0 6px', text: '표·텍스트·마크다운·상세 스펙은 누르면 바로 복사됩니다.' }),
+      el('div', { class: 'expgrid' },
+        el('button', { class: 'btn ghost', text: '표', title: '표로 복사 — 커뮤니티 글쓰기 편집기에 표로 붙여넣기', onclick: act('html') }),
+        el('button', { class: 'btn ghost', text: '텍스트', title: '텍스트로 복사', onclick: act('plain') }),
+        el('button', { class: 'btn ghost', text: '마크다운', title: '마크다운으로 복사', onclick: act('md') }),
+        el('button', { class: 'btn ghost', text: '상세 스펙', title: '견적 부품의 시트 스펙 전체를 표로 복사', onclick: () => { copyText(specText(specRows(), true), specHtml(specRows(), true)); showToast('상세 스펙(전체 항목)을 표로 복사했습니다.', 1800); } }),
+        el('button', { class: 'btn ghost', text: '이미지', title: '견적·상세 스펙 이미지 저장/복사', onclick: () => openImageMenu('est', scoreChk.checked, true) }),
+        el('button', { class: 'btn ghost', text: '링크 공유', title: '만료 없는 견적 링크', onclick: () => openImageMenu('est', scoreChk.checked, true, 'link') })),
+      el('div', { class: 'ocrbar', style: 'margin-top:8px;gap:14px' },
+        el('label', { class: 'hint', style: 'display:flex;gap:4px;align-items:center' }, scoreChk, '점수·가감점·이슈 포함'),
         (() => { const g = el('input', { type: 'checkbox' }); g.checked = !!GM_getValue('pcc_export_guide', false); g.addEventListener('change', () => GM_setValue('pcc_export_guide', g.checked));
           return el('label', { class: 'hint', style: 'display:flex;gap:4px;align-items:center', title: '견적 이미지에 추천 점수 기준표(10~0점)를 넣음' }, g, '이미지에 추천 점수 기준표 포함'); })()),
       el('div', { class: 'btnrow', style: 'margin-top:10px;justify-content:flex-end' },
