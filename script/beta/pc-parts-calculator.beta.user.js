@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기 (베타)
 // @namespace    https://github.com/PC-CAL/PC-PARTS-DATA/beta
-// @version      1.2.1.6
+// @version      1.2.1.7
 // @updateURL    https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @downloadURL  https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
@@ -5736,9 +5736,12 @@ const PCC = (() => {
       el('button', { class: 'btn ghost sm' + (state.specView ? ' on' : ''), text: '상세 스펙', title: '견적 부품의 주요 스펙을 한눈에 (표·이미지로 복사 가능)', onclick: () => { state.specView = true; render(); } }),
       el('button', { class: 'btn ghost sm' + (GM_getValue('pcc_show_eval', false) ? ' on' : ''), text: GM_getValue('pcc_show_eval', false) ? '가감점 숨기기' : '가감점 보기', title: '부품마다 가점·감점·이슈 보이기/숨기기',
         onclick: () => { GM_setValue('pcc_show_eval', !GM_getValue('pcc_show_eval', false)); render(); } }),   // 1.2.1
+      // 1.2.2: 부품별 추천 점수 기준표는 여기로 (판정 옆 ⓘ는 판정 기준)
+      el('button', { class: 'btn ghost sm' + (state.showRecGuide ? ' on' : ''), text: '추천 점수 기준', title: '부품 하나하나의 추천 점수(10~0점) 기준 보기', onclick: () => { state.showRecGuide = !state.showRecGuide; render(); } }),
       el('button', { class: 'btn ghost sm', text: savedById(build.savedId) ? '저장한 견적 덮어쓰기' : '견적 저장', onclick: () => saveCurrent(false) }),
       savedById(build.savedId) ? el('button', { class: 'btn ghost sm', text: '새로 저장', onclick: () => saveCurrent(true) }) : null,
-      savedById(build.savedId) ? el('span', { class: 'hint', text: '불러온 견적: ' + savedById(build.savedId).name }) : '') : '';
+      savedById(build.savedId) ? el('span', { class: 'hint', text: '불러온 견적: ' + savedById(build.savedId).name }) : '',
+      state.showRecGuide ? el('div', { style: 'flex-basis:100%' }, recGuideBox(new Set(checkRows().filter(r => r.it && r.it.cat !== '케이스').map(r => PCC.recGuideOf(r.it.rec))), '추천 점수 기준 — 부품 하나의 점수 (10점 만점, 2점 단위, 진한 줄은 지금 견적에 있는 점수)')) : null) : '';
     if (state.inFold && build.rows.length) {
       // 1.1.30: 접힌 입력 영역 — 한 줄 요약 + 사진 추가·다시 입력·추가로 찾기
       const lines = build.text.split('\n').filter(l => l.trim() && !/^-{3,}$/.test(l.trim())).length;
@@ -5919,7 +5922,7 @@ const PCC = (() => {
     const v = PCC.buildVerdict(checkRows());
     const used = new Set(checkRows().filter(r => r.it && r.it.cat !== '케이스').map(r => PCC.recGuideOf(r.it.rec)));
     const vbox = v ? el('div', { class: 'verdict ' + v.tier },
-      el('div', { class: 'vt' }, el('b', { text: v.title }), el('span', { text: v.text }), el('span', { style: 'margin-left:auto' }, recInfoBtn(used))),
+      el('div', { class: 'vt' }, el('b', { text: v.title }), el('span', { text: v.text }), el('span', { style: 'margin-left:auto' }, verdictInfoBtn(v.tier))),
       v.zero.length ? el('div', { class: 'vl vz', text: `⚠ 0점 부품: ${v.zero.join(', ')} — 교체 권장` }) : null,
       v.weak.length ? el('div', { class: 'vl', text: '아쉬운 점: ' + v.weak.join(', ') }) : null,
       v.notes.length ? el('div', { class: 'vl', text: '참고: ' + v.notes.join(', ') }) : null) : null;
@@ -5938,8 +5941,24 @@ const PCC = (() => {
     });
     return b;
   }
-  function recGuideBox(used) {
-    return el('div', { class: 'recguide' }, el('div', { class: 'hint', style: 'display:block', text: '추천 점수 기준 (10점 만점, 2점 단위)' }),
+  // 1.2.2: 판정 옆 ⓘ — 판정(바로 이륙·가격 보고 판단·구성 변경 권장) 기준
+  function verdictInfoBtn(tier) {
+    const b = el('button', { class: 'ginfo', text: 'i', title: '판정 기준 보기' });
+    b.addEventListener('click', e => {
+      e.stopPropagation();
+      const holder = b.closest('.verdict');
+      const old = holder.querySelector(':scope > .recguide'); if (old) { old.remove(); return; }
+      const rows = [['go', '바로 이륙', '평균 추천 6.0 이상 + 0·2점 부품 없음 + 4점 부품 2개까지, 또는 평균 7.0 이상 + 0점 부품 없음'],
+        ['ok', '가격 보고 판단', '평균 추천 5.0 이상 + 0점 부품 없음 + 2점 부품 1개까지'],
+        ['change', '구성 변경 권장', '그 밖의 경우']];
+      holder.append(el('div', { class: 'recguide' }, el('div', { class: 'hint', style: 'display:block', text: '판정 기준 (케이스를 뺀 부품의 평균 추천 점수와 낮은 점수 부품 수)' }),
+        ...rows.map(([k, t, d]) => el('div', { class: k === tier ? 'cur' : '' }, el('b', { style: 'width:auto;text-align:left;white-space:nowrap', text: t }), el('span', { text: d }))),
+        el('div', { class: 'hint', style: 'display:block;margin-top:4px', text: 'RTX 5070·RX 9070 GRE 이상 그래픽카드에 디램리스 SSD면 바로 이륙에서 제외' })));
+    });
+    return b;
+  }
+  function recGuideBox(used, head) {
+    return el('div', { class: 'recguide' }, el('div', { class: 'hint', style: 'display:block', text: head || '추천 점수 기준 (10점 만점, 2점 단위)' }),
       ...PCC.REC_GUIDE.map(([k, t]) => el('div', { class: (used && used.has(t) ? 'cur' : '') + (k === 0 ? ' z' : '') }, el('b', { text: k + '점' }), el('span', { text: t }))));
   }
 
