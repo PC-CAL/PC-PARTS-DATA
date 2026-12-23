@@ -103,7 +103,7 @@
     usedGuide[PCC.recGuideOf(n)] = 1;
     if (n > 2) return '';
     var why = String(it.minus || '').split(',').map(function (t) { return t.trim(); }).filter(function (t) { return t && !/^(없음|-)$/.test(t); }).slice(0, 2).join(', ');
-    return '<div class="lw' + (n === 0 ? ' z' : '') + '">⚠ ' + esc(PCC.recGuideOf(n)) + (why ? ' · 이유: ' + esc(why) : '') + '<a href="#recg" class="rgl">기준 보기</a></div>';
+    return '<div class="lw' + (n === 0 ? ' z' : '') + '">⚠ 추천 ' + n + '점' + (why ? ': ' + esc(why) : '') + '<a href="#recg" class="rgl">기준 보기</a></div>';
   };
   var guideHtml = function () {
     return '<details class="rg" id="recg"><summary><span class="cl">▸ 추천 점수 기준 보기 (10점~0점) · 눌러서 펼치기</span><span class="op">▾ 추천 점수 기준 접기</span></summary><table>' +
@@ -136,7 +136,7 @@
             '<div><span class="cat">' + esc(it.cat) + '</span></div><div class="pname">' + esc(it.name) + '</div>' +
             '<div class="tot"><span>최저가 <b>' + (minP(it) == null ? '가격 없음' : won(minP(it))) + '</b>' + (it.prices.length > 1 ? ' (옵션별 다름)' : '') + dl(it) + '</span>' +
             (it.cat !== '케이스' && it.perf ? '<span>성능 ' + pill(it.perf) + '</span><span>추천 ' + recPill(it.rec) + '</span>' : '') + '</div>' +
-            (it.cat !== '케이스' && it.rec ? '<div class="meta">추천 ' + esc(it.rec) + '점: ' + esc(PCC.recGuideOf(it.rec)) + '</div>' + lowWarn(it).replace(/<a [^>]*>기준 보기<\/a>/, '') : '') +
+            (it.cat !== '케이스' && it.rec ? lowWarn(it).replace(/<a [^>]*>기준 보기<\/a>/, '') : '') +
             '<div class="sp" style="margin-top:12px"><dl>' + pairs.map(function (x) { return '<dt>' + esc(x[0]) + '</dt><dd>' + esc(x[1]) + '</dd>'; }).join('') + '</dl></div>' +
             '<div class="meta">다나와 가격 갱신 ' + esc(date0) + '</div>';
           box.querySelectorAll('.seg button').forEach(function (b) { b.onclick = function () { draw(b.dataset.f === '1'); }; });

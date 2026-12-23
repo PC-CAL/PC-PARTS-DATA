@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기
 // @namespace    https://docs.google.com/spreadsheets/d/1BzS5KSx11k-oaLxc37x33lahjWviZfCqObnbBw54D0I
-// @version      1.2.0
+// @version      1.2.1
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
 // @license      MIT
 // @match        *://*/*
@@ -44,7 +44,7 @@ const __pccGM = (() => {
     menu: typeof GM_registerMenuCommand === 'function' ? GM_registerMenuCommand : null,
     info: typeof GM_info !== 'undefined' ? GM_info : (g.info || undefined)
   };
-  const KNOWN = ['pcc_off_sites', 'pcc_off_pages', 'pcc_export_guide', 'pcc_build_v1', 'pcc_cache_v1', 'pcc_partial_v1', 'pcc_saved_v1', 'pcc_partcmp_v1', 'pcc_show_fab', 'pcc_fab_pos', 'pcc_shortcut', 'pcc_notes_seen_v1', 'pcc_asm_default', 'pcc_export_eval', 'pcc_share_token_v1', 'pcc_notice_hidden_v1', 'pcc_share_last_v1'];
+  const KNOWN = ['pcc_show_eval', 'pcc_off_sites', 'pcc_off_pages', 'pcc_export_guide', 'pcc_build_v1', 'pcc_cache_v1', 'pcc_partial_v1', 'pcc_saved_v1', 'pcc_partcmp_v1', 'pcc_show_fab', 'pcc_fab_pos', 'pcc_shortcut', 'pcc_notes_seen_v1', 'pcc_asm_default', 'pcc_export_eval', 'pcc_share_token_v1', 'pcc_notice_hidden_v1', 'pcc_share_last_v1'];
   const cache = {};
   const ls = { get: (k, d) => { try { const v = localStorage.getItem('pcc:' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
     set: (k, v) => { try { localStorage.setItem('pcc:' + k, JSON.stringify(v)); } catch (e) {} } };
@@ -2869,6 +2869,8 @@ const PCC = (() => {
   const NOTES_SHEET_URL = 'https://docs.google.com/spreadsheets/d/' + PCC.SHEET_ID + '/htmlview?gid=1908038046';   // 보기 전용 (편집 권한 요청 버튼 안 뜸)
   // 스크립트 패치노트: 1.0 배포부터 기록 (판올림할 때 맨 위에 ['버전', '추가|수정|삭제', '내용'] 추가)
   const SCRIPT_NOTES = [
+    ['1.2.1', '추가', "계산기: '가감점 보기' 버튼으로 부품마다 가점·감점·이슈 보이기/숨기기 (항목에 마우스를 올리면 설명)"],
+    ['1.2.1', '변경', "추천 2·0점 경고 줄은 기준 문구 대신 그 제품의 이유만 ('⚠ 추천 0점: 디램리스, QLC'), 기준은 ⓘ 추천 점수표에서"],
     ['1.2.0', '추가', "평균 추천 아래 구성 안내: 바로 이륙(구성 변경 없이 바로 구매해도 좋음) / 가격 보고 판단(아쉬운 부품 있음, 가격이 괜찮다면 버릴 수준은 아님) / 구성 변경 권장 — 아쉬운 점·0점 부품을 같이 표시, RTX 5070·RX 9070 GRE 이상에 디램리스 SSD면 바로 이륙 제외"],
     ['1.2.0', '추가', "추천 점수 기준(10~0점) 보기: 평균 추천·부품 상세·부품 비교의 ⓘ, 공유 페이지의 접는 기준표·'기준 보기', 견적 이미지에 '추천 점수 기준표 포함' 선택"],
     ['1.2.0', '추가', "추천 2·0점 부품은 경고 한 줄(기준 문구 · 이유) — 견적·부품 상세·공유 페이지·이미지 / 부품 상세의 가점·감점 항목마다 쉬운 설명"],
@@ -3288,6 +3290,7 @@ const PCC = (() => {
     .recguide { margin-top: 6px; border: 1px solid #e5e7eb; border-radius: 8px; padding: 6px 8px; background: #fff; font-size: 12px; }
     .recguide div { display: flex; gap: 8px; padding: 2px 0; } .recguide b { flex: none; width: 34px; text-align: right; } .recguide .cur { background: #f6f8fa; font-weight: 600; border-radius: 4px; }
     .recguide .z { color: #cf222e; }
+    .pev { margin: 3px 0 2px; font-size: 12px; line-height: 1.5; } .pevl b { font-weight: 600; } .pevl.plus b { color: #1a7f37; } .pevl.minus b { color: #cf222e; } .pevl.iss { color: #7d5600; } .pevl .hasd { border-bottom: 1px dotted #b0b7bf; cursor: help; }
     .lowrec { font-size: 12px; color: #9a6700; margin: 2px 0; line-height: 1.45; } .lowrec.z { color: #cf222e; font-weight: 600; }
     .dhead .recguide, th .recguide { flex-basis: 100%; font-weight: 400; text-align: left; min-width: 220px; }
     .exitem + .exitem { margin-top: 4px; }
@@ -3583,13 +3586,26 @@ const PCC = (() => {
     build.rows.sort((a, b) => CAT_ORDER.indexOf(a.cat) - CAT_ORDER.indexOf(b.cat));
     saveBuild(); showToast(`견적에 담았습니다: ${it.name}` + (k >= 0 ? ` (기존 ${it.cat} 바꿈)` : ''), 1800); render();
   }
+  // 1.2.1: 계산기 부품 줄의 가점·감점·이슈 (토글). 항목에 마우스를 올리면 '감점 설명' 탭의 설명
+  function partEvalLines(it) {
+    if (!it) return null;
+    const box = el('div', { class: 'pev' });
+    const line = (mark, cls, label, items) => { if (!items.length) return; box.append(el('div', { class: 'pevl ' + cls }, el('b', { text: mark + ' ' + label + ': ' }),
+      ...items.flatMap((x, i) => [i ? ', ' : '', el('span', { text: x.t, title: x.d || '', class: x.d ? 'hasd' : '' })]))); };
+    line('+', 'plus', '가점', PCC.explainItems(db, it, '가점'));
+    line('−', 'minus', '감점', PCC.explainItems(db, it, '감점'));
+    const iss = String(it.issue || '').split(',').map(t => t.trim()).filter(t => t && !/^(없음|-)$/.test(t));
+    line('!', 'iss', '이슈', iss.map(t => ({ t, d: '' })));
+    return box.children.length ? box : null;
+  }
   // 1.2.0: 추천 2·0점 부품 경고 줄 — '⚠ 기준 문구 · 이유: 감점 요소 앞 1~2개' (4점은 표시 안 함)
   const lowWhy = it => String(it.minus || '').split(',').map(t => t.trim()).filter(t => t && !/^(없음|-)$/.test(t)).slice(0, 2).join(', ');
+  // 1.2.1: 기준 문구(점수표에 있음)는 빼고 이 제품의 이유만 — '⚠ 추천 0점: 디램리스, QLC'
   function lowRecWarn(it) {
     const n = parseFloat(it && it.rec);
     if (!it || it.cat === '케이스' || isNaN(n) || n > 2) return null;
     const w = lowWhy(it);
-    return el('div', { class: 'lowrec' + (n === 0 ? ' z' : '') }, `⚠ ${PCC.recGuideOf(n)}` + (w ? ` · 이유: ${w}` : ''));
+    return el('div', { class: 'lowrec' + (n === 0 ? ' z' : '') }, `⚠ 추천 ${n}점` + (w ? `: ${w}` : ''));
   }
   // 1.1.30: 검색 목록 행의 '+' — 상세로 들어가지 않고 견적·비교에 바로 담기
   const scoreBadges = it => {   // 1.1.31: 검색 목록에도 성능·추천 점수
@@ -5676,6 +5692,8 @@ const PCC = (() => {
     const addBtn = build.rows.length ? el('button', { class: 'btn ghost', text: '추가로 찾기', title: '입력한 글의 부품을 지금 견적에 더합니다 (기존 부품 유지, 입력창은 비움)', onclick: () => { build.text = ta.value; runMatchAdd(); } }) : null;
     const actRow = build.rows.length ? el('div', { class: 'btnrow', style: 'margin-top:6px' },
       el('button', { class: 'btn ghost sm' + (state.specView ? ' on' : ''), text: '상세 스펙', title: '견적 부품의 주요 스펙을 한눈에 (표·이미지로 복사 가능)', onclick: () => { state.specView = true; render(); } }),
+      el('button', { class: 'btn ghost sm' + (GM_getValue('pcc_show_eval', false) ? ' on' : ''), text: GM_getValue('pcc_show_eval', false) ? '가감점 숨기기' : '가감점 보기', title: '부품마다 가점·감점·이슈 보이기/숨기기',
+        onclick: () => { GM_setValue('pcc_show_eval', !GM_getValue('pcc_show_eval', false)); render(); } }),   // 1.2.1
       el('button', { class: 'btn ghost sm', text: savedById(build.savedId) ? '저장한 견적 덮어쓰기' : '견적 저장', onclick: () => saveCurrent(false) }),
       savedById(build.savedId) ? el('button', { class: 'btn ghost sm', text: '새로 저장', onclick: () => saveCurrent(true) }) : null,
       savedById(build.savedId) ? el('span', { class: 'hint', text: '불러온 견적: ' + savedById(build.savedId).name }) : '') : '';
@@ -5842,7 +5860,7 @@ const PCC = (() => {
       el('div', { class: 'top' }, el('span', { class: 'cat', text: it.cat }), cand,
         row.check ? el('button', { class: 'tag', style: 'border:none;cursor:pointer;flex:none', title: '이름이 비슷한 제품이 있어 확실하지 않습니다. 후보 목록에서 맞는지 확인하세요. (누르면 표시를 지움)', text: '확인 필요', onclick: () => { row.check = false; saveBuild(); render(); } }) : null,
         el('button', { class: 'x', title: '견적에서 빼기', text: '×', onclick: () => { build.rows.splice(idx, 1); saveBuild(); render(); } })),
-      sub, lowRecWarn(it), altBox, row.line ? el('div', { class: 'src' }, el('span', { text: '읽은 글자: ', style: 'flex:none' }), editableText(row.line, v => editRowText(idx, v), 'grow'),
+      sub, lowRecWarn(it), GM_getValue('pcc_show_eval', false) ? partEvalLines(it) : null, altBox, row.line ? el('div', { class: 'src' }, el('span', { text: '읽은 글자: ', style: 'flex:none' }), editableText(row.line, v => editRowText(idx, v), 'grow'),
         el('span', { class: 'edhint', text: '✎' })) : null);
   }
 
@@ -6152,7 +6170,6 @@ const PCC = (() => {
       const sec = el('div', { class: 'sec dhead', style: 'display:flex;align-items:center;gap:6px;flex-wrap:wrap' }, el('span', { text: '점수 (10점 만점)' }));
       if (it.cat !== '케이스' && it.rec) sec.append(recInfoBtn(new Set([PCC.recGuideOf(it.rec)])));   // 1.2.0: 추천 점수 기준 ⓘ
       d.append(sec, sbox);
-      if (it.cat !== '케이스' && it.rec) d.append(el('div', { class: 'hint', style: 'display:block;margin-top:2px', text: `추천 ${it.rec}점: ${PCC.recGuideOf(it.rec)}` }));
       const w = lowRecWarn(it); if (w) d.append(w);
     }
     d.append(mainBtns);
