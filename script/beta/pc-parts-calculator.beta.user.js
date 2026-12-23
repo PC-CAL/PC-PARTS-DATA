@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기 (베타)
 // @namespace    https://github.com/PC-CAL/PC-PARTS-DATA/beta
-// @version      1.2.1.30
+// @version      1.2.1.31
 // @updateURL    https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @downloadURL  https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
@@ -1922,7 +1922,14 @@ const PCC = (() => {
     // 케이스 전면 USB-C ↔ 메인보드 헤더
     if (cs && mb) {
       const front = spec(cs, '전면 USB'), head = spec(mb, '전면 USB 헤더');
-      if (/Type-C/i.test(front) && head) /Type-C/i.test(head) ? add('ok', '케이스 전면 C타입 포트 사용 가능') : add('warn', '케이스 전면 C타입 포트를 못 씀', '메인보드에 전면 C타입 헤더가 없습니다.');
+      // 12/24: 속도까지 비교 — 케이스 전면 C타입 속도(5·10·20Gbps)와 메인보드 전면 C타입 헤더 속도 중 낮은 쪽으로 동작
+      const cGbps = t => Math.max(0, ...[...String(t).matchAll(/(\d+)\s*Gbps\s*Type-C/gi)].map(m => Number(m[1])));
+      if (/Type-C/i.test(front) && head) {
+        const cs2 = cGbps(front), mb2 = cGbps(head);
+        if (!/Type-C/i.test(head)) add('warn', '케이스 전면 C타입 포트를 못 씀', '메인보드에 전면 C타입 헤더가 없습니다.');
+        else if (cs2 && mb2 && mb2 < cs2) add('note', `케이스 전면 C타입 ${cs2}Gbps → ${mb2}Gbps로 동작`, `케이스 전면 C타입은 ${cs2}Gbps를 지원하지만 메인보드 전면 C타입 헤더가 ${mb2}Gbps라 ${mb2}Gbps 속도로 동작합니다.`);
+        else add('ok', `케이스 전면 C타입 포트 사용 가능${cs2 ? ` (${cs2}Gbps${mb2 > cs2 ? `, 메인보드 헤더 ${mb2}Gbps` : ''})` : ''}`);
+      }
     }
     const order = { bad: 0, warn: 1, note: 2, ok: 3 };   // 1.1.29: note 순위 명시
     return R.sort((a, b) => (order[a.level] ?? 9) - (order[b.level] ?? 9) || (a.tail ? 1 : 0) - (b.tail ? 1 : 0));   // 12/24: 빈 팬 자리(tail)는 같은 등급 맨 아래
