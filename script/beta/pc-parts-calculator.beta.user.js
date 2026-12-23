@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기 (베타)
 // @namespace    https://github.com/PC-CAL/PC-PARTS-DATA/beta
-// @version      1.2.1.25
+// @version      1.2.1.26
 // @updateURL    https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @downloadURL  https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
@@ -234,7 +234,7 @@ const PCC = (() => {
   }
 
   const KO_EN = [['라이젠', 'ryzen'], ['라데온', 'radeon'], ['지포스', 'geforce'], ['쿨러마스터', 'coolermaster cooler master'], ['잘만', 'zalman'],
-    ['씨게이트', 'seagate'], ['키오시아', 'kioxia'], ['삼성전자', 'samsung'], ['마이크로닉스', 'micronics'], ['시소닉', 'seasonic'], ['커세어', 'corsair'],
+    ['씨게이트', 'seagate'], ['키오시아', 'kioxia'], ['삼성전자', 'samsung'], ['삼성', 'samsung'], ['마이크로닉스', 'micronics'], ['시소닉', 'seasonic'], ['커세어', 'corsair'],
     ['기가바이트', 'gigabyte'], ['아수스', 'asus'], ['애즈락', 'asrock'], ['인텔', 'intel'], ['코어 울트라', 'core ultra'], ['코어i', 'core i'], ['딥쿨', 'deepcool'],
     ['리안리', 'lianli lian li'], ['앱코', 'abko'], ['다크플래쉬', 'darkflash'], ['에센코어', 'essencore'], ['웨스턴디지털', 'wd'], ['마이크론', 'micron'], ['크루셜', 'crucial'],
     ['하이닉스', 'hynix'], ['슈퍼플라워', 'superflower'], ['에너지옵티머스', 'energy optimus'], ['화이트', 'white'], ['블랙', 'black'], ['벤전스', 'vengeance'], ['렉사', 'lexar'], ['써멀라이트', 'thermalright'], ['에이서', 'acer'],
@@ -243,7 +243,7 @@ const PCC = (() => {
     ['슈프림', 'suprim'], ['인스피어', 'inspire'], ['트라이프로져', 'trifrozr'], ['하이퍼프로져', 'hyperfrozr'], ['카본', 'carbon'], ['에이스', 'ace'], ['스틸레전드', 'steel legend'], ['챌린저', 'challenger'], ['파이썬', 'python'], ['피닉스', 'phoenix'], ['고스트', 'ghost']];
   // 판매 페이지·사양표에 자주 쓰는 제조사 줄임말·영문 표기 (12/6 크롤러에서 옮김): '기가 B850…' = GIGABYTE, '쓰리알' = 3RSYS, '에이수스' = ASUS,
   //   'TAMMUZ' = 타무즈 (시트 이름·별명이 한글뿐이라 영문이면 같은 규격의 다른 제조사와 점수가 같아짐, 12/7)
-  const KO_SHORT = [[/(^|[\s(\[/:])기가(?=\s+[A-Za-z0-9])/g, '$1GIGABYTE'], [/쓰리알/g, '3RSYS'], [/에이수스/g, 'ASUS'], [/\bTAMMUZ\b/gi, '타무즈'], [/\bGel[lI]\b/g, 'GeIL']];
+  const KO_SHORT = [[/(^|[\s(\[/:])기가(?=\s+[A-Za-z0-9])/g, '$1GIGABYTE'], [/쓰리알/g, '3RSYS'], [/에이수스/g, 'ASUS'], [/\bTAMMUZ\b/gi, '타무즈'], [/(?<!(?:sandisk|샌디스크|energy|에너지)\s*)\bOPTIMUS\b/gi, '옵티머스'], [/\bGel[lI]\b/g, 'GeIL']];
   const expandShort = s => { let o = String(s); for (const [re, e] of KO_SHORT) o = o.replace(re, e); return o; };
   const toEnglish = s => { let o = s; for (const [k, e] of KO_EN) o = o.split(k).join(e); return o === s ? '' : o; };
 
@@ -294,7 +294,8 @@ const PCC = (() => {
         };
         if (part.cat === 'SSD') it.base = strip('SSD', name);
         if (part.cat === '메인보드') {   // 규격(ATX·M-ATX·ITX·E-ATX)을 스펙 항목으로 넣음 (칩셋 바로 뒤)
-          const f = ['규격', it.form = mbForm(it)];
+          it.form = mbForm(it); it.formW = mbWidth(it);   // 1.2.2: E-ATX는 시트 '폼팩터'의 가로 폭(예: E-ATX(277mm))도 같이
+          const f = ['규격', it.form + (it.formW ? `(${it.formW}mm)` : '')];
           for (const arr of [it.allSpecs, it.specs]) { const j = arr.findIndex(([h]) => h === '폼팩터'); if (j >= 0) arr.splice(j, 1); }   // 1.1.32: 시트 '폼팩터' 칸은 '규격' 하나로 (두 번 나오지 않게)
           for (const arr of [it.allSpecs, it.specs]) { const k = arr.findIndex(([h]) => h === '칩셋'); arr.splice(k >= 0 ? k + 1 : 0, 0, f); }
           // 레인 공유 문장을 읽어 분류 항목과 x8/x8 지원 여부를 레인 공유 여부 바로 뒤에 넣음
@@ -725,6 +726,10 @@ const PCC = (() => {
       const numIdx = toks.map((t, i) => i).filter(i => /\d/.test(toks[i]));
       const exact = numIdx.filter(i => hasTok(cands[0].it, toks[i])), loose = numIdx.filter(i => !hasTok(cands[0].it, toks[i]) && shapeHit(cands[0].it, i));
       const tie = cands.filter(x => x.s >= cands[0].s - 0.1 && x.it.cat === cands[0].it.cat && !extraKey(x) && exact.every(i => hasTok(x.it, toks[i])) && loose.every(i => shapeHit(x.it, i)));
+      // 1.2.2: 원문의 영문·한글 단어(Air 등)를 더 많이 가진 후보만 남기고 그중 최저가 (단어가 빠진 더 싼 제품으로 가지 않게)
+      const wordHits = x => toks.filter(t => /^[a-z가-힣]{3,}$/.test(t) && !GENERIC.has(t) && hasTok(x.it, t)).length;
+      const wmax = tie.length > 1 ? Math.max(...tie.map(wordHits)) : 0;
+      if (tie.length > 1) tie.splice(0, tie.length, ...tie.filter(x => wordHits(x) === wmax));
       if (tie.length > 1) {
         const best = tie.reduce((a, b) => (cheap(b) < cheap(a) ? b : a));
         if (best !== cands[0] && cheap(best) < Infinity) { cands.splice(cands.indexOf(best), 1); cands.unshift(best); }
@@ -1165,7 +1170,8 @@ const PCC = (() => {
     if (!v || /^\s*(없음|-)\s*$/.test(v)) return [];
     const ex = (db && db.explain) || new Map();
     return v.split(',').map(t => t.trim()).filter(t => t && !/^(없음|-)$/.test(t)).map(t => {
-      const d = ex.get(it.cat + '|' + kind + '|' + t + '|' + it.name) || ex.get(it.cat + '|' + kind + '|' + t) || '';
+      const t0 = t.replace(/\s*\(\d{3}mm\)/, '');   // 1.2.2: 'E-ATX(277mm) 보드로…' 설명이 없으면 'E-ATX 보드로…' 설명
+      const d = ex.get(it.cat + '|' + kind + '|' + t + '|' + it.name) || ex.get(it.cat + '|' + kind + '|' + t) || ex.get(it.cat + '|' + kind + '|' + t0) || '';
       return { t, d: d && d !== t ? d : '' };
     });
   }
@@ -1354,10 +1360,17 @@ const PCC = (() => {
     return null;
   }
 
+  // 1.2.2: 메인보드 가로 폭(mm) — 시트 '폼팩터' 'E-ATX(277mm)' 또는 감점 요소 'E-ATX(277mm) 보드로…'
+  function mbWidth(it) {
+    if (!it || typeof it !== 'object') return null;
+    const sf = String(((it.allSpecs || it.specs || []).find(([h]) => h === '폼팩터') || [])[1] || '') + ' ' + String(it.minus || '');
+    const m = sf.match(/E-?ATX\s*\(\s*(\d{3})\s*mm\s*\)/i);
+    return m ? Number(m[1]) : null;
+  }
   function mbForm(itOrName) {
     const it = typeof itOrName === 'object' ? itOrName : null, n = String(it ? it.name : itOrName);
     if (it) {   // 1.1.32: 시트 '폼팩터' 칸이 있으면 그 값 (없으면 아래처럼 이름으로 판단)
-      const sf = String(((it.allSpecs || it.specs || []).find(([h]) => h === '폼팩터') || [])[1] || '').trim().toUpperCase().replace(/^MATX$/, 'M-ATX').replace(/^EATX$/, 'E-ATX').replace(/^MINI-?ITX$/, 'ITX');
+      const sf = String(((it.allSpecs || it.specs || []).find(([h]) => h === '폼팩터') || [])[1] || '').replace(/\s*\(.*\)\s*$/, '').trim().toUpperCase().replace(/^MATX$/, 'M-ATX').replace(/^EATX$/, 'E-ATX').replace(/^MINI-?ITX$/, 'ITX');
       if (FORM.includes(sf)) return sf;
       if (it.form) return it.form;
     }
@@ -1516,7 +1529,17 @@ const PCC = (() => {
       const supTxt = spec(cs, '최대 지원 보드 규격'), form = mbForm(mb);
       const sup = FORM.filter(f => new RegExp('(^|[^-])' + f.replace('-', '\\-') + '(?![A-Z])', 'i').test(supTxt.replace(/\(BTF\)/gi, '')));
       const maxIdx = Math.max(-1, ...sup.map(f => FORM.indexOf(f)));
-      if (maxIdx >= 0) FORM.indexOf(form) <= maxIdx ? add('ok', `메인보드 규격 장착 가능 (${form} → 케이스 최대 ${FORM[maxIdx]})`) : add('bad', '케이스가 메인보드 규격보다 작음', `메인보드 ${form}, 케이스 최대 ${supTxt}`);
+      const mw = mb.formW || mbWidth(mb), wTxt = mw ? `(${mw}mm)` : '';
+      // 1.2.2: E-ATX 보드 가로 폭 — 케이스 지원 규격의 E-ATX(NNNmm)와 비교, 케이스 폭이 안 알려졌으면 제조사 문의 안내
+      const fits = maxIdx >= 0 && FORM.indexOf(form) <= maxIdx;
+      const cw = Number((String(supTxt).match(/E-?ATX\s*\(\s*(?:최대\s*)?(\d{3})\s*mm/i) || [])[1] || 0);
+      const eatx = fits && form === 'E-ATX' && FORM.indexOf('E-ATX') === maxIdx;   // 케이스 최대가 E-ATX일 때만 폭이 문제 (SSI-EEB 지원 케이스는 충분)
+      if (maxIdx >= 0 && !fits) add('bad', '케이스가 메인보드 규격보다 작음', `메인보드 ${form}${wTxt}, 케이스 최대 ${supTxt}`);
+      else if (eatx && mw && cw && mw > cw) add('bad', 'E-ATX 보드 가로 폭이 케이스 지원보다 넓음', `메인보드 가로 ${mw}mm, 케이스 E-ATX 지원 최대 ${cw}mm`);
+      else if (maxIdx >= 0) {
+        add('ok', `메인보드 규격 장착 가능 (${form}${wTxt} → 케이스 최대 ${FORM[maxIdx]}${eatx && cw ? `(${cw}mm)` : ''})`);
+        if (eatx && !cw) add('warn', 'E-ATX 장착 가능 폭 제조사 문의 필요', `메인보드 ${mw ? '가로 ' + mw + 'mm' : 'E-ATX'}, 케이스는 E-ATX 지원만 적혀 있고 가로 최대 폭이 공개되지 않았습니다. E-ATX는 제품마다 폭이 달라(약 267~305mm) 제조사에 장착 가능 여부를 문의하세요.`);
+      }
       if (isBtf(mb)) {
         // 'ATX(BTF)'처럼 적힌 BTF 지원 규격 이하만 장착 가능, 주의사항에 'M-ATX(BTF)는 미지원' 등이 있으면 그 규격은 불가
         const btfForms = [...supTxt.matchAll(/([A-Z-]+)\s*\(BTF\)/gi)].map(m => m[1].toUpperCase()).filter(f => FORM.includes(f));
@@ -1794,6 +1817,43 @@ const PCC = (() => {
       if (p3.length) add('note', '3핀(DC) 팬 포함', `${p3.join(', ')}: 전압 방식으로 속도를 조절합니다. 바이오스에서 해당 팬 헤더를 DC 모드로 두세요.`);
       if (p2.length) add('note', '2핀 팬 포함 (속도 조절 불가)', `${p2.join(', ')}: 회전수 감지·속도 조절이 안 되며 항상 같은 속도로 돕니다.`);
       if (molex.length && psu && /\d/.test(spec(psu, 'MOLEX 커넥터')) && !n(spec(psu, 'MOLEX 커넥터'))) add('warn', 'MOLEX(IDE) 전원 팬인데 파워에 MOLEX 커넥터가 없음', `${molex.join(', ')}: SATA → MOLEX 변환 젠더가 필요합니다.`);
+    }
+    // 1.2.2: 빈 팬 자리 안내 — 기본 팬·위치 고른 시스템팬·라디에이터를 자리에 놓아 보고, 흡기(전면, 전면 자리가 없으면 측면·하단)나 배기(상단+후면 모두)가 통째로 비면 '참고'로 알려 줌
+    if (cs && !(opt && opt.partial)) {
+      const places = caseFanPlaces(cs);
+      if (places.state !== 'unknown') {
+        const slots = caseFanSlots(cs), cap = p => Math.max(0, ...Object.values(slots[p] || {}));
+        const used = {}; FAN_POS.forEach(p => { used[p] = 0; });
+        const put = (p, size, k) => { const per = slots[p] || {}; used[p] += per[size] ? k / per[size] : (cap(p) ? k / cap(p) : 0); };
+        const defAll = places.state === 'ok' ? places.list.reduce((a, d) => a + d.n, 0) : 0;
+        const def = places.state === 'ok' ? caseKeepOf(cs, defAll, opt && opt.psu) : 0;
+        let loose = places.state === 'loose' ? places.loose : 0;
+        if (places.state === 'ok' && def === defAll) places.list.forEach(d => put(d.pos, d.size, d.n)); else loose += def;   // 팬갈이로 일부만 남기면 어디 남길지 몰라 '위치 미정'으로 셈
+        const sfRows = rows.filter(r => r.it && r.it.cat === '시스템팬');
+        sfRows.forEach(r => { const u = fanUnits(r), sp = fanPosSplit(r.pos, u); if (sp) Object.entries(sp).forEach(([p, k]) => put(p, fanSize(r.it), k)); else loose += u; });
+        const rad = radInfo(cool);
+        let radNote = '';
+        if (rad && rad.fans) {
+          let rp = (rows.find(r => r.it === cool) || {}).pos || '';
+          if (!rp) {   // 라디 위치를 안 골랐으면 비어 있는 라디 자리 중 상단 → 전면 → 측면 → 하단 순으로 단다고 봄
+            rp = ['상단', '전면', '측면', '하단'].find(p => !used[p] && (t => t && !/^\s*x\s*$/i.test(t) && (!rad.size || radFits(t, rad.size)))(String(spec(cs, p + ' 라디') || ''))) || '';
+            if (rp) radNote = `라디에이터는 ${rp}에 단다고 보고 계산했습니다. `; else loose += rad.fans;
+          }
+          if (rp) put(rp, rad.fanSize, rad.fans);
+        }
+        const empty = p => cap(p) && used[p] < 0.001;
+        const intake = (cap('전면') ? ['전면'] : ['측면', '하단']).filter(empty);   // 전면 흡기 케이스는 하단이 비어도 흔한 구성이라 전면만, 전면 자리가 없는 어항형은 측면·하단이 주 흡기
+        const exhaust = cap('상단') && cap('후면') && empty('상단') && empty('후면') ? ['상단', '후면'] : [];
+        const list = [...intake, ...exhaust];
+        const spare = list.reduce((a, p) => a + cap(p), 0);
+        if (list.length && spare > loose) {
+          const txt = p => `${p} ${Object.entries(slots[p]).sort((a, b) => b[0] - a[0]).map(([z, k]) => `${z}mm ${k}자리`).join(' 또는 ')}`;
+          const hint = { 전면: '흡기 보강', 하단: '그래픽카드 쪽 흡기 보강', 측면: '그래픽카드 쪽 흡기 보강', 상단: '배기', 후면: '배기' };
+          add('note', `빈 팬 자리 있음 (${list.map(txt).join(', ')})`,
+            radNote + (loose ? `위치를 고르지 않은 팬 ${loose}개를 달아도 남는 자리입니다. ` : '') +
+            list.map(p => `${p}: ${hint[p]}`).join(' / ') + ' 자리입니다. 꼭 채울 필요는 없지만, 그래픽카드·케이스 온도가 높으면 시스템팬을 더해 보세요.' + (exhaust.length ? ' 배기 팬이 하나도 없으면 케이스 안에 열이 고일 수 있습니다.' : ''));
+        }
+      }
     }
     // 반본체(그래픽카드 없음): 나중에 그래픽카드를 살 때 볼 기준을 한데 모아 안내 (CPU 병목은 보류)
     if (!gpu && (cs || psu || mb) && !(opt && opt.partial)) {
@@ -3358,21 +3418,22 @@ const PCC = (() => {
     .filters .fname { font-weight: 700; font-size: 13px; color: #24292f; align-self: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .filters .frow { grid-template-columns: minmax(0, 1fr) 88px minmax(0, 1.2fr) auto 22px !important; } .filters .frow.frange { grid-template-columns: minmax(0, 1fr) minmax(0, .8fr) auto minmax(0, .8fr) auto 22px !important; }
     .filters .fdone { padding: 3px 10px; } .filters .fadd.on { border-style: solid; background: #eef6ea; }
-    .fpop { position: relative; margin-top: 6px; border: 1px solid #b7cfa6; border-radius: 10px; background: #fff; box-shadow: 0 6px 18px rgba(0,0,0,.10); padding: 0 10px 10px; max-height: 60vh; overflow-y: auto; }
-    .fpop .ffade { position: sticky; bottom: -10px; height: 34px; margin: -34px -10px -10px; background: linear-gradient(rgba(255,255,255,0), #fff 85%); pointer-events: none; } .fpop .ffade[hidden] { display: none; }
-    .fpop .fpq { position: sticky; top: 0; z-index: 2; width: 100%; box-sizing: border-box; margin: 0 0 8px; padding: 6px 8px; border: 1px solid #d0d7de; border-radius: 6px; font-size: 13px; background: #fff; box-shadow: 0 -10px 0 #fff, 0 4px 6px -4px rgba(0,0,0,.08); }
-    .fpop > :first-child { margin-top: 10px; }
+    .fpopw { position: relative; margin-top: 6px; } .fpop { position: relative; border: 1px solid #b7cfa6; border-radius: 10px; background: #fff; box-shadow: 0 6px 18px rgba(0,0,0,.10); padding: 0 10px 10px; }
+    .fpopw .ffade { position: absolute; left: 1px; right: 1px; bottom: 1px; height: 34px; border-radius: 0 0 10px 10px; background: linear-gradient(rgba(255,255,255,0), #fff 85%); pointer-events: none; } .fpopw .ffade[hidden] { display: none; }
+    .fpop .fpqw { background: #fff; padding: 10px 0 8px; } .fpop .fpq { width: 100%; box-sizing: border-box; margin: 0; padding: 6px 8px; border: 1px solid #d0d7de; border-radius: 6px; font-size: 13px; background: #fff; }
+    .fpop > .fgrp:first-child { margin-top: 10px; }
     .fpop .fgrp + .fgrp { margin-top: 10px; padding-top: 10px; border-top: 1px solid #edf0eb; } .fpop .fgh { font-size: 12px; font-weight: 700; color: #5b7f3a; margin-bottom: 6px; }
     .fpop .fgrid { display: flex; flex-wrap: wrap; gap: 5px 6px; }
     .fpop .fchipbtn { border: 1px solid #d0d7de; background: #fff; border-radius: 14px; padding: 4px 11px; max-width: 100%; font-size: 12px; text-align: left; cursor: pointer; color: #24292f; font-family: inherit; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .fpop .fchipbtn:hover { border-color: #375623; background: #eef6ea; } .fpop .fchipbtn.used { border-color: #375623; background: #eef6ea; color: #2d5016; font-weight: 700; }
     .fpop .fradt { border-collapse: collapse; width: 100%; font-size: 12px; table-layout: fixed; } .fpop .fradt tr > :first-child { width: 44px; } .fpop .fradt th { font-weight: 600; color: #57606a; padding: 3px; text-align: center; } .fpop .fradt td { padding: 2px; text-align: center; } .fpop .fradt .fchipbtn { width: 100%; text-align: center; border-radius: 6px; padding: 4px 6px; }
     .filters .fchips .faddrow.inl { margin: 0; } .filters .fchips .faddrow.inl .fadd { flex: none; width: auto; padding: 0 14px; height: 26px; }
-    @media (max-width: 600px) { .filters .fchips .faddrow.inl { flex-basis: 100%; } .filters .fchips .faddrow.inl .fadd { flex: 1; height: 28px; } .fpop { max-height: none; box-shadow: none; } .fpop .ffade { display: none; } .filters .frow, .filters .frow.frange { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 22px !important; } .filters .frow .fname { grid-column: 1 / -1; } }
+    @media (max-width: 600px) { .filters .fchips .faddrow.inl { flex-basis: 100%; } .filters .fchips .faddrow.inl .fadd { flex: 1; height: 28px; } .fpop { max-height: none; box-shadow: none; } .fpopw .ffade { display: none; } .filters .frow, .filters .frow.frange { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 22px !important; } .filters .frow .fname { grid-column: 1 / -1; } }
     .filters .frow.ftrow { grid-template-columns: minmax(0, 1fr) minmax(0, 2.4fr) auto 22px !important; } .filters .ftog { display: flex; flex-wrap: wrap; gap: 5px; }
     .filters .ftog button { border: 1px solid #d0d7de; background: #fff; border-radius: 14px; padding: 4px 12px; font-size: 12.5px; cursor: pointer; font-family: inherit; color: #24292f; }
     .filters .ftog button.on { background: #375623; border-color: #375623; color: #fff; font-weight: 700; }
     @media (max-width: 600px) { .filters .frow.ftrow { grid-template-columns: minmax(0, 1fr) auto 22px !important; } .filters .frow.ftrow .ftog { grid-column: 1 / -1; grid-row: 2; } }
+    .sclose:hover { color: #cf222e !important; border-color: #cf222e !important; background: #fff1f0 !important; }   /* 1.2.2: 닫기는 마우스를 올렸을 때만 빨강 */
     .btn.danger { background: #cf222e; border-color: #cf222e; color: #fff; }
     .actrow .savegrp { position: relative; } .savepop { position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; width: min(320px, 86vw); background: #fff; border: 1px solid #d0d7de; border-radius: 8px; padding: 8px; box-shadow: 0 6px 18px rgba(0,0,0,.15); } .savepop .savename { width: 100%; box-sizing: border-box; padding: 7px 8px; font-size: 14px; border: 1px solid #d0d7de; border-radius: 6px; }
     /* 1.2.2: 버튼 줄이 왼쪽에 몰리지 않게 크기·간격을 키우고 넓은 화면에서는 줄 전체를 씀 */
@@ -3398,6 +3459,11 @@ const PCC = (() => {
     .textinput { flex: 1; min-width: 0; font-size: 12px; padding: 2px 6px; }
     .x { border: none; background: none; color: #8b949e; font-size: 16px; cursor: pointer; padding: 0 2px; }
     .info { border: none; background: none; color: #375623; cursor: pointer; font-size: 12px; padding: 0 2px; text-decoration: underline; font-family: inherit; }
+    .lackcats { padding: 7px 12px; border-bottom: 1px solid #eef0f2; display: flex; flex-wrap: wrap; gap: 5px; align-items: center; font-size: 13px; color: #6b7280; }
+    .lackcats b { color: #8b5e00; font-weight: 600; }
+    .lackcats .lackchip { border: 1px dashed #d4a72c; background: transparent; color: #8b5e00; border-radius: 999px; padding: 1px 9px; font-size: 12.5px; cursor: pointer; }
+    .lackcats .lackchip:hover { background: #fffbf0; }
+    .lackcats .hint { margin-left: 4px; font-size: 12px; }
     .miss { padding: 8px 12px; border-bottom: 1px solid #eef0f2; color: #8b5e00; background: #fffbf0; display: flex; gap: 6px; align-items: center; }
     .miss span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .miss .misspicks { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; font-size: 12px; }
@@ -4985,7 +5051,7 @@ const PCC = (() => {
   function noAddBtn(det) { det.querySelectorAll('.dmain button').forEach(b => { if (b.textContent === '견적에 담기') b.remove(); }); return det; }
   function splitBuild() {
     if (!WIDE_MQ || !WIDE_MQ.matches || !build.rows.length) return;
-    const kids = [...body.children], left = kids.filter(n => n.classList.contains('part') || n.classList.contains('miss') || n.classList.contains('err'));
+    const kids = [...body.children], left = kids.filter(n => n.classList.contains('part') || n.classList.contains('miss') || n.classList.contains('lackcats') || n.classList.contains('err'));
     let right = kids.filter(n => !left.includes(n));
     // 1.2.2: 상세를 누른 부품이 있으면 오른쪽 칸을 그 부품 상세로 바꿈 (× 닫으면 점수·합계로 돌아감)
     const sideIt = state.buildSide && build.rows.some(r => r.key === state.buildSide) && byKey.get(state.buildSide);
@@ -4993,7 +5059,7 @@ const PCC = (() => {
     if (sideIt) {
       const close = () => { state.buildSide = null; render(); };
       const det = noAddBtn(renderDetail(sideIt));
-      det.querySelectorAll('[data-act="back"]').forEach(b => { b.removeAttribute('data-act'); b.textContent = '× 닫고 점수 보기'; b.onclick = e => { e.stopPropagation(); close(); }; });
+      det.querySelectorAll('[data-act="back"]').forEach(b => { b.removeAttribute('data-act'); b.classList.add('sclose'); b.textContent = '× 닫고 점수 보기'; b.onclick = e => { e.stopPropagation(); close(); }; });
       right = [el('div', { class: 'bside' }, det)];
     }
     if (!right.length) return;
@@ -5419,7 +5485,7 @@ const PCC = (() => {
     if (big) {
       search = el('input', { type: 'search', class: 'fpq', placeholder: '조건 검색 (예: 길이, M.2, 팬)', value: state.fQ || '' });
       search.addEventListener('input', () => { state.fQ = search.value; const pos = search.selectionStart; render(); const n = root.querySelector('.fpq'); if (n) { n.focus(); try { n.setSelectionRange(pos, pos); } catch (e) {} } });
-      pop.append(search);
+      pop.append(el('div', { class: 'fpqw' }, search));
     }
     const groups = (FGROUPS[state.cat] || []).map(([g, list]) => [g, list]);
     const placed = new Set();
@@ -5443,11 +5509,8 @@ const PCC = (() => {
     if (rest.length) pop.append(el('div', { class: 'fgrp' }, el('div', { class: 'fgh', text: groups.length ? '기타' : '항목' }), el('div', { class: 'fgrid' }, rest.map(h => chip(h)))));
     if (q && pop.querySelectorAll('.fchipbtn').length === 0) pop.append(el('div', { class: 'hint', text: '맞는 조건이 없습니다.' }));
     if (big) setTimeout(() => { const n = root.querySelector('.fpq'); if (n && !state.fQ) n.focus(); }, 0);
-    // 1.2.2: 아래에 항목이 더 있으면 맨 아래 옅은 그라데이션 (끝까지 내리면 사라짐)
-    const fade = el('div', { class: 'ffade' }); pop.append(fade);
-    const upd = () => { fade.hidden = pop.scrollHeight - pop.clientHeight - pop.scrollTop < 6; };
-    pop.addEventListener('scroll', upd); setTimeout(upd, 0);
-    return pop;
+    // 1.2.2: 내부 스크롤 없이 처음부터 전부 펼침 (내부 스크롤·페이드는 스크롤바가 생겼다 사라지며 흔들려서 뺌)
+    return el('div', { class: 'fpopw' }, pop);
   }
   let fPopWired = false;
   function renderFilters() {
@@ -6074,6 +6137,13 @@ const PCC = (() => {
           mi && mi.why ? el('b', { text: mi.why + (picks.length ? ' · 후보:' : '') }) : el('b', { text: '후보:' }),
           picks.map(it => el('button', { class: 'btn ghost sm', title: '이 부품으로 담기', text: it.name, onclick: () => pick(it) }))) : null));
     });
+    // 1.2.2: 완본체 기본 8개 분류 중 견적에 없는 분류를 '없음'으로 — 빠진 부품을 한눈에 (시스템팬은 선택 부품이라 뺌). 누르면 그 분류로 부품 검색
+    { const have = new Set(build.rows.map(r => (byKey.get(r.key) || {}).cat || r.cat));
+      const lack = ['CPU', '메인보드', 'RAM', '그래픽카드', 'SSD', '파워서플라이', '케이스', 'CPU쿨러'].filter(c => !have.has(c));
+      if (build.rows.length && lack.length) body.append(el('div', { class: 'lackcats' },
+        el('b', { text: '없음:' }),
+        lack.map(c => el('button', { class: 'lackchip', title: c + ' 부품 검색에서 골라 담기', text: c, onclick: () => { if (state.cat !== c) { state.filters = []; state.fEdit = null; state.fPop = false; } state.cat = c; state.selected = null; state.query = ''; state.mode = 'search'; render(); } })),
+        el('span', { class: 'hint', text: build.misses.length ? '위 "찾지 못함" 줄에 있을 수 있습니다' : '판매 페이지에 적혀 있지 않거나 읽지 못한 부품' }))); }
     const sc = renderScore(); if (sc) body.append(sc);   // 평균 점수를 호환성 검사 위에 크게
     const pq = renderPowerLine(); if (pq) body.append(pq);   // 파워 계산 한 줄 요약 (자세한 건 '파워 계산' 탭)
     body.append(renderCompat());
