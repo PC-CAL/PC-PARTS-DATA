@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기 (베타)
 // @namespace    https://github.com/PC-CAL/PC-PARTS-DATA/beta
-// @version      1.2.1.16
+// @version      1.2.1.18
 // @updateURL    https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @downloadURL  https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
@@ -3059,7 +3059,9 @@ const PCC = (() => {
   // ----- 화면 틀 -----
   const host = document.createElement('div');
   host.id = 'pcc-host';
-  if (__pccSiteRun) { const old = document.getElementById('pcc-host'); if (old) old.remove(); }   // 웹 버전: 먼저 뜬 설치 스크립트 화면은 치움
+  if (__pccSiteRun) { const old = document.getElementById('pcc-host'); if (old) old.remove(); }
+  // 1.2.2: 웹 버전은 화면 전체를 덮는 패널 안에서만 스크롤 — 브라우저 확장 등이 바깥 페이지에 강제로 띄우는 빈 스크롤바를 막음
+  if (__pccSiteRun) { try { document.documentElement.style.setProperty('overflow', 'hidden', 'important'); document.body.style.setProperty('overflow', 'hidden', 'important'); } catch (e) {} }   // 웹 버전: 먼저 뜬 설치 스크립트 화면은 치움
   const root = host.attachShadow({ mode: 'open' });
   // 유튜브처럼 Trusted Types를 쓰는 사이트는 innerHTML에 글자를 바로 넣으면 막힘 → 이 스크립트 전용 정책으로 감싸서 넣음
   // (정책 이름이 막힌 사이트는 예전처럼 그대로 시도. 사이트 전체에 영향을 주는 'default' 정책은 만들지 않음)
@@ -3122,7 +3124,7 @@ const PCC = (() => {
       /* 부품 검색: 목록은 왼쪽, 상세는 오른쪽 고정 칸 */
       .panel.web.sideon .notice, .panel.web.sideon .controls, .panel.web.sideon .body { max-width: none; width: calc(min(1280px, 100vw - 32px) - 404px); margin-left: max(16px, calc((100vw - 1280px) / 2)); margin-right: auto; }
       .panel.web .side { position: absolute; right: max(16px, calc((100vw - 1280px) / 2)); bottom: 16px; width: 380px; overflow-y: auto; background: #fff; border: 1px solid #e5e7eb; border-radius: 10px; }
-      .panel.web .side .back { display: none; } .panel.web .side .detail > .dtop { justify-content: flex-end !important; margin-bottom: 4px; }
+      .panel.web .side .back { display: none; } .panel.web .side .detail > .dtop { justify-content: space-between !important; margin-bottom: 4px; }
       .panel.web .item.cur { background: #eef6ea; box-shadow: inset 3px 0 0 #375623; }
       .panel.web .part.cur { background: #eef6ea; box-shadow: inset 3px 0 0 #375623; } .panel.web .bside { padding: 12px 14px; }
       .panel.web table.cmp th:first-child { width: 110px; }
@@ -3314,6 +3316,8 @@ const PCC = (() => {
     .verdict .vl.vw { color: #9a6700; font-weight: 600; }
     .pline1 .pl { display: flex; flex-direction: column; gap: 2px; } .pline1 .plv { display: flex; flex-wrap: wrap; gap: 2px 12px; } .pline1 .plv > span { white-space: nowrap; }
     textarea { padding-bottom: 10px; }
+    .expdrop { position: absolute; right: 0; top: calc(100% + 4px); z-index: 30; min-width: 120px; display: flex; flex-direction: column; background: #fff; border: 1px solid #d0d7de; border-radius: 8px; box-shadow: 0 6px 18px rgba(0,0,0,.15); padding: 4px; } .expdrop[hidden] { display: none; }
+    .expdrop button { border: none; background: none; text-align: left; padding: 7px 10px; font-size: 13px; border-radius: 6px; cursor: pointer; color: #24292f; font-family: inherit; white-space: nowrap; } .expdrop button:hover { background: #eef6ea; color: #375623; }
     .btn.danger { background: #cf222e; border-color: #cf222e; color: #fff; }
     .actrow .savegrp { position: relative; } .savepop { position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; width: min(320px, 86vw); background: #fff; border: 1px solid #d0d7de; border-radius: 8px; padding: 8px; box-shadow: 0 6px 18px rgba(0,0,0,.15); } .savepop .savename { width: 100%; box-sizing: border-box; padding: 7px 8px; font-size: 14px; border: 1px solid #d0d7de; border-radius: 6px; }
     /* 1.2.2: 버튼 줄이 왼쪽에 몰리지 않게 크기·간격을 키우고 넓은 화면에서는 줄 전체를 씀 */
@@ -4901,7 +4905,10 @@ const PCC = (() => {
     side.style.top = ((hd ? hd.offsetHeight : 60) + 16) + 'px';
     side.hidden = false;
     const it = state.side && byKey.get(keyOf(state.side));
-    side.replaceChildren(it ? renderDetail(it) : el('div', { class: 'msg', text: '왼쪽 목록에서 부품을 누르면 상세 스펙·가감점·이슈가 여기에 나옵니다. 목록의 "+"로 바로 담을 수도 있습니다.' }));
+    // 1.2.2: 오른쪽 상세 맨 위 '× 닫기' (계산기 탭의 '× 닫고 점수 보기'와 같은 자리)
+    const sideDet = it ? renderDetail(it) : null;
+    if (sideDet) sideDet.querySelectorAll('[data-act="back"]').forEach(b => { b.removeAttribute('data-act'); b.className = 'btn ghost xs sclose'; b.textContent = '× 닫기'; b.onclick = e => { e.stopPropagation(); state.side = null; renderSide(); }; });
+    side.replaceChildren(sideDet ? sideDet : el('div', { class: 'msg', text: '왼쪽 목록에서 부품을 누르면 상세 스펙·가감점·이슈가 여기에 나옵니다. 목록의 "+"로 바로 담을 수도 있습니다.' }));
     side.scrollTop = 0;
     markSideCur();
   }
@@ -5787,7 +5794,10 @@ const PCC = (() => {
   function renderBuild() {
     const ta = el('textarea', { placeholder: '판매 페이지의 사양을 복사해서 붙여넣으세요. 한 줄에 부품 하나씩 찾습니다.\n예) CPU : AMD 라이젠5 7500F\n     메모리 : 삼성 DDR5-5600 16GB x2' });
     ta.value = build.text;
-    ta.addEventListener('input', () => { build.text = ta.value; saveBuild(); });
+    // 1.2.2: 입력창 높이를 글 줄 수에 맞춤 (몇 줄 안 넘칠 때 스크롤바가 뜨지 않게). 아주 길면 화면 절반까지만 늘리고 그 뒤는 스크롤
+    const fitTa = () => { if (!ta.isConnected) return; ta.style.height = 'auto'; const max = Math.max(160, Math.round(window.innerHeight * 0.5)); const h = ta.scrollHeight + 2; ta.style.height = Math.min(h, max) + 'px'; ta.style.overflowY = h > max ? 'auto' : 'hidden'; };
+    ta.addEventListener('input', () => { build.text = ta.value; saveBuild(); fitTa(); });
+    requestAnimationFrame(fitTa);
     const fileIn = el('input', { type: 'file', accept: 'image/*', style: 'display:none' });
     fileIn.addEventListener('change', () => { if (fileIn.files[0]) openCrop(fileIn.files[0]); fileIn.value = ''; });
     const ocrBar = el('div', { class: 'ocrbar' },
@@ -6264,10 +6274,18 @@ const PCC = (() => {
     const d = el('div', { class: 'detail' },
       el('div', { class: 'btnrow dtop', style: 'justify-content:space-between;align-items:center' },
         el('button', { class: 'back', 'data-act': 'back', text: '← 돌아가기' }),
-        el('span', { class: 'dsub' },
-          el('button', { class: 'btn ghost xs', text: '이미지 저장', title: '이 부품의 전체 스펙을 이미지 파일로 저장', onclick: () => partSpecImage(it, 'save') }),
-          (window.ClipboardItem && navigator.clipboard && navigator.clipboard.write && !isTouch) ? el('button', { class: 'btn ghost xs', text: '이미지 복사', title: '이 부품의 전체 스펙 이미지를 클립보드에 복사', onclick: () => partSpecImage(it, 'copy') }) : null,
-          el('button', { class: 'btn ghost xs', text: '링크 공유', title: '만료 없는 부품 상세 스펙 링크', onclick: () => partLink(it) }))),
+        // 1.2.2: 이미지 저장·복사·링크 공유를 '내보내기 ▾' 하나로 (누르면 바로 아래 펼침)
+        el('span', { class: 'dsub expmenu' }, (() => {
+          const menu = el('div', { class: 'expdrop', hidden: true });
+          const item = (t, title, fn) => el('button', { type: 'button', text: t, title, onclick: e => { e.stopPropagation(); menu.hidden = true; fn(); } });
+          menu.append(item('이미지 저장', '이 부품의 전체 스펙을 이미지 파일로 저장', () => partSpecImage(it, 'save')),
+            (window.ClipboardItem && navigator.clipboard && navigator.clipboard.write && !isTouch) ? item('이미지 복사', '이 부품의 전체 스펙 이미지를 클립보드에 복사', () => partSpecImage(it, 'copy')) : '',
+            item('링크 공유', '만료 없는 부품 상세 스펙 링크', () => partLink(it)));
+          const btn = el('button', { class: 'btn ghost xs', text: '내보내기 ▾', title: '이미지 저장·복사, 링크 공유' });
+          const away = e => { if (!e.composedPath().includes(wrap)) { menu.hidden = true; document.removeEventListener('pointerdown', away, true); } };
+          btn.addEventListener('click', e => { e.stopPropagation(); menu.hidden = !menu.hidden; if (!menu.hidden) document.addEventListener('pointerdown', away, true); });
+          const wrap = el('span', { style: 'position:relative;display:inline-block' }, btn, menu);
+          return wrap; })())),
       el('div', {}, el('span', { class: 'cat', text: it.cat })), el('h2', { text: it.name }));
     const mainBtns = el('div', { class: 'btnrow dmain' },
       el('button', { class: 'btn', text: '견적에 담기', onclick: () => addToBuild(it) }),
