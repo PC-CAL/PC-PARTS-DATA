@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기 (베타)
 // @namespace    https://github.com/PC-CAL/PC-PARTS-DATA/beta
-// @version      1.2.1.11
+// @version      1.2.1.13
 // @updateURL    https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @downloadURL  https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
@@ -3130,6 +3130,9 @@ const PCC = (() => {
       .panel.web .lcol .popts label:has(input:not([type=checkbox])) { display: grid; grid-template-columns: 1fr 72px 84px; align-items: center; gap: 8px; }
       .panel.web .lcol .popts label input:not([type=checkbox]) { width: 72px; box-sizing: border-box; }
       .panel.web .rcol { position: sticky; top: 16px; max-height: calc(100vh - 110px); overflow-y: auto; }
+      .panel.web .rcol.cards { background: none; border: none; border-radius: 0; display: flex; flex-direction: column; gap: 12px; padding-bottom: 2px; }
+      .panel.web .rcol.cards > * { background: #fff; border: 1px solid #e5e7eb !important; border-radius: 10px; margin: 0 !important; flex: none; }
+      .panel.web .rcol.cards > .sum { padding: 12px 14px !important; }
     }
     .panel, .notes, .detail { word-break: keep-all; overflow-wrap: break-word; }   /* 1.1.31: 한글 단어 중간에서 줄바꿈하지 않게 */
     input:focus, textarea:focus, select:focus { outline: 2px solid #375623; outline-offset: -1px; border-color: #375623; }
@@ -3302,6 +3305,8 @@ const PCC = (() => {
     .actrow .chk { display: inline-flex; flex: none; gap: 5px; align-items: center; font-size: 12px; color: #24292f; cursor: pointer; white-space: nowrap; } .actrow .chk input { width: auto; margin: 0; flex: none; } .actrow .linkbtn { flex: none; white-space: nowrap; } .actrow .savegrp { margin-left: auto; display: inline-flex; gap: 6px; align-items: center; }
     .linkbtn { background: none; border: none; padding: 2px 0; font-size: 12px; color: #57606a; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; } .linkbtn.on, .linkbtn:hover { color: #375623; }
     .seg.vseg { margin: 0; }
+    .btn.delsel:not(:disabled) { color: #cf222e; border-color: #cf222e; }
+    .btn.danger { background: #cf222e; border-color: #cf222e; color: #fff; }
     .actrow .savegrp { position: relative; } .savepop { position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; width: min(320px, 86vw); background: #fff; border: 1px solid #d0d7de; border-radius: 8px; padding: 8px; box-shadow: 0 6px 18px rgba(0,0,0,.15); } .savepop .savename { width: 100%; box-sizing: border-box; padding: 7px 8px; font-size: 14px; border: 1px solid #d0d7de; border-radius: 6px; }
     /* 1.2.2: 버튼 줄이 왼쪽에 몰리지 않게 크기·간격을 키우고 넓은 화면에서는 줄 전체를 씀 */
     .actrow { gap: 10px 18px; padding: 4px 0; } .actrow .seg.vseg button { padding: 7px 18px; font-size: 13px; }
@@ -4923,7 +4928,7 @@ const PCC = (() => {
     }
     if (!right.length) return;
     body.classList.add('splitbody');
-    body.replaceChildren(el('div', { class: 'layout-split' }, el('div', { class: 'lcol' }, controls, ...left), el('div', { class: 'rcol' }, ...right)));
+    body.replaceChildren(el('div', { class: 'layout-split' }, el('div', { class: 'lcol' }, controls, ...left), el('div', { class: 'rcol cards' }, ...right)));   // 1.2.2: 오른쪽 칸은 항목마다 카드로 나눔
   }
 
   // 검색 화면
@@ -5491,15 +5496,23 @@ const PCC = (() => {
     state.pick = (state.pick || []).filter(id => list.some(s => s.id === id));
     const cmpBtn = el('button', { class: 'btn sm', text: `선택한 견적 비교 (${state.pick.length})`,
       onclick: () => { if (state.pick.length >= 2) { state.compare = state.pick.slice(0, 4); render(); } } });
-    if (state.pick.length < 2) cmpBtn.disabled = true;
-    controls.replaceChildren(el('div', { class: 'btnrow', style: 'align-items:center' }, cmpBtn,
-      el('span', { class: 'hint', text: '2~4개를 골라 비교합니다. 가격은 지금 데이터로 다시 계산합니다.' })));
+    if (state.pick.length < 2 || state.pick.length > 4) cmpBtn.disabled = true;
+    // 1.2.2: 삭제는 견적마다 두 번 누르기 대신 — 고른 견적을 '선택한 견적 삭제'로 한꺼번에, 가운데 확인창
+    const delBtn = el('button', { class: 'btn ghost sm delsel', text: `선택한 견적 삭제 (${state.pick.length})`, onclick: () => {
+      const ids = state.pick.slice(), names = list.filter(s => ids.includes(s.id)).map(s => '· ' + s.name);
+      confirmBox('견적 삭제', `고른 견적 ${ids.length}개를 지울까요? 지운 견적은 되돌릴 수 없습니다.\n` + names.join('\n'), '삭제', () => {
+        storeSaved(loadSaved().filter(x => !ids.includes(x.id))); state.pick = []; render(); showToast(`견적 ${ids.length}개를 지웠습니다.`, 1500);
+      });
+    } });
+    if (!state.pick.length) delBtn.disabled = true;
+    controls.replaceChildren(el('div', { class: 'btnrow', style: 'align-items:center' }, cmpBtn, delBtn,
+      el('span', { class: 'hint', text: state.pick.length > 4 ? '비교는 4개까지입니다. 삭제는 고른 만큼 한 번에 지울 수 있습니다.' : '2~4개를 골라 비교합니다. 가격은 지금 데이터로 다시 계산합니다.' })));
     if (!list.length) { body.append(el('div', { class: 'msg', text: '저장한 견적이 없습니다.\n계산기 탭에서 부품을 찾은 뒤 "견적 저장"을 누르면 여기에 모입니다.' })); return; }
     list.forEach(s => {
       const st = buildStats(s.build);
       const chk = el('input', { type: 'checkbox' }); chk.checked = state.pick.includes(s.id);
       chk.addEventListener('change', () => {
-        if (chk.checked) { if (state.pick.length >= 4) { chk.checked = false; showToast('최대 4개까지 비교할 수 있습니다.', 1600); return; } state.pick.push(s.id); }
+        if (chk.checked) state.pick.push(s.id);   // 1.2.2: 삭제도 고른 견적으로 하므로 고르는 개수 제한은 없앰 (비교 버튼은 2~4개일 때만)
         else state.pick = state.pick.filter(x => x !== s.id);
         render();
       });
@@ -5516,20 +5529,22 @@ const PCC = (() => {
           ` · ${fmtDate(s.savedAt)} 저장`),
         el('div', { class: 'btnrow', style: 'margin-top:4px' },
           el('button', { class: 'btn ghost sm', text: '불러오기', onclick: () => loadIntoBuild(s) }),
-          /^https?:/.test(s.url) ? el('a', { class: 'info', href: s.url, target: '_blank', rel: 'noopener noreferrer', title: s.pageTitle || s.url, text: '판매 페이지' }) : null,
-          el('button', { class: 'info', style: 'margin-left:auto;color:#cf222e', text: '삭제', onclick: () => {
-            if (!confirmDelete(s)) return;
-            storeSaved(loadSaved().filter(x => x.id !== s.id)); state.pick = state.pick.filter(x => x !== s.id); render();
-          } }))));
+          /^https?:/.test(s.url) ? el('a', { class: 'info', href: s.url, target: '_blank', rel: 'noopener noreferrer', title: s.pageTitle || s.url, text: '판매 페이지' }) : null)));
     });
   }
-  // 삭제는 두 번 눌러야 지워짐 (실수 방지)
-  let delArmed = null;
-  function confirmDelete(s) {
-    if (delArmed === s.id) { delArmed = null; return true; }
-    delArmed = s.id; showToast(`"${s.name}"을(를) 지우려면 삭제를 한 번 더 누르세요.`, 2500);
-    setTimeout(() => { if (delArmed === s.id) delArmed = null; }, 3000);
-    return false;
+  // 1.2.2: 삭제 확인은 두 번 누르기(오른쪽 아래 안내) 대신 화면 가운데 확인창
+  function confirmBox(title, msg, okText, onOk) {
+    const old = root.querySelector('.notes-modal'); if (old) old.remove();
+    const close = () => { m.remove(); document.removeEventListener('keydown', key, true); };
+    const ok = () => { close(); onOk(); };
+    const key = e => { if (e.key === 'Escape') { e.preventDefault(); close(); } else if (e.key === 'Enter') { e.preventDefault(); ok(); } };
+    const okBtn = el('button', { class: 'btn sm danger', text: okText, onclick: ok });
+    const m = el('div', { class: 'notes-modal', onclick: e => { if (e.target === m) close(); } },
+      el('div', { class: 'notes-box', style: 'max-width:360px' },
+        el('div', { class: 'notes-hd' }, el('b', { text: title }), el('button', { class: 'x', text: '×', title: '닫기', onclick: close })),
+        el('div', { style: 'padding:4px 0 12px;line-height:1.5;white-space:pre-line;max-height:50vh;overflow-y:auto', text: msg }),
+        el('div', { class: 'btnrow', style: 'justify-content:flex-end' }, el('button', { class: 'btn ghost sm', text: '취소', onclick: close }), okBtn)));
+    panel.append(m); document.addEventListener('keydown', key, true); setTimeout(() => okBtn.focus(), 0);
   }
 
   function renderCompare(items) {
@@ -5957,8 +5972,7 @@ const PCC = (() => {
       v.weak.length ? el('div', { class: 'vl', text: '아쉬운 점: ' + v.weak.join(', ') }) : null,
       v.notes.length ? el('div', { class: 'vl', text: '참고: ' + v.notes.join(', ') }) : null) : null;
     return el('div', { class: 'sum scores', title: '시트 계산기와 같이 케이스를 뺀 부품의 평균 (10점 만점)' },
-      el('div', { class: 'sgrid2' }, tile('평균 성능', avg.perf), tile('평균 추천', avg.rec)),
-      el('div', { class: 'hint', style: 'margin-top:4px;text-align:center', text: '케이스를 뺀 부품의 평균 점수' }), vbox);
+      el('div', { class: 'sgrid2' }, tile('평균 성능', avg.perf), tile('평균 추천', avg.rec)), vbox);   // 1.2.2: '케이스를 뺀 부품의 평균 점수' 안내 줄은 뺌 (다 아는 내용)
   }
   // 1.2.0: 추천 점수 기준표 — ⓘ를 누르면 바로 아래에 펼침(터치 화면 포함), 견적에 쓰인 점수 단계는 진하게
   function recInfoBtn(used) {
