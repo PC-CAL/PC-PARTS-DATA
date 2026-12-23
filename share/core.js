@@ -244,7 +244,14 @@ const PCC = (() => {
     const notes = noteRows.filter(n => /^v\d{8}-\d+$/.test(n.ver) && n.kind !== '공지');
     // 공지: 분류가 '공지'인 줄 (버전 칸은 비워도 됨). 줄이 있는 동안 패널 위쪽에 표시
     const notice = noteRows.filter(n => n.kind === '공지' && n.text).map(n => ({ date: n.date, text: n.text }));
-    return { items, rules, price, notes, notice };
+    // 1.2.0: '감점 설명' 탭 → (분류|구분|문구) 설명 지도. 제품명이 적힌 줄이 우선, 빈칸이면 그 분류 전체
+    const explain = new Map();
+    if (raw['감점 설명']) for (const r of parseCsv(raw['감점 설명']).slice(2)) {
+      const cat = norm(r[0]), term = norm(r[1]), text = norm(r[2]), only = norm(r[3]), kind = norm(r[4]) === '가점' ? '가점' : '감점';
+      if (!cat || !term || !text) continue;
+      explain.set(cat + '|' + kind + '|' + term + (only ? '|' + only : ''), text);
+    }
+    return { items, rules, price, notes, notice, explain };
   }
 
   // 1.1.30: 제조사 필수 확인(brandReq) — 제조사·일반 단어·스펙을 뺀 '고유 모델 단어'가 4글자 이하이거나
@@ -512,6 +519,7 @@ const PCC = (() => {
       // XT, Ti, SUPER 같은 짧은 등급 표기는 제품을 가르는 핵심이라 무게를 크게 줌
       const tw = KEY_TOKENS.has(t) ? 9 : Math.min(t.length, 6) + (/\d/.test(t) ? 3 : 0); w += tw;
       if (hasTok(it, t)) hit += tw;
+      else if (/^[가-힣]{2,}$/.test(t) && (it.sq || (it.sq = it.search.replace(/\s+/g, ''))).includes(t)) hit += tw;   // 1.2.0: 붙여 쓴 한글(트윈엣지 ↔ 트윈 엣지)
       else if ((/\d/.test(t) || t.length >= 5) && stoks[i].length >= 3 && it.shape.includes(stoks[i])) hit += tw * 0.85;   // 모양 보정은 숫자가 섞였거나 긴 단어만
       else if (t.length >= 6 && /\d/.test(t) && ns.some(n => n.length >= 5 && near1(stoks[i], n))) hit += tw * 0.75;   // 글자 하나 더/덜 읽힘 (RC1I400N → RC1400N)
       else {   // 붙여 쓴 단어(MWE850, 게이밍X): 나눈 조각이 모두 제품명에 있으면 맞은 것으로
@@ -543,6 +551,8 @@ const PCC = (() => {
   // 원문에 그 제품의 제조사 이름(영문·한글 별명 포함)이 있는지
   const brandIn = (it, line) => { const l = String(line || '').toLowerCase().replace(/\s+/g, ''); return (it.brandKeys || []).some(b => b && l.includes(b)); };
   function matchLine(db, line) {
+    // 1.2.0: 칩셋 등급이 다음 단어와 붙은 표기 'RTX 5060 TiGAMING DUO' → '5060 Ti GAMING DUO'
+    line = String(line || '').replace(/(\d{4}\s?)(Ti|XTX|XT|GRE|SUPER)(?=[A-Za-z가-힣]{2})/g, '$1$2 ');
     const p = parseLine(expandShort(line));
     if (!p.text || p.text.length < 2) return null;
     const toks = tokenize(p.text), stoks = toks.map(shape);
@@ -581,6 +591,9 @@ const PCC = (() => {
       const dis = toks.map((t, i) => i).filter(i => cands.some(x => isDistinct(x.it.cat, toks[i]) && has(x.it, toks[i], i)));
       cands.forEach(x => { if (dis.some(i => isDistinct(x.it.cat, toks[i]) && !has(x.it, toks[i], i))) x.s -= 0.2; });
     }
+    // 1.2.0: 그래픽카드 칩셋 등급(Ti·SUPER·XT·XTX·GRE)이 원문에 없는데 후보에만 있으면 감점 (RTX 5060 게이밍 트리오 → 5060 Ti 방지)
+    { const lt = new Set(tokenize(p.line)); const lsq = String(p.line || '').toLowerCase().replace(/\s+/g, '');
+      cands.forEach(x => { if (x.it.cat === '그래픽카드' && x.it.nameToks.some(t => /^(ti|super|xt|xtx|gre)$/.test(t) && !lt.has(t) && !new RegExp('\\d' + t + '(?![a-z])').test(lsq))) x.s -= 0.3; }); }
     // 원문에 '패키지'가 있으면 튜닝램 패키지 제품을 우선
     if (/패키지/.test(p.line)) cands.forEach(x => { if (x.it.cat === 'RAM') x.s += isPkg(x.it) ? 0.05 : -0.05; });
     // 이름에 색상이 붙는 제품(파워·메인보드·램 등): 원문 색상과 같은 쪽을 우선
@@ -608,13 +621,14 @@ const PCC = (() => {
     }
     cands = cands.slice(0, 8);
     // 사진 속 글자 조각 같은 쓰레기 줄 거르기: 점수가 충분하고, 3글자 이상 단어가 실제로 하나 이상 맞아야 함
-    const hitTok = (it, t, i) => hasTok(it, t) || ((/\d/.test(t) || t.length >= 5) && stoks[i].length >= 3 && it.shape && it.shape.includes(stoks[i]));
-    const looseHit = it => toks.some((t, i) => t.length >= 3 && !GENERIC.has(t) && !BRANDS.has(t) && /[a-z가-힣]|\d{3}/.test(t) && hitTok(it, t, i));
+    const hitTok = (it, t, i) => hasTok(it, t) || (/^[가-힣]{2,}$/.test(t) && (it.sq || (it.sq = it.search.replace(/\s+/g, ''))).includes(t)) || ((/\d/.test(t) || t.length >= 5) && stoks[i].length >= 3 && it.shape && it.shape.includes(stoks[i]));
+    const looseHit = it => toks.some((t, i) => (t.length >= 3 || /^[가-힣]{2,}$/.test(t)) && !GENERIC.has(t) && !BRANDS.has(t) && /[a-z가-힣]|\d{3}/.test(t) && hitTok(it, t, i));
     // 1.1.30: 스펙만 나타내는 단어(650W, B650M, RTX 5070, 360 등)는 제품 확정 근거에서 뺌
     //   단, 원문에 제조사가 있고 제품명의 단어가 모두 적혀 있으면 확정 (GIGABYTE B650M K, 오쓰 X 쿨러마스터 BRONZE 650 등 모델명이 짧은 제품)
     const lineSq = String(p.line || '').toLowerCase().replace(/\s+/g, '');
     const fullName = it => brandIn(it, p.line) && it.nameToks.filter(t => t.length >= 2 && !/^(화이트|블랙|white|black)$/.test(t)).every(t => lineSq.includes(t) || (toEnglish(t) && lineSq.includes(toEnglish(t).replace(/\s+/g, ''))));
-    const strongHit = it => fullName(it) || toks.some((t, i) => t.length >= 3 && !GENERIC.has(t) && !BRANDS.has(t) && !isSpecTok(it.cat, t) && /[a-z가-힣]|\d{3}/.test(t) && hitTok(it, t, i));
+    const shortModel = it => brandIn(it, p.line) && toks.some(t => /^[a-z]{2}$/.test(t) && !/^(oc|pc|hd|tb|gb|mb|wi|bt|ex4)$/.test(t) && !GENERIC.has(t) && !BRANDS.has(t) && (it.words || (it.words = new Set(tokenize(it.search)))).has(t));   // 1.2.0: GALAX EX GAMER의 EX
+    const strongHit = it => fullName(it) || shortModel(it) || toks.some((t, i) => (t.length >= 3 || /^[가-힣]{2,}$/.test(t)) && !GENERIC.has(t) && !BRANDS.has(t) && !isSpecTok(it.cat, t) && /[a-z가-힣]|\d{3}/.test(t) && hitTok(it, t, i));
     // 짧은 모델명(D7, O11, H9 등 영문+숫자 2~3글자)은 제조사·부품 종류가 같이 적혀 있거나, 적힌 단어가 모두 제품명에 있을 때만 확실한 단어로 인정
     const shortHit = it => (p.cat || (toks.length >= 2 && toks.every(t => hasTok(it, t))) || lineBrands.some(b => it.search.includes(b) || (toEnglish(b) && toEnglish(b).split(' ').some(e => e && it.search.includes(e)))))
       && toks.some(t => /^(?=.*[a-z])(?=.*\d)[a-z0-9]{2,3}$/.test(t) && !isSpecTok(it.cat, t) && hasTok(it, t));
@@ -641,7 +655,28 @@ const PCC = (() => {
       const alt = cands.find(x => x.s >= cands[0].s - 0.1 && x.it.cat === cands[0].it.cat && (!x.it.brandReq || brandIn(x.it, p.line)) && strongHit(x.it));
       if (alt) { cands.splice(cands.indexOf(alt), 1); cands.unshift(alt); }
     }
+    // 1.2.0: 원문에 적힌 제조사와 1위 후보의 제조사가 다르면 확정하지 않음 (이엠텍 STORM X → ASUS DUAL 방지, 시트에 없는 제품일 가능성)
+    if (cands[0].it.cat === '그래픽카드' && tokenize(p.line).some(t => BRANDS.has(t) && !GENERIC.has(t)) && !brandIn(cands[0].it, p.line)) return { ...p, cands: [], weak: true, cat: p.cat || cands[0].it.cat, why: '시트에 없는 제품일 수 있음', picks };
+    // 1.2.0: 제조사가 안 적혔어도, 원문 단어를 모두 가진 제품이 한 제조사뿐이면 확정 (B850M GAMING X WIFI6E → GIGABYTE, MWE GOLD 850 V3 → 쿨러마스터)
+    //   다른 제조사 제품도 같은 단어를 다 가지면(DUAL, PRIME, B650M K 등) 지금처럼 '제조사 확인 필요'
+    if (cands[0].it.brandReq && !brandIn(cands[0].it, p.line)) {
+      const T = toks.filter(t => hasTok(cands[0].it, t));
+      const key = T.filter(t => !GENERIC.has(t) && !BRANDS.has(t) && !isSpecTok(cands[0].it.cat, t) && !/^\d+(gb|tb|w)?$/.test(t));
+      if (key.length && key.some(t => t.length >= 3)) {
+        const first = it => (it.name.split(/\s+/)[0] || '').toLowerCase();
+        const same = pool.filter(it => it.cat === cands[0].it.cat && T.every(t => hasTok(it, t)));
+        if (same.length && new Set(same.map(first)).size === 1) return { ...p, cands, cat: p.cat || cands[0].it.cat, check: true };
+      }
+    }
     if (cands[0].it.brandReq && !brandIn(cands[0].it, p.line)) return { ...p, cands: [], weak: true, cat: p.cat || cands[0].it.cat, why: '제조사 확인 필요', picks };
+    // 1.2.0: 그래픽카드·메인보드·파워를 제조사 없이 적었는데, 원문 단어를 다 가진 제품이 여러 제조사에 있으면 확정하지 않음
+    //   (예: 'RTX 5060 DUAL OC 8GB' → ASUS DUAL·PALIT DUAL 둘 다 해당 → '제조사 확인 필요')
+    if (NO_CHEAP.has(cands[0].it.cat) && !brandIn(cands[0].it, p.line) && !tokenize(p.line).some(t => BRANDS.has(t) && !GENERIC.has(t))) {
+      const T = toks.filter(t => hasTok(cands[0].it, t));
+      const first = it => (it.name.split(/\s+/)[0] || '').toLowerCase();
+      const same = pool.filter(it => it.cat === cands[0].it.cat && T.every(t => hasTok(it, t)));
+      if (new Set(same.map(first)).size > 1) return { ...p, cands: [], weak: true, cat: p.cat || cands[0].it.cat, why: '제조사 확인 필요', picks: cands.slice(0, 3).map(x => x.it) };
+    }
     // 1.1.30: 분류 이름 없이 적힌 줄에서 1위와 비슷한 점수의 다른 종류 부품이 있으면(ASUS TUF GAMING, MSI MAG 등) 보류
     if (!p.cat) { const o = cands.find(x => x.it.cat !== cands[0].it.cat); if (o && cands[0].s - o.s < 0.05) return { ...p, cands: [], weak: true, cat: '', why: '부품 종류 확인 필요', picks: [cands[0].it, o.it] }; }
     return { ...p, cands, cat: p.cat || (cands[0] && cands[0].it.cat) || '', check: bestS < 0.8 || !strongHit(cands[0].it) };   // 1.1.30: 규격 숫자만 맞은 경우도 확인 필요
@@ -665,7 +700,9 @@ const PCC = (() => {
     // 사진 속 글자 조각(예: "2205 2", "IS", "ot")은 버림: 의미 있는 단어가 하나도 없으면 조각으로 봄
     const meaningful = l => /[a-z]{3,}|[가-힣]{2,}|[a-z]+\d+|\d+[a-z]+/i.test(l);
     // 빈 줄은 칸 경계(§)로 남겨서 다른 칸의 줄과 이어 붙지 않게 함
-    const lines = String(text || '').split(/\r?\n|;/).map(l => l.trim()).map(l => (l === '' ? '§' : l))
+    // 1.2.0: SSD 속도 문구 '[순차읽기/쓰기 : 7400/6700 (MB/s)]'는 그 부분만 지움 (예전엔 '순차 읽기'가 든 줄을 통째로 버려 같은 줄의 SSD 이름까지 사라짐)
+    const SEQ_RW = /[\[(]?\s*순차\s*(읽기|쓰기)(\s*\/\s*(읽기|쓰기))?\s*[:：]?\s*[\d,.]+\s*(MB\/?s)?(\s*\/\s*[\d,.]+)?\s*(\(?\s*MB\/?s\s*\)?)?\s*[\])]?/gi;
+    const lines = String(text || '').split(/\r?\n|;/).map(l => l.replace(SEQ_RW, ' ').replace(/\s{2,}/g, ' ').trim()).map(l => (l === '' ? '§' : l))
       .filter(l => l === '§' || (l.length >= 2 && !isSummary(l) && (meaningful(l) || /^-{3,}$/.test(l))));
     // "메모리", "저장장치" 같은 칸 제목만 있는 줄은 다음 제품의 분류 힌트로 씀
     const HEAD = [['시스템팬', /^(시스템\s*(팬|쿨러)|케이스\s*팬|쿨링\s*팬|팬|fans?)$/i], ['CPU쿨러', /^(cpu\s*)?쿨러$|^cooler$/i], ['CPU', /^(cpu|프로세서)$/i], ['메인보드', /^(메인\s*보드|마더\s*보드|m\/b)$/i], ['RAM', /^(ram|램|메모리)$/i],
@@ -1004,6 +1041,57 @@ const PCC = (() => {
     const avg = key => { const v = rs.map(r => scoreNum(r.it[key])).filter(x => x !== null); return v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length * 100) / 100 : null; };
     return { perf: avg('perf'), rec: avg('rec'), n: rs.length };
   }
+
+  // 1.2.0: 가점·감점 항목 설명 — [{t: 문구, d: 설명}] (설명이 없거나 문구와 같으면 d는 빈칸)
+  function explainItems(db, it, kind) {
+    const v = String((kind === '가점' ? it.plus : it.minus) || '');
+    if (!v || /^\s*(없음|-)\s*$/.test(v)) return [];
+    const ex = (db && db.explain) || new Map();
+    return v.split(',').map(t => t.trim()).filter(t => t && !/^(없음|-)$/.test(t)).map(t => {
+      const d = ex.get(it.cat + '|' + kind + '|' + t + '|' + it.name) || ex.get(it.cat + '|' + kind + '|' + t) || '';
+      return { t, d: d && d !== t ? d : '' };
+    });
+  }
+  // 1.2.0: 구성 안내 (평균 추천 아래) — 부품별 추천 점수(0·2·4·6·8·10)로 3단계
+  //   바로 이륙: 평균 6.0↑ + 0·2점 없음 + 4점 2개까지, 또는 평균 7.0↑ + 0점 없음 (특가 완본체 분석: 업체 완본체의 4점 부품은 흔함 — 파워 약 80%)
+  //   가격 보고 판단: 평균 5.0↑ + 0점 없음 + 2점 1개까지 / 구성 변경 권장: 그 외
+  //   RTX 5070·RX 9070 GRE 이상 그래픽카드에 디램리스 SSD면 바로 이륙 불가 (상위 구성에서는 디램리스가 약점)
+  const VERDICT = {
+    go: ['바로 이륙', '구성 변경 없이 바로 구매해도 좋음'],
+    ok: ['가격 보고 판단', '아쉬운 부품 있음, 가격이 괜찮다면 버릴 수준은 아님'],
+    change: ['구성 변경 권장', '아쉬운 부품 많음, 가격이 싸더라도 부품 교체 권장']
+  };
+  const CAT_SHORT = { 'RAM': '램', '파워서플라이': '파워', 'CPU쿨러': '쿨러' };
+  function buildVerdict(rows) {
+    const rs = rows.filter(r => r.it && r.it.cat !== '케이스').map(r => ({ it: r.it, v: scoreNum(r.it.rec) })).filter(x => x.v !== null);
+    if (!rs.length) return null;
+    const avg = averageScores(rows).rec;
+    const n = k => rs.filter(x => x.v === k).length, n0 = n(0), n2 = n(2), n4 = n(4);
+    const gpu = rs.find(x => x.it.cat === '그래픽카드');
+    const chip = gpu ? String(spec(gpu.it, '칩셋') || gpu.it.name) : '';
+    const hiGpu = /(^|\D)50(70|80|90)(\D|$)|RX\s*9070/i.test(chip);
+    const dl = rs.filter(x => x.it.cat === 'SSD' && /HMB|없음/i.test(spec(x.it, '디램 스펙')));
+    const dlWeak = hiGpu && dl.length > 0;
+    const goOk = (avg >= 6 && n0 === 0 && n2 === 0 && n4 <= 2) || (avg >= 7 && n0 === 0);
+    const tier = goOk && !dlWeak ? 'go' : (goOk || (avg >= 5 && n0 === 0 && n2 <= 1)) ? 'ok' : 'change';
+    const why = it => { const m = String(it.minus || '').split(',').map(t => t.trim()).find(t => t && !/^(없음|-)$/.test(t)); return m || ''; };
+    const label = x => `${CAT_SHORT[x.it.cat] || x.it.cat} ${x.v}점` + (why(x.it) ? `(${why(x.it)})` : '');
+    const weak = tier === 'go' ? [] : rs.filter(x => x.v <= 4 && x.v > 0).sort((a, b) => a.v - b.v).map(label);
+    const notes = tier === 'go' ? rs.filter(x => x.v === 2).map(label) : [];
+    const zero = rs.filter(x => x.v === 0).map(x => CAT_SHORT[x.it.cat] || x.it.cat);
+    if (dlWeak) weak.push('상위 그래픽카드 구성에 디램리스 SSD — 디램 SSD 교체 권장');
+    return { tier, title: VERDICT[tier][0], text: VERDICT[tier][1], weak, notes, zero: [...new Set(zero)], avg };
+  }
+  // 1.2.0: 추천 점수 기준 (10~0, 사용자 확정 문구) — 기준표·ⓘ 팝오버에 씀
+  const REC_GUIDE = [
+    [10, '단점이 없거나 무시할 만하며, 메리트 큼'],
+    [8, '약간의 단점이 있지만 장점이 더 큼'],
+    [6, '눈에 띄는 장점도 큰 단점도 없는 무난한 제품'],
+    [4, '뚜렷한 단점이 있어 이를 감수할 필요가 있음'],
+    [2, '단점이 커서 구매 목적이 확실한 경우에만 고려'],
+    [0, '안전이나 성능 관련 이슈가 있어, 아주 특수한 상황이 아니면 구매하지 말 것']
+  ];
+  const recGuideOf = v => { const n = typeof v === 'number' ? v : scoreNum(v); if (n === null) return ''; const g = REC_GUIDE.find(([k]) => n >= k - 0.0001) || REC_GUIDE[REC_GUIDE.length - 1]; return g[1]; };
 
   // 그래픽카드 칩셋 순서: NVIDIA와 AMD를 따로 줄 세움 (섞지 않음). 새 칩셋이 나오면 여기에 추가
   const GPU_CHIP_ORDER = {
@@ -2507,6 +2595,6 @@ const PCC = (() => {
     for (let i = 0; i < 5; i++) { s = A[n % 62] + s; n = Math.floor(n / 62); }
     return s + A[h2 % 62];
   }
-  return { fanCount, fanUnits, fanBundles, fanUni, fanSize, caseFanSlots, caseFanPlaces, fanPosSplit, radInfo, FAN_POS, compareRows, partId, specPairsFor, ramCapText, SPEC_KEYS, BIOS_MARK, SHEET_ID, SUMMARY_TAB, PARTS, GPU_CHIP_ORDER, gpuChipRank, pkgSticks, sticksFor, FIELD_META, rankOf, ramCapView, coolerSocketOk, m2Heatsinks, laneClass, chipRank, LANE_ORDER, askSpec, averageScores, checkBuild, psuCalc, caseKeepOf, psuTier, psuWatt, gpuPsuRec, PSU_W, mbForm, isPkg, ramPack, PKG_STICKS, cpuSocket, radFits, psuEps, psuPcie, fetchAll, buildDb, search, parseCsv, num, matchText, matchLine, parseLine, looksLikePart, wordsToText };
+  return { explainItems, buildVerdict, VERDICT, REC_GUIDE, recGuideOf, fanCount, fanUnits, fanBundles, fanUni, fanSize, caseFanSlots, caseFanPlaces, fanPosSplit, radInfo, FAN_POS, compareRows, partId, specPairsFor, ramCapText, SPEC_KEYS, BIOS_MARK, SHEET_ID, SUMMARY_TAB, PARTS, GPU_CHIP_ORDER, gpuChipRank, pkgSticks, sticksFor, FIELD_META, rankOf, ramCapView, coolerSocketOk, m2Heatsinks, laneClass, chipRank, LANE_ORDER, askSpec, averageScores, checkBuild, psuCalc, caseKeepOf, psuTier, psuWatt, gpuPsuRec, PSU_W, mbForm, isPkg, ramPack, PKG_STICKS, cpuSocket, radFits, psuEps, psuPcie, fetchAll, buildDb, search, parseCsv, num, matchText, matchLine, parseLine, looksLikePart, wordsToText };
 })();
 
