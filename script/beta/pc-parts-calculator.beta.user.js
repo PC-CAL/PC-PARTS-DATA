@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기 (베타)
 // @namespace    https://github.com/PC-CAL/PC-PARTS-DATA/beta
-// @version      1.2.1.19
+// @version      1.2.1.22
 // @updateURL    https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @downloadURL  https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
@@ -2687,7 +2687,17 @@ const PCC = (() => {
     };
     row('최저가', items.map(minP), { dir: 'min', score: v => (v == null ? null : Number(v)) }, (p, i) => (p == null ? '가격 없음' : wonF(p) + (optOf(i) ? ` (${optOf(i)})` : items[i].prices.length > 1 ? '~' : '')));
     if (items[0].cat !== '케이스') { row('성능 점수', items.map(it => it.perf), { dir: 'max', score: v => (v == null || v === '' ? null : parseFloat(v)) }); row('추천 점수', items.map(it => it.rec), { dir: 'max', score: v => (v == null || v === '' ? null : parseFloat(v)) }); }
-    row('이슈', items.map(it => it.issue || '없음')); row('가점 요소', items.map(it => it.plus || '없음')); row('감점 요소', items.map(it => it.minus || '없음'));
+    // 1.2.2: 이슈·가점·감점은 항목 단위로 비교 — 모든 제품에 같은 항목(예: '1차 콘덴서 대만제', 8핀 케이블 2개(Y자·독립 무관))은 강조하지 않고, 다른 항목만 parts[i][j].u로 표시
+    const listRow = (label, vals) => {
+      const split = v => String(v || '').split(/,\s*(?![^()]*\))/).map(t => t.trim()).filter(t => t && !/^(없음|-)$/.test(t));
+      const norm = t => t.replace(/\s+/g, '').replace(/Y자|독립/g, '').toLowerCase();
+      const lists = vals.map(split), sets = lists.map(l => new Set(l.map(norm)));
+      const parts = lists.map(l => l.map(t => ({ t, u: items.length > 1 && !sets.every(st => st.has(norm(t))) })));
+      const differ = parts.some(p => p.some(x => x.u)) || new Set(sets.map(st => st.size)).size > 1;
+      if (onlyDiff && !differ) return;
+      out.push({ label, txt: lists.map(l => l.length ? l.join(', ') : '없음'), differ, best: new Set(), parts, list: true });
+    };
+    listRow('이슈', items.map(it => it.issue)); listRow('가점 요소', items.map(it => it.plus)); listRow('감점 요소', items.map(it => it.minus));
     // 스펙 줄: 상세 스펙 '전체 항목'과 같은 정리본 (검색용으로만 만든 중복 항목은 빼고, 합친 칸은 나눈 항목으로, 1.1.21~)
     //   최고값 표시는 원래 값으로 계산 (정리본은 '8레이어'처럼 단위가 붙음)
     const pairs = items.map(it => specPairsBody(it, {}, true)), heads = [];
@@ -2695,7 +2705,12 @@ const PCC = (() => {
     heads.forEach(h => {
       const meta = FIELD_META[h], vals = pairs.map(ps => { const x = ps.find(([k]) => k === h); return x && x[1] !== '-' ? x[1] : ''; });
       const raw = items.map(it => allOf(it, h));
-      row(h, vals, meta && meta.type === 'rank' ? { dir: 'max', score: (v, i) => rankOf(h, raw[i]) } : null);
+      // 1.2.2: AS 기간(길수록)·12V-2x6 케이블(출력 W 클수록)도 가장 좋은 값 초록
+      const extra = { 'AS 기간': v => { const t = String(v || ''), y = t.match(/(\d+(?:\.\d+)?)\s*년/), m = t.match(/(\d+)\s*개월/); return y ? Number(y[1]) : m ? Number(m[1]) / 12 : null; },
+        '모듈러 여부': v => { const t = String(v || ''); return /풀/.test(t) ? 2 : /세미/.test(t) ? 1 : /일체|일반|논모듈러/.test(t) ? 0 : null; },   // 일반(일체형) < 세미 < 풀
+        '12V-2x6 케이블': v => { const t = String(v || ''); if (/없음|별매/.test(t)) return 0; const w = t.match(/(\d+)\s*W/i); return w ? Number(w[1]) : null; } }[h];
+      row(h, vals, meta && meta.type === 'rank' ? { dir: 'max', score: (v, i) => rankOf(h, raw[i]) } : extra ? { dir: 'max', score: (v, i) => { const x = extra(v); return x != null ? x : extra(raw[i]); } } : null);
+      if (/^(유통사|Cybenetics 리포트)$/.test(h) && out.length && out[out.length - 1].label === h) out[out.length - 1].differ = false;   // 1.2.2: 제품마다 당연히 다른 항목은 강조 안 함
     });
     return out;
   }
@@ -3266,7 +3281,11 @@ const PCC = (() => {
     table.cmp tr:first-child th { background: #e2efda; font-size: 13px; } table.cmp th:first-child { width: 84px; background: #f6f8fa; }
     table.cmp td.diff .cn { font-weight: 700; } table.cmp .cs { color: #57606a; margin-top: 2px; } table.cmp .cp + .cp { margin-top: 6px; }
     table.cmp tr.sumr td { font-weight: 600; } table.cmp td.best { background: #dafbe1; color: #1a7f37; }
-    table.cmp tr.drow td { font-weight: 600; } table.cmp tr.drow td:not(.best), table.cmp tr.drow th { background: #fff8e1; }   /* 1.1.31: 제품마다 다른 줄은 연한 노랑 */
+    table.cmp tr.drow td { font-weight: 600; } table.cmp tr.drow th { background: #fff4cc; box-shadow: inset 3px 0 0 #e3b341; }   /* 1.2.2: 다른 줄은 이름 칸만 노랑(왼쪽 선) + 값 굵게 — 표 전체가 노랗지 않게 */
+    table.cmp td.plist { font-weight: 400 !important; } table.cmp td.plist .cm { color: #6b7280; } table.cmp td.plist .uq { font-weight: 700; border-radius: 3px; padding: 0 1px 0 3px; }
+    table.cmp td.pl-minus .uq { background: #fde8e8; color: #8b1a1a; } table.cmp td.pl-plus .uq { background: #e3f2dc; color: #2d5016; }
+    table.cmp tr:not(.drow) td:not(.best):not(.plist) { color: #6b7280; }   /* 1.2.2: 같은 값 줄은 회색으로 낮춤 */
+    table.cmp .replink { color: #375623; font-weight: 600; } table.cmp .clab { color: #6b7280; font-weight: 400; }
     table.cmp tr:first-child th:has(.btn) { padding-bottom: 40px; padding-right: 26px; } table.cmp tr:first-child th .x { position: absolute; top: 6px; right: 6px; }
     table.cmp td.iss-none { color: #8c959f; font-weight: 400 !important; } table.cmp td.iss-yes { color: #cf222e; } table.cmp td.diff:not(.best) { background: #fff8e1; } table.cmp tr:first-child th .btn { position: absolute; left: 8px; bottom: 8px; margin: 0 !important; }   /* 견적에 담기 버튼 높이 맞춤 */ table.cmp tr:first-child th a { color: #1a7f37; font-weight: 700; } table.cmp th .x { border: none; background: none; color: #8c959f; cursor: pointer; padding: 0 2px; } .cmpwrap + .cmpwrap { margin-top: 14px; }
     .answer { padding: 12px; background: #f6f8fa; border-bottom: 1px solid #e5e7eb; }
@@ -5383,6 +5402,13 @@ const PCC = (() => {
     l = l.includes(k) ? l.filter(x => x !== k) : [...l, k].slice(-PCMP_MAX);
     GM_setValue(PCMP_KEY, l);
   }
+  // 1.2.2: 비교표 칸 내용 — 리포트 주소는 '리포트 보기 ↗', 콘덴서는 1차·2차 줄을 나누고 '1차:'·'2차:'는 회색
+  function cmpCell(label, v) {
+    const t = String(v == null ? '' : v);
+    if (/리포트$/.test(label) && /^https?:\/\//.test(t)) return [el('a', { class: 'replink', href: t, target: '_blank', rel: 'noopener noreferrer', title: t, text: '리포트 보기 ↗' })];
+    if (label === '콘덴서' && /\d차\s*:/.test(t)) return t.split(/,\s*(?=\d차\s*:)/).map(part => { const m = part.match(/^(\d차\s*:)\s*(.*)$/); return el('div', {}, m ? el('span', { class: 'clab', text: m[1] + ' ' }) : '', m ? m[2] : part); });
+    return [slotLines(label, t)];
+  }
   function partCmpTable(items, onlyDiff) {
     const t = el('table', { class: 'cmp' });
     t.append(el('tr', {}, el('th', { text: items[0].cat }), ...items.map(it => el('th', {},
@@ -5390,7 +5416,7 @@ const PCC = (() => {
       el('button', { class: 'x', text: '×', title: '비교에서 빼기', onclick: () => { togglePartCmp(it); render(); } }),
       el('div', {}, el('button', { class: 'btn ghost sm', style: 'margin-top:4px', text: '견적에 담기', onclick: () => addQuiet(it) }))))));
     for (const r of PCC.compareRows(items, onlyDiff))   // 비교표 내용은 core.js 공용 (공유 페이지와 같음)
-      t.append(el('tr', { class: r.differ ? 'drow' : '' }, r.label === '추천 점수' ? el('th', {}, r.label + ' ', recInfoBtn(new Set(items.map(it => PCC.recGuideOf(it.rec))))) : el('th', { text: r.label }), ...r.txt.map((v, i) => el('td', { class: [r.best.has(i) ? 'best' : '', r.label === '이슈' ? (/^\s*(없음|-)?\s*$/.test(String(v || '')) ? 'iss-none' : 'iss-yes') : ''].filter(Boolean).join(' '), style: slotStyle(r.label), text: slotLines(r.label, v) }))));   // 1.1.31: 이슈 '없음'은 옅게, 있으면 빨강
+      t.append(el('tr', { class: r.differ ? 'drow' : '' }, r.label === '추천 점수' ? el('th', {}, r.label + ' ', recInfoBtn(new Set(items.map(it => PCC.recGuideOf(it.rec))))) : el('th', { text: r.label }), ...r.txt.map((v, i) => r.parts ? el('td', { class: ['plist', r.label === '가점 요소' ? 'pl-plus' : 'pl-minus', r.parts[i].length ? '' : 'iss-none'].filter(Boolean).join(' ') }, ...(r.parts[i].length ? r.parts[i].flatMap((x, j) => [j ? ', ' : '', el('span', { class: x.u ? 'uq' : 'cm', text: x.t })]) : ['없음'])) : el('td', { class: [r.best.has(i) ? 'best' : ''].filter(Boolean).join(' '), style: slotStyle(r.label) }, ...cmpCell(r.label, v)))));   // 1.1.31: 이슈 '없음'은 옅게, 있으면 빨강
     return t;
   }
   // 1.2.0: 파워 계산 '부품 바로 담기'·부품 비교 검색창을 부품 검색 탭과 같은 모양으로 (돋보기·지우기 × + 5×2 분류 칸)
@@ -5442,7 +5468,7 @@ const PCC = (() => {
       items.length > 1 && window.ClipboardItem && navigator.clipboard && navigator.clipboard.write && !isTouch ? el('button', { class: 'btn ghost sm', text: '이미지 복사', onclick: () => compareImage(items, 'copy') }) : null,
       items.length > 1 ? el('button', { class: 'btn ghost sm', text: '링크로 공유', title: '만료 없는 비교표 링크', onclick: () => compareLink(items) }) : null,
       items.length > 1 ? el('label', { style: 'display:inline-flex;align-items:center;gap:4px;white-space:nowrap;color:#1f2328;font-size:12px;cursor:pointer' }, chk, '다른 항목만') : null,   // 1.1.31: 일반 글자색
-      el('span', { class: 'hint', text: '초록색: 등급·점수·가격이 가장 좋은 값 · 노란 줄: 제품마다 다른 항목' })));
+      el('span', { class: 'hint', text: '초록색: 등급·점수·가격이 가장 좋은 값 · 노란 표시: 제품마다 다른 항목 (가점·감점·이슈는 다른 항목만)' })));
     if (items.length < 2) {
       body.append(el('div', { class: 'msg', text: (items.length ? `지금 ${items.length}개를 담았습니다. ` : '') + '위 검색창에서 부품을 찾아 "비교에 담기"를 누르세요. 2개 이상 담으면 스펙을 나란히 비교합니다. (최대 ' + PCMP_MAX + '개)' }));
       if (items.length) body.append(el('div', { class: 'cmpwrap' }, partCmpTable(items, false)));
