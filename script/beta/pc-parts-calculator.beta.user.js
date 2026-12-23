@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기 (베타)
 // @namespace    https://github.com/PC-CAL/PC-PARTS-DATA/beta
-// @version      1.2.1.18
+// @version      1.2.1.19
 // @updateURL    https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @downloadURL  https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
@@ -3318,6 +3318,17 @@ const PCC = (() => {
     textarea { padding-bottom: 10px; }
     .expdrop { position: absolute; right: 0; top: calc(100% + 4px); z-index: 30; min-width: 120px; display: flex; flex-direction: column; background: #fff; border: 1px solid #d0d7de; border-radius: 8px; box-shadow: 0 6px 18px rgba(0,0,0,.15); padding: 4px; } .expdrop[hidden] { display: none; }
     .expdrop button { border: none; background: none; text-align: left; padding: 7px 10px; font-size: 13px; border-radius: 6px; cursor: pointer; color: #24292f; font-family: inherit; white-space: nowrap; } .expdrop button:hover { background: #eef6ea; color: #375623; }
+    .evsec { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .evwrap { display: flex; flex-direction: column; gap: 12px; margin: 4px 0 8px; }
+    .evh { font-size: 12px; font-weight: 700; color: #57606a; margin-bottom: 6px; }
+    .evnone { font-size: 13px; color: #9ca3af; padding-left: 2px; }
+    .evb { border-left: 3px solid #d0d7de; background: #f6f8fa; border-radius: 0 6px 6px 0; padding: 7px 10px; font-size: 13px; line-height: 1.45; }
+    .evb + .evb { margin-top: 9px; }
+    .evb.plus { border-left-color: #4b7a2a; background: #f1f7ec; } .evb.minus { border-left-color: #cf222e; background: #fff1f0; } .evb.issue { border-left-color: #d4760b; background: #fff6e8; }
+    .evb .evt { font-weight: 700; display: flex; gap: 6px; align-items: baseline; } .evb .evm { flex: none; width: 10px; }
+    .evb.plus .evm { color: #375623; } .evb.minus .evm { color: #cf222e; } .evb.issue .evm { color: #b35900; }
+    .evb.hasd { cursor: pointer; } .evb .evc { margin-left: auto; font-size: 11px; color: #8c959f; font-weight: 400; transition: transform .15s; } .evb.open .evc { transform: rotate(180deg); }
+    .evb .evd { display: none; margin-top: 3px; padding-left: 16px; font-size: 12px; color: #57606a; font-weight: 400; } .evb.open .evd { display: block; }
     .btn.danger { background: #cf222e; border-color: #cf222e; color: #fff; }
     .actrow .savegrp { position: relative; } .savepop { position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; width: min(320px, 86vw); background: #fff; border: 1px solid #d0d7de; border-radius: 8px; padding: 8px; box-shadow: 0 6px 18px rgba(0,0,0,.15); } .savepop .savename { width: 100%; box-sizing: border-box; padding: 7px 8px; font-size: 14px; border: 1px solid #d0d7de; border-radius: 6px; }
     /* 1.2.2: 버튼 줄이 왼쪽에 몰리지 않게 크기·간격을 키우고 넓은 화면에서는 줄 전체를 씀 */
@@ -6332,14 +6343,34 @@ const PCC = (() => {
     // 평가·스펙은 비어 있거나 '없음'이어도 항목을 모두 보여줌 (어떤 항목이 빠졌는지 보이게)
     const evals = [['이슈', it.issue], ['가점 요소', it.plus], ['감점 요소', it.minus]];
     // 1.2.0: 가점·감점은 항목마다 쉬운 설명을 작은 글씨로 ('감점 설명' 탭)
-    { d.append(el('div', { class: 'sec', text: '평가' })); const t = el('table', {});
-      evals.forEach(([k, v]) => {
+    // 1.2.2: 평가는 표에서 빼서 폭 전체 사용 — 소제목 아래 항목마다 블록(가점 초록·감점 빨강·이슈 주황 왼쪽 선),
+    //   설명은 기본 접힘(항목을 누르면 그 항목만, 오른쪽 위 '설명 모두 보기'로 한꺼번에), '없음'은 옅은 회색
+    { const groups = evals.map(([k, v]) => {
         const kind = k === '가점 요소' ? '가점' : k === '감점 요소' ? '감점' : '';
-        const items = kind ? PCC.explainItems(db, it, kind) : [];
-        const td = items.length ? el('td', {}, ...items.map(x => el('div', { class: 'exitem' }, el('div', { text: x.t }), x.d ? el('div', { class: 'whyline', style: 'margin-left:0', text: x.d }) : null))) : el('td', { text: v || '없음' });
-        t.append(el('tr', {}, el('th', { text: k }), td));
+        let items = kind ? PCC.explainItems(db, it, kind) : [];
+        if (!items.length) items = String(v || '').split(',').map(t => t.trim()).filter(t => t && !/^(없음|-)$/.test(t)).map(t => ({ t, d: '' }));
+        return { k, cls: kind === '가점' ? 'plus' : kind === '감점' ? 'minus' : 'issue', mark: kind === '가점' ? '+' : kind === '감점' ? '−' : '!', items };
       });
-      d.append(t); }
+      const hasDesc = groups.some(g => g.items.some(x => x.d));
+      const blocks = [];
+      const allBtn = hasDesc ? el('button', { class: 'linkbtn', text: state.evalOpen ? '설명 모두 접기' : '설명 모두 보기', onclick: () => {
+        state.evalOpen = !state.evalOpen; allBtn.textContent = state.evalOpen ? '설명 모두 접기' : '설명 모두 보기';
+        blocks.forEach(b => b.classList.toggle('open', !!state.evalOpen)); } }) : null;
+      d.append(el('div', { class: 'sec evsec' }, el('span', { text: '평가' }), allBtn));
+      const wrap = el('div', { class: 'evwrap' });
+      groups.forEach(g => {
+        const box = el('div', { class: 'evg' }, el('div', { class: 'evh', text: g.k }));
+        if (!g.items.length) box.append(el('div', { class: 'evnone', text: '없음' }));
+        g.items.forEach(x => {
+          const b = el('div', { class: 'evb ' + g.cls + (x.d ? ' hasd' : '') + (x.d && state.evalOpen ? ' open' : '') },
+            el('div', { class: 'evt' }, el('span', { class: 'evm', text: g.mark }), x.t, x.d ? el('span', { class: 'evc', text: '▾' }) : null),
+            x.d ? el('div', { class: 'evd', text: x.d }) : null);
+          if (x.d) { b.title = '눌러서 설명 보기/접기'; b.addEventListener('click', () => b.classList.toggle('open')); blocks.push(b); }
+          box.append(b);
+        });
+        wrap.append(box);
+      });
+      d.append(wrap); }
     if (it.note) d.append(el('div', { class: 'sec', text: '주의사항' }), el('div', { class: 'note', text: it.note }));
     // 스펙: 견적 공유 '전체 항목'과 같은 정리본 (시트 원래 칸 + 새 정보를 주는 검색용 항목만, 합친 칸은 나눈 항목으로). 검색 조건은 그대로 모든 항목 사용 (1.1.21~)
     const specRows = PCC.specPairsFor(it, {}, true).slice(3);
