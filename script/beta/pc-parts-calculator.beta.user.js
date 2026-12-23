@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기 (베타)
 // @namespace    https://github.com/PC-CAL/PC-PARTS-DATA/beta
-// @version      1.2.1.24
+// @version      1.2.1.25
 // @updateURL    https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @downloadURL  https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
@@ -334,8 +334,11 @@ const PCC = (() => {
         for (const c of b.parts) {
           const name = c.name;
           if (!items.some(x => x.cat === c.cat && x.name === name)) {
-            const sp = (c.specs || []).map(x => x.slice());
-            const it = { cat: c.cat, name, alias: '', allSpecs: sp, specs: sp, perf: c.perf, rec: c.rec, issue: c.issue, plus: c.plus, minus: c.minus,
+            // 1.2.2: like = 시트에 있는 같은 모델 — 스펙·점수·가감점을 그대로 가져옴 (일반 모델과 통일)
+            const src = c.like ? items.find(x => x.cat === c.cat && x.name === c.like) : null;
+            const sp = src ? (src.allSpecs || src.specs).map(x => x.slice()) : (c.specs || []).map(x => x.slice());
+            const it = { cat: c.cat, name, alias: '', allSpecs: sp, specs: src ? src.specs.map(x => x.slice()) : sp, perf: src ? src.perf : c.perf, rec: src ? src.rec : c.rec,
+              issue: src ? src.issue : c.issue, plus: src ? src.plus : c.plus, minus: src ? src.minus : c.minus,
               note: `${host.name}에 동봉 (가격은 ${b.host}에 포함)`, link: host.link, warranty: '', prices: [{ opt: '', price: 0, bundled: true }],
               bundleOf: host.name, bundleHost: b.host, noFans: !!c.noFans, derived: new Set() };
             it.search = name.toLowerCase(); it.nameToks = name.toLowerCase().split(/\s+/).filter(t => t.length > 1);
@@ -1124,8 +1127,9 @@ const PCC = (() => {
     { host: '케이스', re: /NR200P\s*MAX/i,
       parts: [{ cat: 'CPU쿨러', name: '쿨러마스터 280mm 수랭 쿨러 (NR200P MAX 케이스 동봉)', perf: '', rec: '', plus: '케이스 상단에 미리 장착', minus: '', issue: '없음',
                 specs: [['분류', '수랭'], ['라디 크기', '280mm'], ['팬 사양', '140mm*2']] },
-              { cat: '파워서플라이', name: '쿨러마스터 V850 SFX Gold 850W (NR200P MAX 케이스 동봉)', perf: '', rec: '', plus: '80PLUS 골드, SFX', minus: '', issue: '없음',
-                specs: [['정격 출력', '850W'], ['80PLUS', '골드'], ['규격', 'SFX']] }] }
+              // 1.2.2: 시트의 일반 모델(쿨러마스터 V SFX Gold 850 ATX3.1)과 통일 — 스펙·점수·가감점을 그 행에서 가져옴 (없으면 아래 기본값)
+              { cat: '파워서플라이', name: '쿨러마스터 V SFX Gold 850 (NR200P MAX 케이스 동봉)', like: '쿨러마스터 V SFX Gold 850 ATX3.1', perf: '', rec: '', plus: '80PLUS 골드, SFX', minus: '', issue: '없음',
+                specs: [['정격 출력', '850W'], ['80PLUS 인증', '골드'], ['80PLUS 등급', '골드'], ['규격', 'SFX']] }] }
   ];
   // M.2 칸 읽기: '5.0 1개, 4.0 2개' / '5.0 x4 1개, 4.0 x2 1개' / '1번 5.0 x4, 2번 4.0 x2(SATA)' 모두 → [{gen, lanes, sata}]
   //   (SATA) = 그 슬롯이 M.2 SATA SSD도 지원 (12/10 시트 표기)
@@ -1643,7 +1647,7 @@ const PCC = (() => {
         const other = rows.filter(r => r.it && r.it.cat === cat && !r.it.bundleOf).map(r => r.it.name);
         if (other.length) add('note', `${host.cat}에 ${word}가 동봉돼 있음`, `${host.name}에는 ${inc.slice(cat.length + 1)}이(가) 포함돼 있어 ${other.join(', ')}은(는) 따로 사지 않아도 됩니다.`);
         else if (host.cat === '메인보드') add('note', '메인보드 동봉 쿨러 사용', '동봉 쿨러는 스펙 정보가 없어 케이스 라디에이터 장착·램 간섭은 확인하지 못합니다. 360mm 라디에이터 자리가 있는지 확인해 주세요.');
-        else add('note', `케이스 동봉 ${word} 사용`, `${inc.slice(cat.length + 1)} (가격은 케이스에 포함, 점수는 정보가 없어 평균에서 빠짐)`);
+        else { const bi = rows.find(r => r.it && r.it.cat === cat && r.it.bundleOf); add('note', `케이스 동봉 ${word} 사용`, `${inc.slice(cat.length + 1)} (가격은 케이스에 포함` + (bi && bi.it.perf ? ', 점수는 같은 일반 모델 기준)' : ', 점수는 정보가 없어 평균에서 빠짐)')); }
       }
     }
     // CPU별 권장 쿨러 (12/3 사용자 기준): 3 = 수랭, 2 = 듀얼타워 공랭↑, 1 = 싱글타워 공랭↑
@@ -3365,6 +3369,10 @@ const PCC = (() => {
     .fpop .fradt { border-collapse: collapse; width: 100%; font-size: 12px; table-layout: fixed; } .fpop .fradt tr > :first-child { width: 44px; } .fpop .fradt th { font-weight: 600; color: #57606a; padding: 3px; text-align: center; } .fpop .fradt td { padding: 2px; text-align: center; } .fpop .fradt .fchipbtn { width: 100%; text-align: center; border-radius: 6px; padding: 4px 6px; }
     .filters .fchips .faddrow.inl { margin: 0; } .filters .fchips .faddrow.inl .fadd { flex: none; width: auto; padding: 0 14px; height: 26px; }
     @media (max-width: 600px) { .filters .fchips .faddrow.inl { flex-basis: 100%; } .filters .fchips .faddrow.inl .fadd { flex: 1; height: 28px; } .fpop { max-height: none; box-shadow: none; } .fpop .ffade { display: none; } .filters .frow, .filters .frow.frange { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 22px !important; } .filters .frow .fname { grid-column: 1 / -1; } }
+    .filters .frow.ftrow { grid-template-columns: minmax(0, 1fr) minmax(0, 2.4fr) auto 22px !important; } .filters .ftog { display: flex; flex-wrap: wrap; gap: 5px; }
+    .filters .ftog button { border: 1px solid #d0d7de; background: #fff; border-radius: 14px; padding: 4px 12px; font-size: 12.5px; cursor: pointer; font-family: inherit; color: #24292f; }
+    .filters .ftog button.on { background: #375623; border-color: #375623; color: #fff; font-weight: 700; }
+    @media (max-width: 600px) { .filters .frow.ftrow { grid-template-columns: minmax(0, 1fr) auto 22px !important; } .filters .frow.ftrow .ftog { grid-column: 1 / -1; grid-row: 2; } }
     .btn.danger { background: #cf222e; border-color: #cf222e; color: #fff; }
     .actrow .savegrp { position: relative; } .savepop { position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; width: min(320px, 86vw); background: #fff; border: 1px solid #d0d7de; border-radius: 8px; padding: 8px; box-shadow: 0 6px 18px rgba(0,0,0,.15); } .savepop .savename { width: 100%; box-sizing: border-box; padding: 7px 8px; font-size: 14px; border: 1px solid #d0d7de; border-radius: 6px; }
     /* 1.2.2: 버튼 줄이 왼쪽에 몰리지 않게 크기·간격을 키우고 넓은 화면에서는 줄 전체를 씀 */
@@ -5363,6 +5371,16 @@ const PCC = (() => {
     if (META(h) && META(h).type === 'rank') return false;
     return o.includes('ge') && o.includes('le') && o.every(x => ['eq', 'ge', 'le'].includes(x));
   }
+  // 1.2.2: 값이 2~3개뿐인 항목은 값 버튼(토글)으로 바로 고름 (여러 개 누르면 '같음' 여러 값 = 하나라도 맞으면)
+  const FTOGGLE = { 'SSD': ['디램', '낸드 종류', '낸드 혼용'], '케이스': ['팬 MOLEX 연결', 'BTF 지원'],
+    '메인보드': ['램 슬롯', 'x8/x8 지원', '무선랜·블루투스', '레거시 PCI', 'BTF'], 'RAM': ['방열판', 'RGB', '세대'],
+    '그래픽카드': ['칩셋 제조사', '커넥터 종류', '후면 팬', '베이퍼챔버 여부'], 'CPU쿨러': ['쿨러 종류', '타워'] };
+  const isToggleCol = (cat, h) => (FTOGGLE[cat] || []).includes(h);
+  function toggleVals(cat, h) {
+    const c = new Map();
+    db.items.forEach(it => { if (it.cat !== cat) return; const v = String(fieldValue(it, h) || '').trim(); if (v && v !== '-') c.set(v, (c.get(v) || 0) + 1); });
+    return [...c.entries()].sort((a, b) => b[1] - a[1]).slice(0, 4).map(([v]) => v);
+  }
   const fDone = f => !!f.h && (f.op === 'range' ? String(f.min || '').trim() !== '' || String(f.max || '').trim() !== '' : String(f.v || '').trim() !== '');
   // 조건 항목 묶음 (카테고리별 소제목) — 여기에 없는 항목은 '기타'
   const FGROUPS = {
@@ -5386,6 +5404,7 @@ const PCC = (() => {
   function pickFilterCol(h) {
     const k = state.filters.findIndex(x => x.h === h);
     if (k >= 0) state.fEdit = k;
+    else if (isToggleCol(state.cat, h)) { state.filters.push({ h, op: 'eq', v: '', tog: true }); state.fEdit = state.filters.length - 1; }
     else { const al = opsFor(state.cat, h); state.filters.push(isRangeCol(state.cat, h) ? { h, op: 'range', min: '', max: '' } : { h, op: al[0], v: '' }); state.fEdit = state.filters.length - 1; }
     state.fPop = false; state.fQ = ''; state.fFocus = true; render();
   }
@@ -5464,6 +5483,14 @@ const PCC = (() => {
           el('button', { class: 'x', text: '×', title: '조건 지우기', onclick: () => { state.filters.splice(i, 1); state.fEdit = null; render(); } })));
         const fh = fieldHint(state.cat, f.h); if (fh) box.append(el('div', { class: 'fhint frowhint', text: fh }));
         if (state.fFocus) { state.fFocus = false; setTimeout(() => lo.focus(), 0); }
+      } else if (f.tog) {
+        const cur = new Set(splitVals(f.v));
+        const tg = el('span', { class: 'ftog' }, toggleVals(state.cat, f.h).map(v => el('button', { type: 'button', class: cur.has(v) ? 'on' : '', text: v, onclick: () => {
+          if (cur.has(v)) cur.delete(v); else cur.add(v);
+          f.v = [...cur].join(', '); render(); } })));
+        box.append(el('div', { class: 'frow ftrow' }, el('span', { class: 'fname', text: f.h }), tg,
+          el('button', { class: 'btn sm fdone', text: '완료', onclick: () => { state.fEdit = null; render(); } }),
+          el('button', { class: 'x', text: '×', title: '조건 지우기', onclick: () => { state.filters.splice(i, 1); state.fEdit = null; render(); } })));
       } else editRow(box, f, i);
     }
     // 1.2.2: 조건 칩이 있으면 '+ 조건 추가'를 칩 줄 끝에 (PC는 같은 줄, 휴대폰은 아래 전체 폭)
