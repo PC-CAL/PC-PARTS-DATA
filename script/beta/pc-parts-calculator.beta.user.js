@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기 (베타)
 // @namespace    https://github.com/PC-CAL/PC-PARTS-DATA/beta
-// @version      1.2.1.26
+// @version      1.2.1.27
 // @updateURL    https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @downloadURL  https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
@@ -3382,6 +3382,7 @@ const PCC = (() => {
     .verdict .vt { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; } .verdict .vt b { font-size: 14px; }
     .verdict.go { border-color: #a7d8b4; background: #f0faf3; } .verdict.go .vt b { color: #1a7f37; }
     .verdict.ok { border-color: #ead9a0; background: #fffbea; } .verdict.ok .vt b { color: #7d5600; }
+    .verdict.hold { border-color: #d0d7de; background: #f6f8fa; } .verdict.hold .vt b { color: #57606a; }
     .verdict.change { border-color: #f2b8b5; background: #fff5f4; } .verdict.change .vt b { color: #cf222e; }
     .verdict .vl { font-size: 12px; color: #3d444d; margin-top: 3px; line-height: 1.5; } .verdict .vz { color: #cf222e; font-weight: 600; }
     .ginfo { border: 1px solid #c9d1d9; background: #fff; color: #57606a; border-radius: 50%; width: 18px; height: 18px; padding: 0; font-size: 11px; line-height: 16px; cursor: pointer; flex: none; }
@@ -4181,7 +4182,8 @@ const PCC = (() => {
     const diff = total - real, rate = total ? diff / total * 100 : 0;
     const date = (db.rules.priceDate || '').replace(/^.*?:\s*/, '');
     const avg = PCC.averageScores(checkRows());
-    const verdict = PCC.buildVerdict(checkRows());   // 1.2.0: 구성 안내
+    let verdict = PCC.buildVerdict(checkRows());   // 1.2.0: 구성 안내
+    { const lack = lackCats(); if (verdict && lack.length) verdict = { tier: 'hold', title: '판정 보류', text: `빠진 부품: ${lack.join(', ')}`, zero: verdict.zero, weak: [], notes: [] }; }   // 1.2.2: 빠진 부품이 있으면 내보내기·이미지·공유도 '판정 보류'
     const issues = PCC.checkBuild(checkRows(), { psu: build.psu }).filter(x => x.level !== 'ok');
     return { rows, parts, asm, total, sale, disc, real, diff, rate, date, avg, verdict, issues, version: db.rules.version.replace(/^.*?:\s*/, ''), missing: rows.filter(r => r.price == null).length };
   }
@@ -4329,7 +4331,7 @@ const PCC = (() => {
       y += 76 + 16;
     }
     if (vbox.length) {   // 1.2.0: 구성 안내
-      const col = { go: ['#f0faf3', '#a7d8b4', '#1a7f37'], ok: ['#fffbea', '#ead9a0', '#7d5600'], change: ['#fff5f4', '#f2b8b5', '#cf222e'] }[d.verdict.tier];
+      const col = { go: ['#f0faf3', '#a7d8b4', '#1a7f37'], ok: ['#fffbea', '#ead9a0', '#7d5600'], change: ['#fff5f4', '#f2b8b5', '#cf222e'], hold: ['#f6f8fa', '#d0d7de', '#57606a'] }[d.verdict.tier] || ['#f6f8fa', '#d0d7de', '#57606a'];
       const bh = vH - 12;
       g.fillStyle = col[1]; g.beginPath(); if (g.roundRect) g.roundRect(pad * S, y * S, (W - pad * 2) * S, bh * S, 8 * S); else g.rect(pad * S, y * S, (W - pad * 2) * S, bh * S); g.fill();
       g.fillStyle = col[0]; g.beginPath(); if (g.roundRect) g.roundRect((pad + 1) * S, (y + 1) * S, (W - pad * 2 - 2) * S, (bh - 2) * S, 7 * S); else g.rect((pad + 1) * S, (y + 1) * S, (W - pad * 2 - 2) * S, (bh - 2) * S); g.fill();
@@ -6138,8 +6140,7 @@ const PCC = (() => {
           picks.map(it => el('button', { class: 'btn ghost sm', title: '이 부품으로 담기', text: it.name, onclick: () => pick(it) }))) : null));
     });
     // 1.2.2: 완본체 기본 8개 분류 중 견적에 없는 분류를 '없음'으로 — 빠진 부품을 한눈에 (시스템팬은 선택 부품이라 뺌). 누르면 그 분류로 부품 검색
-    { const have = new Set(build.rows.map(r => (byKey.get(r.key) || {}).cat || r.cat));
-      const lack = ['CPU', '메인보드', 'RAM', '그래픽카드', 'SSD', '파워서플라이', '케이스', 'CPU쿨러'].filter(c => !have.has(c));
+    { const lack = lackCats();
       if (build.rows.length && lack.length) body.append(el('div', { class: 'lackcats' },
         el('b', { text: '없음:' }),
         lack.map(c => el('button', { class: 'lackchip', title: c + ' 부품 검색에서 골라 담기', text: c, onclick: () => { if (state.cat !== c) { state.filters = []; state.fEdit = null; state.fPop = false; } state.cat = c; state.selected = null; state.query = ''; state.mode = 'search'; render(); } })),
@@ -6281,6 +6282,11 @@ const PCC = (() => {
   }
 
   // 평균 성능·추천 점수 (케이스 제외, 시트 계산기와 같은 방식) → 큰 숫자 두 칸
+  // 1.2.2: 완본체 기본 8개 분류 중 견적에 없는 분류 (시스템팬은 선택 부품이라 뺌)
+  function lackCats() {
+    const have = new Set(build.rows.map(r => (byKey.get(r.key) || {}).cat || r.cat));
+    return ['CPU', '메인보드', 'RAM', '그래픽카드', 'SSD', '파워서플라이', '케이스', 'CPU쿨러'].filter(c => !have.has(c));
+  }
   function renderScore() {
     const avg = PCC.averageScores(checkRows());
     if (avg.perf === null && avg.rec === null) return null;
@@ -6289,11 +6295,17 @@ const PCC = (() => {
     // 1.2.0: 평균 추천 아래 구성 안내 (바로 이륙 / 가격 보고 판단 / 구성 변경 권장) + 추천 점수 기준표(ⓘ)
     const v = PCC.buildVerdict(checkRows());
     const used = new Set(checkRows().filter(r => r.it && r.it.cat !== '케이스').map(r => PCC.recGuideOf(r.it.rec)));
-    const vbox = v ? el('div', { class: 'verdict ' + v.tier },
-      el('div', { class: 'vt' }, el('b', { text: v.title }), el('span', { text: v.text }), el('span', { style: 'margin-left:auto' }, verdictInfoBtn(v.tier))),
+    // 1.2.2: 기본 부품이 빠졌으면 판정 대신 '판정 보류' + 빠진 부품 안내 (담은 부품만으로 '바로 이륙'이 나오지 않게). 지금 기준 판정은 참고로만
+    const lack = lackCats(), hold = v && lack.length;
+    const vbox = v ? el('div', { class: 'verdict ' + (hold ? 'hold' : v.tier) },
+      hold ? el('div', { class: 'vt' }, el('b', { text: '판정 보류' }), el('span', { text: `빠진 부품: ${lack.join(', ')}` }), el('span', { style: 'margin-left:auto' }, verdictInfoBtn(''))) :
+        el('div', { class: 'vt' }, el('b', { text: v.title }), el('span', { text: v.text }), el('span', { style: 'margin-left:auto' }, verdictInfoBtn(v.tier))),
+      hold ? el('div', { class: 'vl', text: `기본 부품을 모두 담으면 판정합니다. 지금 담은 부품만 보면 '${v.title}'` +
+        (lack.includes('그래픽카드') ? ' · 반본체(그래픽카드 따로 구매)면 그래픽카드를 담아 확인해 보세요' : '') +
+        (lack.includes('CPU쿨러') ? ' · CPU 기본 쿨러를 쓰는 구성이면 쿨러는 없어도 됩니다' : '') }) : null,
       v.zero.length ? el('div', { class: 'vl vz', text: `⚠ 0점 부품: ${v.zero.join(', ')} — 교체 권장` }) : null,
-      v.weak.length ? el('div', { class: 'vl', text: '아쉬운 점: ' + v.weak.join(', ') }) : null,
-      v.notes.length ? el('div', { class: 'vl', text: '참고: ' + v.notes.join(', ') }) : null,
+      !hold && v.weak.length ? el('div', { class: 'vl', text: '아쉬운 점: ' + v.weak.join(', ') }) : null,
+      !hold && v.notes.length ? el('div', { class: 'vl', text: '참고: ' + v.notes.join(', ') }) : null,
       // 1.2.2: 호환성 문제·주의가 있으면 판정 아래에 같이 알림 (판정은 추천 점수 기준이라 따로 봐야 함)
       (() => { const st = buildStats(build); return st.bad || st.warn ? el('div', { class: 'vl ' + (st.bad ? 'vz' : 'vw'), text: `⚠ 호환성 ${st.bad ? `문제 ${st.bad}건` : ''}${st.bad && st.warn ? ', ' : ''}${st.warn ? `주의 ${st.warn}건` : ''} — 아래 호환성 검사를 꼭 확인` }) : null; })()) : null;
     return el('div', { class: 'sum scores', title: '시트 계산기와 같이 케이스를 뺀 부품의 평균 (10점 만점)' },
