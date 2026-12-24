@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기 (베타)
 // @namespace    https://github.com/PC-CAL/PC-PARTS-DATA/beta
-// @version      1.3.0.12
+// @version      1.3.0.13
 // @updateURL    https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @downloadURL  https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
@@ -3231,7 +3231,7 @@ const PCC = (() => {
       .panel:is(.web,.split2) .lcol .popts { display: flex; flex-direction: column; align-items: stretch; gap: 8px; }
       .panel:is(.web,.split2) .lcol .popts label:has(input:not([type=checkbox])) { display: grid; grid-template-columns: 1fr 72px 84px; align-items: center; gap: 8px; }
       .panel:is(.web,.split2) .lcol .popts label input:not([type=checkbox]) { width: 72px; box-sizing: border-box; }
-      .panel:is(.web,.split2) .rcol { position: sticky; top: 16px; max-height: calc(100vh - 110px); overflow-y: auto; }
+      .panel:is(.web,.split2) .rcol { position: sticky; top: 16px; max-height: calc(var(--bodyh, calc(100vh - 78px)) - 33px); overflow-y: auto; }   /* 12/24: 보이는 영역 높이(--bodyh)에 맞춤 — 머리말이 두 줄인 폴드에서 끝까지 내릴 때 밀려 올라가던 문제 */
       .panel:is(.web,.split2) .rcol.cards { background: none; border: none; border-radius: 0; display: flex; flex-direction: column; gap: 12px; padding-bottom: 2px; }
       .panel:is(.web,.split2) .rcol.cards > * { background: #fff; border: 1px solid #e5e7eb !important; border-radius: var(--r-lg); margin: 0 !important; flex: none; }
       .panel:is(.web,.split2) .rcol.cards > .sum { padding: 12px 14px !important; }
@@ -5248,7 +5248,8 @@ const PCC = (() => {
     if (ch) { build.rows.sort((a, b) => CAT_ORDER.indexOf(a.cat) - CAT_ORDER.indexOf(b.cat)); saveBuild(); }
   }
   // 12/24: 좁은 폰에서 머리말이 탭 줄만 남기고 올라가도록, 탭 줄 위까지의 높이를 CSS 변수로
-  const setHdTabs = () => { const hd = root.querySelector('header'), tb = hd && hd.querySelector('.tabs'); if (tb) panel.style.setProperty('--hdtabs', Math.max(0, Math.round(tb.getBoundingClientRect().top - hd.getBoundingClientRect().top)) + 'px'); };
+  const setHdTabs = () => { const hd = root.querySelector('header'), tb = hd && hd.querySelector('.tabs'); if (tb) panel.style.setProperty('--hdtabs', Math.max(0, Math.round(tb.getBoundingClientRect().top - hd.getBoundingClientRect().top)) + 'px');
+    const bd = panel.querySelector('.body'); if (bd && bd.clientHeight) panel.style.setProperty('--bodyh', bd.clientHeight + 'px'); };   // 12/24: 2단 오른쪽 칸 높이용
   window.addEventListener('resize', () => setHdTabs());
   function render() {
     setTimeout(setHdTabs, 0);
