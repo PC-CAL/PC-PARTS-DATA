@@ -72,6 +72,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      # 패키지는 집 출구를 켜기 전에 받음 (태블릿을 거치면 느림)
+      - name: 패키지 설치
+        run: pip install -U selenium pytz
+
       # 12/24: 다나와가 클라우드(Azure·AWS) 주소를 막아서 — 1번 러너만 집 태블릿(Tailscale 출구 노드)을 거쳐 접속
       #   TS_AUTHKEY 시크릿이 있을 때만 (TS_EXIT_NODE 변수는 선택 — 없으면 tab-s8-ultra). 없거나 연결이 안 되면 지금처럼 클라우드 주소로 시도
       - name: 집 출구(Tailscale) 연결
