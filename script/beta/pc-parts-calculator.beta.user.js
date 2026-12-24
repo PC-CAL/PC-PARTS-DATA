@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기 (베타)
 // @namespace    https://github.com/PC-CAL/PC-PARTS-DATA/beta
-// @version      1.3.0.20
+// @version      1.3.0.21
 // @updateURL    https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @downloadURL  https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
@@ -3280,7 +3280,7 @@ const PCC = (() => {
       .panel:is(.web,.split2):not(.sideon) .body { --ml: max(0px, calc((100% - var(--mw)) / 2)); max-width: none; margin: 0 0 0 var(--ml); width: min(calc(100% - var(--ml)), calc(var(--mw) + var(--sbw, 0px))); }
       .panel:is(.web,.split2) .body { background: linear-gradient(#fff, #fff) no-repeat 0 0 / calc(100% - var(--sbw, 0px)) 100% border-box; }
       .panel:is(.web,.split2) .body.splitbody { background: transparent; padding: 0; }
-      .panel:is(.web,.split2) .body.splitbody .layout-split { margin: 16px 0; }
+      .panel:is(.web,.split2) .body.splitbody .layout-split { --sm: calc(16px - max(0px, (100vw - var(--mw)) / 2)); margin: 16px max(0px, var(--sm) - var(--sbw, 0px)) 16px max(0px, var(--sm)); }   /* 12/25: 화면 폭이 좁아 양옆이 붙으면(폴드 펼침 등) 부품 검색 탭과 같은 16px 여백 */
       .panel:is(.web,.split2) .layout-split { display: grid; grid-template-columns: minmax(0, 1.4fr) 380px; gap: 24px; align-items: start; }
       .panel:is(.web,.split2) .lcol, .panel:is(.web,.split2) .rcol { background: #fff; border: 1px solid #e5e7eb; border-radius: var(--r-lg); overflow: hidden; }
       .panel:is(.web,.split2) .lcol .controls { max-width: none; }
@@ -3715,8 +3715,9 @@ const PCC = (() => {
     .power .pwpsu { display: block; margin: 2px 0 8px; min-height: 28px; }
     .gtag { align-self: center; font-size: var(--fs-xs); font-weight: 600; color: #375623; background: #eef6ea; border: 1px solid #b7cfa6; border-radius: var(--r-pill); padding: 0 7px; } .gtag.sub2 { color: #57606a; background: #f6f8fa; border-color: #d0d7de; }
     .askbox .btnrow { flex-wrap: wrap; }
+    @media (min-width: 850px) and (max-width: 1079px) { .item.rank:has(.pwadd) .scorebox { padding-left: 30px; } }
     .pwpick .pwlist + .hint { margin-top: 6px; }
-    @media (max-width: 480px) { .item:has(.pwadd) { flex-wrap: wrap; row-gap: 4px; } .item:has(.pwadd) .nm { flex: 1 1 45%; } .item:has(.pwadd) .scorebox { order: 2; flex: 1 1 55%; } .item:has(.pwadd) .qadd { order: 3; align-self: center; margin-left: auto; } }
+    @media (max-width: 480px), (min-width: 850px) and (max-width: 1079px) { .item:has(.pwadd) { flex-wrap: wrap; row-gap: 4px; } .item:has(.pwadd) .nm { flex: 1 1 45%; } .item:has(.pwadd) .scorebox { order: 2; flex: 1 1 55%; } .item:has(.pwadd) .qadd { order: 3; align-self: center; margin-left: auto; } }
     .cmpbar .cmpt { flex: 1 1 auto; min-width: 0; font-weight: 600; color: #2d5016; }
     .cmpbar .cmpn { flex: none; margin-left: auto; }
     .catgrid .chip.lock { opacity: .4; cursor: not-allowed; }
@@ -4004,7 +4005,7 @@ const PCC = (() => {
       }
       if (g.length) {
         const swap = r => () => { const old = byKey.get(r.key); build.rows[build.rows.indexOf(r)] = makeRow(it); fin(`그래픽카드를 바꿨습니다: ${PCC.gpuTag(old)} → ${PCC.gpuTag(it)}`); };
-        askChoice('그래픽카드가 이미 있습니다', `담긴 것: ${g.map(r => byKey.get(r.key).name + ((r.count || 1) > 1 ? ' × ' + r.count : '')).join('\n')}\n새로 담을 것: ${it.name}` + (tot >= max ? `\n\n메인보드에 그래픽카드를 꽂을 슬롯이 ${max}개라 더 추가할 수 없습니다.` : ''),
+        askChoice('그래픽카드가 이미 있습니다', `담긴 것\n${g.map(r => '· ' + byKey.get(r.key).name + ((r.count || 1) > 1 ? ' × ' + r.count : '')).join('\n')}\n새로 담을 것\n· ${it.name}` + (tot >= max ? `\n\n메인보드에 그래픽카드를 꽂을 슬롯이 ${max}개라 더 추가할 수 없습니다.` : ''),
           [...g.map(r => [g.length > 1 ? `${PCC.gpuTag(byKey.get(r.key))} 대신 담기` : '바꾸기', swap(r)]), ...(tot < max ? [[`${tot + 1}번째 그래픽카드로 추가`, () => { build.rows.push(makeRow(it)); fin(`그래픽카드를 추가했습니다 (모두 ${tot + 1}개)`); }]] : [])]);
         return;
       }
@@ -5559,7 +5560,7 @@ const PCC = (() => {
   }
   function fillSort(sel) {
     if (!sel) return;
-    const q = !!String(state.query || '').trim(), cur = state.sort || 'auto', want = q ? 'q' : 'e';
+    const q = !!String(state.query || '').trim() && !(DRAM_Q.test(state.query) && ['전체', 'SSD'].includes(state.cat)), cur = state.sort || 'auto', want = q ? 'q' : 'e';
     if (sel.dataset.k !== want) {
       sel.dataset.k = want;
       sel.replaceChildren(...[...(q ? [['auto', '관련순'], ['rec', '추천 점수순']] : [['auto', '추천 점수순']]), ['perf', '성능 점수순'], ['price', '낮은 가격순']].map(([v, t]) => el('option', { value: v, text: t })));
@@ -5607,9 +5608,10 @@ const PCC = (() => {
     '파워': '파워서플라이', '파워서플라이': '파워서플라이', '케이스': '케이스', '쿨러': 'CPU쿨러', 'cpu쿨러': 'CPU쿨러', '시스템팬': '시스템팬', '팬': '시스템팬' };
   const PLUS_ALIAS = { '캐싱': 'SLC 캐싱', '캐시': 'SLC 캐싱', 'slc': 'SLC 캐싱' };
   // 12/25: '디램리스'·'디램 미탑재'·'디램 없는 SSD' / '디램 탑재'·'디램 있는 SSD' → 그 SSD 목록 (다른 단어가 있으면 그 이름 안에서)
+  const DRAM_Q = /(?:디램|dram)[\s-]*(리스|less|미탑재|없는|없음|탑재|있는|있음)/i;
   function renderDramSearch(cat) {
     if (cat && cat !== 'SSD') return false;
-    const m = state.query.match(/(?:디램|dram)[\s-]*(리스|less|미탑재|없는|없음|탑재|있는|있음)/i); if (!m) return false;
+    const m = state.query.match(DRAM_Q); if (!m) return false;
     const want = /^(탑재|있)/.test(m[1]) ? '탑재' : '미탑재', rest = state.query.replace(m[0], ' ').replace(/(?<![a-z])ssd(?![a-z])|에스에스디|제품|추천/gi, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
     const items = (rest ? PCC.search(db, rest, 'SSD') : db.items.filter(it => it.cat === 'SSD')).filter(it => String(specAll(it, '디램') || '') === want);
     if (!items.length) return false;

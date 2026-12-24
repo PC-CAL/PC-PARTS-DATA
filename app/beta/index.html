@@ -75,7 +75,9 @@
       if (!/__pccLoadOcr/.test(code)) await window.__pccLoadOcr().catch(() => null);
       const ver = (code.match(/@version\s+(\S+)/) || [])[1] || v;
       // 터치 흉내: 스크립트의 '(pointer: coarse)' 판단(CSS·JS 모두)을 참으로 바꿔 실행
-      if (touch) code = code.replace(/\(pointer: coarse\)/g, '(min-width: 0px)');
+      // 12/25: 실제 폰·태블릿처럼 스크롤바가 자리를 차지하지 않게 숨김 (PC 브라우저의 스크롤바 때문에 폭이 좁아 보이던 것)
+      if (touch) document.documentElement.style.scrollbarWidth = 'none';
+      if (touch) code = code.replace(/\(pointer: coarse\)/g, '(min-width: 0px)').replace(/scrollbar-width: ?thin/g, 'scrollbar-width: none').replace('    .body { flex: 1; overflow-y: auto; }', '    .panel { scrollbar-width: none; }\n    .body { flex: 1; overflow-y: auto; }');
       const s = document.createElement('script');
       if (mode === 'script') {
         // 스크립트(탬퍼몽키 등)처럼: 웹 버전 표시를 지우고, GM 함수 없이 실행 → 스크립트가 localStorage·fetch로 대신함
