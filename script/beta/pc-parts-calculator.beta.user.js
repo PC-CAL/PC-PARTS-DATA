@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기 (베타)
 // @namespace    https://github.com/PC-CAL/PC-PARTS-DATA/beta
-// @version      1.3.0.10
+// @version      1.3.0.11
 // @updateURL    https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @downloadURL  https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
@@ -3643,6 +3643,18 @@ const PCC = (() => {
     .cmpfind { flex: none; }
     .cmplegend { flex-basis: 100%; display: grid; grid-template-columns: 12px minmax(0, 1fr); gap: 3px 6px; align-items: center; font-size: var(--fs-sm); color: #6e7781; line-height: 1.45; }
     .cmplegend .sw { width: 12px; height: 12px; border-radius: 3px; box-sizing: border-box; } .cmplegend .sw.best { background: #dafbe1; border: 1px solid #1a7f37; } .cmplegend .sw.diff { background: #fff4cc; border: 1px solid #e3b341; }
+    /* 12/24 좁은 폰(480px 이하): ① 탭 줄만 위에 남기고 나머지는 목록과 함께 스크롤 (제목·버튼 줄은 위로 밀려 올라감)
+       ② 부품 줄은 [분류 칩 … ×] / [제품 드롭다운 전체 폭] 두 줄 */
+    @media (max-width: 480px) {
+      .panel { overflow-y: auto; }
+      .panel header { position: sticky; top: calc(-1 * var(--hdtabs, 0px)); z-index: 3; }
+      .panel .body { flex: none; overflow: visible; }
+      .part .top { grid-template-columns: auto minmax(0, 1fr) auto; grid-auto-flow: row; row-gap: 6px; }
+      .part .top .cat { grid-column: 1; grid-row: 1; }
+      .part .top > .tag { grid-column: 2; grid-row: 1; justify-self: start; }
+      .part .top .x { grid-column: 3; grid-row: 1; justify-self: end; }
+      .part .top select.cand { grid-column: 1 / -1; grid-row: 2; }
+    }
     /* 휴대폰 (좁은 화면·터치) */
     @media (max-width: 600px), (pointer: coarse) {
       .panel, .panel.wide { left: 0; width: auto; max-width: none; height: 100dvh; box-shadow: none; font-size: 14px; }
@@ -5186,7 +5198,7 @@ const PCC = (() => {
     else if (t.dataset.act === 'settings') openSettings();
     else if (t.dataset.act === 'sheet') window.open('https://docs.google.com/spreadsheets/d/' + PCC.SHEET_ID + '/copy', '_blank', 'noopener');   // 사본 만들기 화면으로 (편집 권한 요청 방지)
     else if (t.dataset.act === 'back') { state.selected = null; render(); }
-    else if (t.dataset.mode) { if (state.cmpMode && t.dataset.mode !== 'search') exitCmpMode(); state.mode = t.dataset.mode; state.selected = null; state.specView = false; state.buildSide = null; render(); }
+    else if (t.dataset.mode) { if (state.cmpMode && t.dataset.mode !== 'search') exitCmpMode(); if (t.dataset.mode !== state.mode) panel.scrollTop = 0; state.mode = t.dataset.mode; state.selected = null; state.specView = false; state.buildSide = null; render(); }
     else if (t.dataset.cat) { if (state.cat !== t.dataset.cat) { state.filters = []; state.fEdit = null; state.fPop = false; } state.cat = t.dataset.cat; state.selected = null; render(); }
     else if (t.dataset.idx !== undefined) {
       const it = currentResults[Number(t.dataset.idx)];
@@ -5232,7 +5244,11 @@ const PCC = (() => {
     for (const k of boards) if (!build.rows.some(r => r.key === k) && byKey.get(k)) { const row = makeRow(byKey.get(k)); row.auto = true; build.rows.push(row); ch = true; }
     if (ch) { build.rows.sort((a, b) => CAT_ORDER.indexOf(a.cat) - CAT_ORDER.indexOf(b.cat)); saveBuild(); }
   }
+  // 12/24: 좁은 폰에서 머리말이 탭 줄만 남기고 올라가도록, 탭 줄 위까지의 높이를 CSS 변수로
+  const setHdTabs = () => { const hd = root.querySelector('header'), tb = hd && hd.querySelector('.tabs'); if (tb) panel.style.setProperty('--hdtabs', Math.max(0, Math.round(tb.getBoundingClientRect().top - hd.getBoundingClientRect().top)) + 'px'); };
+  window.addEventListener('resize', () => setHdTabs());
   function render() {
+    setTimeout(setHdTabs, 0);
     syncBundles();
     root.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.mode === state.mode));
     const scriptVer = (typeof GM_info !== 'undefined' && GM_info.script && GM_info.script.version) ? `스크립트 v${GM_info.script.version}` : '';
