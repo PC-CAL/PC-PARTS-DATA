@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기 (베타)
 // @namespace    https://github.com/PC-CAL/PC-PARTS-DATA/beta
-// @version      1.3.0.4
+// @version      1.3.0.5
 // @updateURL    https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @downloadURL  https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
@@ -3110,15 +3110,15 @@ const PCC = (() => {
             return row('버튼 꾸미기',
               el('div', {}, '문구 ', txt),
               el('div', { style: 'margin-top:6px;display:flex;gap:4px;align-items:center;flex-wrap:wrap' }, '색상 ', ...sw, pick),
-              el('div', { style: 'margin-top:6px' }, '크기 ', size, '  투명도 ', alpha),
-              el('div', { style: 'margin-top:6px' }, el('button', { class: 'btn ghost sm', text: '기본으로', onclick: () => { GM_setValue(FABSTYLE_KEY, null); txt.value = ''; pick.value = '#375623'; size.value = 'm'; alpha.value = '0'; styleFab(); if (typeof placeFab === 'function') placeFab(); } })),
+              el('div', { class: 'mt6' }, '크기 ', size, '  투명도 ', alpha),
+              el('div', { class: 'mt6' }, el('button', { class: 'btn ghost sm', text: '기본으로', onclick: () => { GM_setValue(FABSTYLE_KEY, null); txt.value = ''; pick.value = '#375623'; size.value = 'm'; alpha.value = '0'; styleFab(); if (typeof placeFab === 'function') placeFab(); } })),
               el('div', { class: 'hint', text: '사이트 색과 겹치거나 휴대폰에서 버튼이 클 때 바꿔 보세요. 바로 적용됩니다.' }));
           })(),
           isTouch ? null : row('단축키', el('span', {}, '지금: ', keyText, ' '),
             el('button', { class: 'btn ghost sm', text: '바꾸기', onclick: () => { capturing = true; showToast('원하는 단축키를 누르세요. 지금: ' + comboText(getShortcut()) + ' (취소: Esc)'); const t = setInterval(() => { if (!capturing) { clearInterval(t); keyText.textContent = comboText(getShortcut()); } }, 300); } }),
             el('div', { class: 'hint', text: '아무 페이지에서나 이 단축키로 패널을 열고 닫습니다. 다른 기능과 겹치면 바꿔 주세요. (웨일은 Alt+Shift+P가 겹칩니다)' })),
           null),   // 데이터 새로고침은 패널 위쪽 버튼으로 (설정에서는 뺌, 11/28)
-        el('div', { class: 'btnrow', style: 'justify-content:flex-end' }, el('button', { class: 'btn sm', text: '확인', onclick: close }))));
+        el('div', { class: 'btnrow jend' }, el('button', { class: 'btn sm', text: '확인', onclick: close }))));
     panel.append(m);
   }
 
@@ -3156,7 +3156,7 @@ const PCC = (() => {
         el('div', { class: 'notes-hd' }, el('b', { text: title }), el('button', { class: 'x', text: '×', title: '닫기', onclick: close })),
         el('div', { class: 'notes-tabs' }, tabBtns),
         body,
-        el('div', { class: 'btnrow', style: 'justify-content:space-between;align-items:center' }, link,
+        el('div', { class: 'btnrow jsb aic' }, link,
           el('button', { class: 'btn sm', text: '확인', onclick: close }))));
     panel.append(m);
     show(0);
@@ -3178,21 +3178,23 @@ const PCC = (() => {
   const setHTML = (node, html) => { node.innerHTML = ttPolicy ? ttPolicy.createHTML(html) : html; };
   setHTML(root, `
   <style>
+    :host { --r-xs: 4px; --r-sm: 6px; --r-md: 8px; --r-lg: 10px; --r-pill: 999px;
+      --fs-xs: 11px; --fs-sm: 12px; --fs-md: 13px; --fs-lg: 14px; --fs-xl: 16px; --fs-2xl: 18px; --fs-3xl: 26px; }   /* 12/24 2차: 모서리·글자 크기 토큰 */
     :host { all: initial; color-scheme: light; }
     * { box-sizing: border-box; font-family: 'Pretendard','Malgun Gothic','Apple SD Gothic Neo',sans-serif; }
-    .fab { position: fixed; right: 20px; bottom: 20px; touch-action: none; z-index: 2147483646; height: 44px; padding: 0 16px; border-radius: 999px;
-      border: none; background: #375623; color: #fff; font-size: 13px; font-weight: 700; cursor: pointer; box-shadow: 0 4px 14px rgba(0,0,0,.25); white-space: nowrap; }
+    .fab { position: fixed; right: 20px; bottom: 20px; touch-action: none; z-index: 2147483646; height: 44px; padding: 0 16px; border-radius: var(--r-pill);
+      border: none; background: #375623; color: #fff; font-size: var(--fs-md); font-weight: 700; cursor: pointer; box-shadow: 0 4px 14px rgba(0,0,0,.25); white-space: nowrap; }
     .panel { position: fixed; top: 0; right: 0; z-index: 2147483647; width: 560px; max-width: 100vw; height: 100vh; background: #fff;
-      color: #1f2328; box-shadow: -4px 0 18px rgba(0,0,0,.18); display: flex; flex-direction: column; font-size: 13px; }
+      color: #1f2328; box-shadow: -4px 0 18px rgba(0,0,0,.18); display: flex; flex-direction: column; font-size: var(--fs-md); }
     .panel[hidden], .fab[hidden] { display: none; }
     header { background: #375623; color: #fff; padding: 10px 12px 0; }
     header .row { display: flex; align-items: center; gap: 6px 8px; flex-wrap: wrap; }
-    header h1 { font-size: 15px; margin: 0; flex: 1 0 auto; white-space: nowrap; }   /* 제목은 줄바꿈 없이, 자리가 모자라면 버튼이 다음 줄로 */
+    header h1 { font-size: var(--fs-xl); margin: 0; flex: 1 0 auto; white-space: nowrap; }   /* 제목은 줄바꿈 없이, 자리가 모자라면 버튼이 다음 줄로 */
     header .hbtns { display: flex; gap: 6px; flex-wrap: wrap; margin-left: auto; }
-    header .meta { font-size: 11px; opacity: .85; margin-top: 4px; line-height: 1.5; }
+    header .meta { font-size: var(--fs-xs); opacity: .85; margin-top: 4px; line-height: 1.5; }
     header .meta .mrow { display: flex; flex-wrap: wrap; column-gap: 0; } header .meta .mi { white-space: nowrap; } header .meta .mi + .mi::before { content: '·'; margin: 0 6px; }
-    header button { background: rgba(255,255,255,.15); color: #fff; border: 1px solid rgba(255,255,255,.35); border-radius: 6px;
-      padding: 3px 8px; font-size: 12px; cursor: pointer; }
+    header button { background: rgba(255,255,255,.15); color: #fff; border: 1px solid rgba(255,255,255,.35); border-radius: var(--r-sm);
+      padding: 3px 8px; font-size: var(--fs-sm); cursor: pointer; }
     header button[data-act=close] { background: #cf222e; border-color: #cf222e; font-weight: 700; } header button[data-act=close]:hover { background: #a40e26; }
     .tabs { display: flex; gap: 2px; margin-top: 8px; }
     .tabs button { flex: 1; border: none; border-radius: 8px 8px 0 0; background: rgba(255,255,255,.12); color: #fff; padding: 7px 4px; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
@@ -3202,9 +3204,9 @@ const PCC = (() => {
     /* 1.1.31: 웹 버전 */
     .panel.web header button[data-act=close] { display: none; }
     .detail .dsub { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; }
-    .btn.xs { padding: 2px 7px; font-size: 11px; min-height: 0; }
-    .detail .bigprice { display: flex; align-items: baseline; gap: 8px; margin: 10px 0 4px; } .detail .bigprice b { font-size: 22px; color: #1f2328; }
-    .detail .dnlink { color: #1a7f37; text-decoration: underline; text-underline-offset: 2px; font-weight: 400; font-size: 12px; } .detail .dnlink:hover { color: #116329; }
+    .btn.xs { padding: 2px 7px; font-size: var(--fs-xs); min-height: 0; }
+    .detail .bigprice { display: flex; align-items: baseline; gap: 8px; margin: 10px 0 4px; } .detail .bigprice b { font-size: var(--fs-3xl); color: #1f2328; }
+    .detail .dnlink { color: #1a7f37; text-decoration: underline; text-underline-offset: 2px; font-weight: 400; font-size: var(--fs-sm); } .detail .dnlink:hover { color: #116329; }
     .detail .dmain { margin: 12px 0 4px; } .detail .dmain .btn { flex: 1; justify-content: center; }
     .layout-split { display: block; } .side[hidden] { display: none; }
     /* 12/24: 넓은 화면 2단 배치는 900px부터 (폴드8 펼침 933 등). 위쪽 머리(제목·탭 한 줄)는 탭 글자가 잘리지 않게 1080px부터 */
@@ -3217,11 +3219,11 @@ const PCC = (() => {
       .panel:is(.web,.split2) .body.splitbody { background: transparent; padding: 0; }
       .panel:is(.web,.split2) .body.splitbody .layout-split { margin: 16px 0; }
       .panel:is(.web,.split2) .layout-split { display: grid; grid-template-columns: minmax(0, 1.4fr) 380px; gap: 24px; align-items: start; }
-      .panel:is(.web,.split2) .lcol, .panel:is(.web,.split2) .rcol { background: #fff; border: 1px solid #e5e7eb; border-radius: 10px; overflow: hidden; }
+      .panel:is(.web,.split2) .lcol, .panel:is(.web,.split2) .rcol { background: #fff; border: 1px solid #e5e7eb; border-radius: var(--r-lg); overflow: hidden; }
       .panel:is(.web,.split2) .lcol .controls { max-width: none; }
       /* 부품 검색: 목록은 왼쪽, 상세는 오른쪽 고정 칸 */
       .panel:is(.web,.split2).sideon .notice, .panel:is(.web,.split2).sideon .controls, .panel:is(.web,.split2).sideon .body { max-width: none; width: calc(min(1280px, 100vw - 32px) - 404px); margin-left: max(16px, calc((100vw - 1280px) / 2)); margin-right: auto; }
-      .panel:is(.web,.split2) .side { position: absolute; right: max(16px, calc((100vw - 1280px) / 2)); bottom: 16px; width: 380px; overflow-y: auto; background: #fff; border: 1px solid #e5e7eb; border-radius: 10px; }
+      .panel:is(.web,.split2) .side { position: absolute; right: max(16px, calc((100vw - 1280px) / 2)); bottom: 16px; width: 380px; overflow-y: auto; background: #fff; border: 1px solid #e5e7eb; border-radius: var(--r-lg); }
       .panel:is(.web,.split2) .side .back { display: none; } .panel:is(.web,.split2) .side .detail > .dtop { justify-content: space-between !important; margin-bottom: 4px; }
       .panel:is(.web,.split2) .item.cur { background: #eef6ea; box-shadow: inset 3px 0 0 #375623; }
       .panel:is(.web,.split2) .part.cur { background: #eef6ea; box-shadow: inset 3px 0 0 #375623; } .panel:is(.web,.split2) .bside { padding: 12px 14px; }
@@ -3231,7 +3233,7 @@ const PCC = (() => {
       .panel:is(.web,.split2) .lcol .popts label input:not([type=checkbox]) { width: 72px; box-sizing: border-box; }
       .panel:is(.web,.split2) .rcol { position: sticky; top: 16px; max-height: calc(100vh - 110px); overflow-y: auto; }
       .panel:is(.web,.split2) .rcol.cards { background: none; border: none; border-radius: 0; display: flex; flex-direction: column; gap: 12px; padding-bottom: 2px; }
-      .panel:is(.web,.split2) .rcol.cards > * { background: #fff; border: 1px solid #e5e7eb !important; border-radius: 10px; margin: 0 !important; flex: none; }
+      .panel:is(.web,.split2) .rcol.cards > * { background: #fff; border: 1px solid #e5e7eb !important; border-radius: var(--r-lg); margin: 0 !important; flex: none; }
       .panel:is(.web,.split2) .rcol.cards > .sum { padding: 12px 14px !important; }
     }
     @media (min-width: 850px) and (max-width: 1079px) { .panel:is(.web,.split2) .layout-split { grid-template-columns: minmax(0, 1fr) 340px; gap: 16px; } .panel:is(.web,.split2).sideon .notice, .panel:is(.web,.split2).sideon .controls, .panel:is(.web,.split2).sideon .body { width: calc(100vw - 32px - 364px); } .panel:is(.web,.split2) .side { width: 340px; } }
@@ -3243,21 +3245,21 @@ const PCC = (() => {
       .panel:is(.web,.split2) header .meta { grid-area: m; margin: 2px 0 6px; align-self: start; }
       .panel:is(.web,.split2) header .hbtns { grid-area: b; margin: 0; }
       .panel:is(.web,.split2) header { padding-bottom: 6px; }
-      .panel:is(.web,.split2) header .tabs { grid-area: tabs; align-self: center; margin: 0; justify-self: center; width: 100%; max-width: 680px; gap: 4px; background: rgba(0,0,0,.18); padding: 4px; border-radius: 999px; box-sizing: border-box; }
+      .panel:is(.web,.split2) header .tabs { grid-area: tabs; align-self: center; margin: 0; justify-self: center; width: 100%; max-width: 680px; gap: 4px; background: rgba(0,0,0,.18); padding: 4px; border-radius: var(--r-pill); box-sizing: border-box; }
       .panel:is(.web,.split2) header .tabs button { border-radius: 999px; background: transparent; padding: 7px 10px; }
       .panel:is(.web,.split2) header .tabs button:hover { background: rgba(255,255,255,.12); } .panel:is(.web,.split2) header .tabs button.on { background: #fff; color: #375623; }
     }
     .panel, .notes, .detail { word-break: keep-all; overflow-wrap: break-word; }   /* 1.1.31: 한글 단어 중간에서 줄바꿈하지 않게 */
     input:focus, textarea:focus, select:focus { outline: 2px solid #375623; outline-offset: -1px; border-color: #375623; }
-    input, textarea, select { font-size: 13px; border: 1px solid #c9ced6; border-radius: 6px; padding: 6px 8px; background: #fff; color: #1f2328; }
+    input, textarea, select { font-size: var(--fs-md); border: 1px solid #c9ced6; border-radius: var(--r-sm); padding: 6px 8px; background: #fff; color: #1f2328; }
     .controls input { width: 100%; padding: 8px 10px; }
     textarea { width: 100%; min-height: 96px; resize: vertical; line-height: 1.45; }
     .chips { display: flex; flex-wrap: wrap; gap: 4px; }
-    .chip { border: 1px solid #c9ced6; background: #fff; border-radius: 999px; padding: 3px 9px; font-size: 12px; cursor: pointer; color: #1f2328; }
+    .chip { border: 1px solid #c9ced6; background: #fff; border-radius: var(--r-pill); padding: 3px 9px; font-size: var(--fs-sm); cursor: pointer; color: #1f2328; }
     .chip.on { background: #375623; border-color: #375623; color: #fff; }
     /* 1.1.31: 부품 검색 분류 5×2 균등 칸, 선택 안 한 칸은 테두리 없이 연한 회색 */
     .chips.catgrid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px 8px; margin-top: 8px; }
-    .catgrid .chip { border-color: transparent; background: #f1f3f5; border-radius: 8px; padding: 6px 2px; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .catgrid .chip { border-color: transparent; background: #f1f3f5; border-radius: var(--r-md); padding: 6px 2px; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .catgrid .chip:hover { background: #e6e9ed; } .catgrid .chip.on { background: #375623; color: #fff; }
     @media (max-width: 480px) { .chips.catgrid { gap: 5px; } .catgrid .chip { font-size: 11px; padding: 6px 0; letter-spacing: -.3px; } }
     @media (max-width: 360px) { .chips.catgrid { gap: 4px; } .catgrid .chip { font-size: 10px; letter-spacing: -.5px; } }
@@ -3265,11 +3267,11 @@ const PCC = (() => {
     .sbox .sicon { position: absolute; left: 9px; color: #8c959f; font-size: 19px; pointer-events: none; line-height: 1; }
     .sbox input[type=search] { padding-left: 32px; padding-right: 30px; }
     .sbox input[type=search]::-webkit-search-cancel-button { display: none; }
-    .sbox .sclear { position: absolute; right: 6px; border: none; background: #e6e9ed; color: #57606a; width: 20px; height: 20px; border-radius: 50%; cursor: pointer; padding: 0; line-height: 20px; font-size: 13px; }
+    .sbox .sclear { position: absolute; right: 6px; border: none; background: #e6e9ed; color: #57606a; width: 20px; height: 20px; border-radius: 50%; cursor: pointer; padding: 0; line-height: 20px; font-size: var(--fs-md); }
     .sbox .sclear[hidden] { display: none; }
-    .btn { border: 1px solid #375623; background: #375623; color: #fff; border-radius: 6px; padding: 6px 12px; font-size: 13px; cursor: pointer; }
+    .btn { border: 1px solid #375623; background: #375623; color: #fff; border-radius: var(--r-sm); padding: 6px 12px; font-size: var(--fs-md); cursor: pointer; }
     .btn.ghost { background: #fff; color: #375623; }
-    .btn.sm { padding: 3px 8px; font-size: 12px; }
+    .btn.sm { padding: 3px 8px; font-size: var(--fs-sm); }
     .btnrow { display: flex; gap: 6px; flex-wrap: wrap; }
     .btn { white-space: nowrap; } .btnrow > .btn, .btnrow > label { flex: none; }
     .btnrow > span.hint { flex-basis: 100%; margin-top: 2px; }   /* 버튼 줄의 안내 문구는 항상 버튼 아래 줄로 (버튼 글자가 쪼개지지 않게) */
@@ -3283,66 +3285,66 @@ const PCC = (() => {
       .panel:not(.web) .body { flex: none; overflow: visible; }
     }
     .msg { padding: 14px 12px; color: #57606a; line-height: 1.5; white-space: pre-line; }
-    .hint { font-size: 12px; color: #6e7781; line-height: 1.45; }
+    .hint { font-size: var(--fs-sm); color: #6e7781; line-height: 1.45; }
     .err { color: #b42318; }
     .item { padding: 9px 12px; border-bottom: 1px solid #f0f1f3; cursor: pointer; display: flex; gap: 8px; align-items: baseline; }
     .item:hover { background: #f4f8f1; }
-    .cat { font-size: 11px; color: #375623; background: #e2efda; border-radius: 4px; padding: 1px 5px; white-space: nowrap; }
+    .cat { font-size: var(--fs-xs); color: #375623; background: #e2efda; border-radius: var(--r-xs); padding: 1px 5px; white-space: nowrap; }
     .item .nm { flex: 1; }
-    .item { position: relative; } .item .qadd { flex: none; align-self: center; height: 26px; border: 1px solid #d0d7de; border-radius: 6px; background: #fff; color: #57606a; font-size: 12px; font-weight: 500; cursor: pointer; padding: 0 8px; white-space: nowrap; } .item:hover .qadd { border-color: #8fb07a; color: #375623; } .item .qadd:hover { background: #eef6ea; border-color: #375623; color: #375623; }
-    .item .qmenu.up { top: auto; bottom: 100%; } .item .qmenu { position: absolute; right: 8px; top: 100%; z-index: 20; display: flex; gap: 4px; padding: 6px; background: #fff; border: 1px solid #d0d7de; border-radius: 6px; box-shadow: 0 4px 12px rgba(0,0,0,.12); }
+    .item { position: relative; } .item .qadd { flex: none; align-self: center; height: 26px; border: 1px solid #d0d7de; border-radius: var(--r-sm); background: #fff; color: #57606a; font-size: var(--fs-sm); font-weight: 500; cursor: pointer; padding: 0 8px; white-space: nowrap; } .item:hover .qadd { border-color: #8fb07a; color: #375623; } .item .qadd:hover { background: #eef6ea; border-color: #375623; color: #375623; }
+    .item .qmenu.up { top: auto; bottom: 100%; } .item .qmenu { position: absolute; right: 8px; top: 100%; z-index: 20; display: flex; gap: 4px; padding: 6px; background: #fff; border: 1px solid #d0d7de; border-radius: var(--r-sm); box-shadow: 0 4px 12px rgba(0,0,0,.12); }
     .pr { white-space: nowrap; font-weight: 600; }
     .muted { color: #8b949e; font-weight: 400; }
     .detail { padding: 12px; }
-    .back { background: none; border: none; color: #375623; cursor: pointer; padding: 0; font-size: 13px; margin-bottom: 8px; }
-    .detail h2 { font-size: 15px; margin: 6px 0 10px; line-height: 1.4; }
-    .sec { margin: 14px 0 6px; font-weight: 700; font-size: 13px; }
-    table { width: 100%; border-collapse: collapse; font-size: 13px; }
-    td, th { font-size: 13px; border-bottom: 1px solid #eef0f2; padding: 6px 4px; text-align: left; vertical-align: top; line-height: 1.45; }
+    .back { background: none; border: none; color: #375623; cursor: pointer; padding: 0; font-size: var(--fs-md); margin-bottom: 8px; }
+    .detail h2 { font-size: var(--fs-xl); margin: 6px 0 10px; line-height: 1.4; }
+    .sec { margin: 14px 0 6px; font-weight: 700; font-size: var(--fs-md); }
+    table { width: 100%; border-collapse: collapse; font-size: var(--fs-md); }
+    td, th { font-size: var(--fs-md); border-bottom: 1px solid #eef0f2; padding: 6px 4px; text-align: left; vertical-align: top; line-height: 1.45; }
     th { color: #57606a; font-weight: 500; width: 38%; }
     .num { text-align: right; white-space: nowrap; }
     .scores { display: flex; gap: 8px; }
-    .score { flex: 1; background: #f6f8fa; border-radius: 8px; padding: 8px; text-align: center; }
-    .score b { display: block; font-size: 18px; margin-top: 2px; }
-    .detail table.prices td.num { font-size: 18px; font-weight: 700; vertical-align: middle; }   /* 상세 화면 최저가: 점수와 같은 크기 */
+    .score { flex: 1; background: #f6f8fa; border-radius: var(--r-md); padding: 8px; text-align: center; }
+    .score b { display: block; font-size: var(--fs-2xl); margin-top: 2px; }
+    .detail table.prices td.num { font-size: var(--fs-2xl); font-weight: 700; vertical-align: middle; }   /* 상세 화면 최저가: 점수와 같은 크기 */
     .detail table.prices td, .detail table.prices th { vertical-align: middle; }
-    .detail table.prices .tag { font-size: 11px; font-weight: 400; }
-    .samefrom { font-size: 11px; color: #4b5563; text-decoration: none; flex-basis: 100%; }
+    .detail table.prices .tag { font-size: var(--fs-xs); font-weight: 400; }
+    .samefrom { font-size: var(--fs-xs); color: #4b5563; text-decoration: none; flex-basis: 100%; }
     a.samefrom:hover { text-decoration: underline; }
     .samefrom.sub { color: #b45309; font-weight: 600; }
     .detail table.prices .samefrom { font-weight: 400; }
-    .note { background: #fff8e6; border: 1px solid #f2d48a; border-radius: 6px; padding: 8px; line-height: 1.5; white-space: pre-wrap; }
-    a.link { display: inline-block; margin-top: 12px; color: #fff; background: #375623; padding: 6px 12px; border-radius: 6px; text-decoration: none; }
-    .tag { font-size: 11px; color: #8b5e00; background: #fff1cc; border-radius: 4px; padding: 0 4px; margin-left: 4px; }
+    .note { background: #fff8e6; border: 1px solid #f2d48a; border-radius: var(--r-sm); padding: 8px; line-height: 1.5; white-space: pre-wrap; }
+    a.link { display: inline-block; margin-top: 12px; color: #fff; background: #375623; padding: 6px 12px; border-radius: var(--r-sm); text-decoration: none; }
+    .tag { font-size: var(--fs-xs); color: #8b5e00; background: #fff1cc; border-radius: var(--r-xs); padding: 0 4px; margin-left: 4px; }
     .part { padding: 10px 12px; border-bottom: 1px solid #eef0f2; }
     .part .top { display: flex; gap: 6px; align-items: center; }
     .part select.cand { flex: 1; min-width: 0; }
     .part .sub { display: flex; gap: 6px; align-items: center; margin-top: 6px; flex-wrap: wrap; }
-    .part .sub .pr { margin-left: auto; font-size: 14px; }
+    .part .sub .pr { margin-left: auto; font-size: var(--fs-lg); }
     .part .sub .scorebox { margin-left: auto; display: inline-flex; gap: 4px; }
     .part .sub .scorebox + .pr { margin-left: 8px; }
-    .sc { font-size: 11px; padding: 1px 6px; border-radius: 10px; background: #eef0f2; color: #57606a; white-space: nowrap; font-weight: 600; }
+    .sc { font-size: var(--fs-xs); padding: 1px 6px; border-radius: var(--r-lg); background: #eef0f2; color: #57606a; white-space: nowrap; font-weight: 600; }
     .sc.hi { background: #dafbe1; color: #1a7f37; } .sc.mid { background: #fff8c5; color: #7d5600; } .sc.lo { background: #ffebe9; color: #cf222e; }
     .sum label.asm { display: inline-flex; gap: 4px; align-items: center; cursor: pointer; } .sum label.asm input { width: auto; margin: 0; }
     .sum .line.sub { margin-top: -2px; }
     .sopts { display: flex; gap: 6px; align-items: center; margin-top: 8px; flex-wrap: wrap; justify-content: space-between; }
     .sopts .sleft { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
     .sopts input[type=checkbox] { accent-color: #375623; }
-    .sopts select, .sopts input.maxprice { font-size: 12px; padding: 4px 6px; height: 28px; box-sizing: border-box; border: 1px solid #d0d7de; border-radius: 6px; }
+    .sopts select, .sopts input.maxprice { font-size: var(--fs-sm); padding: 4px 6px; height: 28px; box-sizing: border-box; border: 1px solid #d0d7de; border-radius: var(--r-sm); }
     .sopts select { width: auto; } .sopts input.maxprice { width: 110px; flex: none; }
     .sopts label { display: inline-flex; gap: 4px; align-items: center; white-space: nowrap; } .sopts input[type=checkbox] { width: auto; margin: 0; flex: none; }
-    .item.rank .rk { flex: none; width: 22px; text-align: right; color: #8b949e; font-size: 12px; font-weight: 700; }
+    .item.rank .rk { flex: none; width: 22px; text-align: right; color: #8b949e; font-size: var(--fs-sm); font-weight: 700; }
     .item .scorebox { display: inline-flex; gap: 3px; flex: none; }
-    .seg { display: inline-flex; border: 1px solid #d0d7de; border-radius: 6px; overflow: hidden; }
-    .seg button { border: none; background: #fff; padding: 4px 10px; font-size: 12px; cursor: pointer; color: #57606a; font-family: inherit; }
+    .seg { display: inline-flex; border: 1px solid #d0d7de; border-radius: var(--r-sm); overflow: hidden; }
+    .seg button { border: none; background: #fff; padding: 4px 10px; font-size: var(--fs-sm); cursor: pointer; color: #57606a; font-family: inherit; }
     .seg button.on { background: #375623; color: #fff; }
-    .scard { margin: 8px 12px; padding: 10px 12px; background: #f6f8fa; border-left: 4px solid #375623; border-radius: 6px; }
+    .scard { margin: 8px 12px; padding: 10px 12px; background: #f6f8fa; border-left: 4px solid #375623; border-radius: var(--r-sm); }
     .scard .shead { display: flex; gap: 6px; align-items: center; margin-bottom: 6px; } .scard .snm { font-weight: 700; flex: 1; min-width: 0; }
-    .sgrid { display: grid; grid-template-columns: max-content 1fr; gap: 3px 10px; font-size: 12px; }
+    .sgrid { display: grid; grid-template-columns: max-content 1fr; gap: 3px 10px; font-size: var(--fs-sm); }
     .sgrid .sk { color: #57606a; font-weight: 600; white-space: nowrap; } .sgrid .sv { line-height: 1.45; word-break: keep-all; } .sgrid .sv.empty { color: #b0b7bf; }
     .filters { margin-top: 6px; }
     .filters .frow { display: grid; grid-template-columns: minmax(0, 1.25fr) 88px minmax(0, 1fr) 22px; gap: 4px; align-items: center; margin-bottom: 4px; }
-    .filters select, .filters input { font-size: 12px; padding: 4px 6px; border: 1px solid #d0d7de; border-radius: 6px; min-width: 0; width: 100%; height: 28px; box-sizing: border-box; }
+    .filters select, .filters input { font-size: var(--fs-sm); padding: 4px 6px; border: 1px solid #d0d7de; border-radius: var(--r-sm); min-width: 0; width: 100%; height: 28px; box-sizing: border-box; }
     .filters select { text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
     .filters .vwrap { position: relative; min-width: 0; display: flex; } .filters .vwrap input { flex: 1; width: 100%; text-overflow: ellipsis; }
     .filters .vopt .ck { display: inline-block; width: 16px; color: #375623; }
@@ -3354,21 +3356,21 @@ const PCC = (() => {
       .item.withsc { flex-wrap: wrap; row-gap: 3px; align-items: flex-start; } .item.withsc .nm { flex: 1 1 0; min-width: 0; } .item.withsc .pr, .item.withsc .qadd { order: 1; align-self: flex-start; } .item.withsc .scorebox { order: 2; flex-basis: 100%; } }
     /* 아주 좁은 화면(폴드 커버 등): 탭은 가로로 밀어서 보기 */
     @media (max-width: 340px) { .tabs { overflow-x: auto; scrollbar-width: none; } .tabs button { flex: none; padding: 7px 8px; font-size: 12px; } header .hbtns { gap: 4px; } header .hbtns button { padding: 3px 6px; font-size: 11px; } }
-    .filters .vpop { display: none; position: absolute; top: 100%; right: 0; min-width: 100%; width: max-content; max-width: 320px; z-index: 30; max-height: 220px; overflow-y: auto; background: #fff; border: 1px solid #d0d7de; border-radius: 6px; box-shadow: 0 4px 12px rgba(0,0,0,.12); margin-top: 2px; }
+    .filters .vpop { display: none; position: absolute; top: 100%; right: 0; min-width: 100%; width: max-content; max-width: 320px; z-index: 30; max-height: 220px; overflow-y: auto; background: #fff; border: 1px solid #d0d7de; border-radius: var(--r-sm); box-shadow: 0 4px 12px rgba(0,0,0,.12); margin-top: 2px; }
     .filters .vpop.on { display: block; }
-    .filters .vopt { padding: 5px 8px; font-size: 12px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .filters .vopt { padding: 5px 8px; font-size: var(--fs-sm); cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .filters .vopt:hover, .filters .vopt.hi { background: #eef6ea; } .filters .vopt.cur { font-weight: 700; color: #375623; }
     .filters .faddrow { display: flex; gap: 4px; align-items: center; margin-top: 2px; }
-    .filters .fadd { flex: 1; height: 28px; box-sizing: border-box; border: 1px dashed #8fb07a; border-radius: 6px; background: none; color: #375623; font-size: 12px; cursor: pointer; }
+    .filters .fadd { flex: 1; height: 28px; box-sizing: border-box; border: 1px dashed #8fb07a; border-radius: var(--r-sm); background: none; color: #375623; font-size: var(--fs-sm); cursor: pointer; }
     .filters .fadd:hover { background: #eef6ea; }
-    .filters .finfo { flex: none; width: 28px; height: 28px; border: none; background: none; color: #57606a; font-size: 15px; cursor: pointer; padding: 0; }
-    .filters .fhint { font-size: 11px; color: #8b949e; line-height: 1.4; margin: 2px 0 4px 2px; }
+    .filters .finfo { flex: none; width: 28px; height: 28px; border: none; background: none; color: #57606a; font-size: var(--fs-lg); cursor: pointer; padding: 0; }
+    .filters .fhint { font-size: var(--fs-xs); color: #8b949e; line-height: 1.4; margin: 2px 0 4px 2px; }
     .fhelp .notes-kind { flex: none; min-width: 72px; text-align: center; box-sizing: border-box; }
     .filters .frowhint { margin: -2px 0 6px 4px; }
-    .filters .x { border: none; background: none; color: #8b949e; cursor: pointer; font-size: 16px; padding: 0; width: 22px; height: 28px; }
+    .filters .x { border: none; background: none; color: #8b949e; cursor: pointer; font-size: var(--fs-xl); padding: 0; width: 22px; height: 28px; }
     .panel.wide { width: min(980px, 100vw); }
     .saved { padding: 10px 12px; border-bottom: 1px solid #eef0f2; } .saved .srow { display: flex; gap: 8px; align-items: center; font-weight: 700; }
-    .saved .sub2 { font-size: 12px; color: #57606a; margin-top: 3px; line-height: 1.45; }
+    .saved .sub2 { font-size: var(--fs-sm); color: #57606a; margin-top: 3px; line-height: 1.45; }
     .good { color: #1a7f37; } .bad { color: #cf222e; } .warnc { color: #9a6700; } .muted { color: #8b949e; }
     .cmpwrap { overflow: auto; max-height: 78vh; padding: 0 12px; margin: 8px 0 16px; }   /* 1.1.30: 표 안에서 세로로 스크롤해야 머리줄이 고정됨 */
     table.cmp tr:first-child th { position: sticky; top: 0; z-index: 2; box-shadow: inset 0 -1px 0 #e5e7eb; } table.cmp th:first-child { position: sticky; left: 0; z-index: 1; } table.cmp tr:first-child th:first-child { z-index: 3; }
@@ -3385,179 +3387,179 @@ const PCC = (() => {
     table.cmp tr:first-child th:has(.btn) { padding-bottom: 40px; padding-right: 26px; } table.cmp tr:first-child th .x { position: absolute; top: 6px; right: 6px; }
     table.cmp td.iss-none { color: #8c959f; font-weight: 400 !important; } table.cmp td.iss-yes { color: #cf222e; } table.cmp td.diff:not(.best) { background: #fff8e1; } table.cmp tr:first-child th .btn { position: absolute; left: 8px; bottom: 8px; margin: 0 !important; }   /* 견적에 담기 버튼 높이 맞춤 */ table.cmp tr:first-child th a { color: #1a7f37; font-weight: 700; } table.cmp th .x { border: none; background: none; color: #8c959f; cursor: pointer; padding: 0 2px; } .cmpwrap + .cmpwrap { margin-top: 14px; }
     .answer { padding: 12px; background: #f6f8fa; border-bottom: 1px solid #e5e7eb; }
-    .answer .ans-part { display: flex; gap: 6px; align-items: center; margin-bottom: 6px; } .answer .ans-part .info { font-size: 13px; font-weight: 700; text-align: left; }
-    .answer table { width: 100%; border-collapse: collapse; font-size: 12px; } .answer th { text-align: left; color: #57606a; font-weight: 600; padding: 3px 8px 3px 0; width: 34%; vertical-align: top; }
+    .answer .ans-part { display: flex; gap: 6px; align-items: center; margin-bottom: 6px; } .answer .ans-part .info { font-size: var(--fs-md); font-weight: 700; text-align: left; }
+    .answer table { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); } .answer th { text-align: left; color: #57606a; font-weight: 600; padding: 3px 8px 3px 0; width: 34%; vertical-align: top; }
     .answer td { padding: 3px 0; line-height: 1.45; }
     .compat .ci { display: flex; gap: 8px; align-items: flex-start; padding: 5px 0; }
-    .compat .ic { flex: none; width: 18px; height: 18px; border-radius: 50%; font-size: 11px; font-weight: 700; display: flex; align-items: center; justify-content: center; color: #fff; margin-top: 1px; }
+    .compat .ic { flex: none; width: 18px; height: 18px; border-radius: 50%; font-size: var(--fs-xs); font-weight: 700; display: flex; align-items: center; justify-content: center; color: #fff; margin-top: 1px; }
     .compat .bad .ic { background: #cf222e; } .compat .warn .ic { background: #bf8700; } .compat .ok .ic { background: #1a7f37; } .compat .note .ic { background: #0969da; }
     .compat .ct { font-weight: 600; } .compat .bad .ct { color: #cf222e; } .compat .warn .ct { color: #9a6700; }
-    .compat .cd { font-size: 12px; color: #57606a; line-height: 1.45; white-space: pre-line; }   /* 1.2.2: 문장마다 줄바꿈(\n) */
-    .compat details { margin-top: 4px; } .compat summary { cursor: pointer; font-size: 12px; color: #57606a; }
+    .compat .cd { font-size: var(--fs-sm); color: #57606a; line-height: 1.45; white-space: pre-line; }   /* 1.2.2: 문장마다 줄바꿈(\n) */
+    .compat details { margin-top: 4px; } .compat summary { cursor: pointer; font-size: var(--fs-sm); color: #57606a; }
     .sum .avg { font-weight: 700; }
-    .sum.pline1 { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; border-top: 1px solid #e5e7eb; padding: 8px 12px; } .sum.pline1:hover { background: #eef6ea; } .pline1 .plink { color: #0969da; font-size: 12px; flex: none; }
+    .sum.pline1 { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: var(--fs-md); cursor: pointer; border-top: 1px solid #e5e7eb; padding: 8px 12px; } .sum.pline1:hover { background: #eef6ea; } .pline1 .plink { color: #0969da; font-size: var(--fs-sm); flex: none; }
     .sum.power { display: block; border-top: 1px solid #e5e7eb; }
-    .power details summary { cursor: pointer; font-size: 13px; } .power .pload { font-size: 18px; color: #24292f; }
-    .power .pline { display: grid; grid-template-columns: 72px 1fr auto; gap: 6px; font-size: 12px; padding: 2px 0 2px 14px; } .power .pline b { text-align: right; }
+    .power details summary { cursor: pointer; font-size: var(--fs-md); } .power .pload { font-size: var(--fs-2xl); color: #24292f; }
+    .power .pline { display: grid; grid-template-columns: 72px 1fr auto; gap: 6px; font-size: var(--fs-sm); padding: 2px 0 2px 14px; } .power .pline b { text-align: right; }
     .power .ptiles { display: grid; gap: 6px; margin: 8px 0 6px; }
-    .power .ptile { background: #fff; border: 1px solid #e5e7eb; border-radius: 8px; padding: 6px 8px; text-align: center; position: relative; }
-    .power .ptile.cur { background: #eef6ea; padding-top: 13px; } .power .ptile .pcur { position: absolute; top: -9px; left: 50%; transform: translateX(-50%); background: #375623; color: #fff; font-size: 10px; padding: 1px 7px; border-radius: 999px; white-space: nowrap; }
+    .power .ptile { background: #fff; border: 1px solid #e5e7eb; border-radius: var(--r-md); padding: 6px 8px; text-align: center; position: relative; }
+    .power .ptile.cur { background: #eef6ea; padding-top: 13px; } .power .ptile .pcur { position: absolute; top: -9px; left: 50%; transform: translateX(-50%); background: #375623; color: #fff; font-size: var(--fs-xs); padding: 1px 7px; border-radius: var(--r-pill); white-space: nowrap; }
     .power .ptiles { margin-top: 12px; }
-    .power .ptile.main { border: 2px solid #375623; } .power .pl { font-size: 12px; color: #57606a; } .power .pv { font-size: 20px; font-weight: 700; color: #375623; } .power .pd { font-size: 11px; color: #8b949e; }
-    .power .pnow { font-size: 13px; font-weight: 600; margin: 2px 0 6px; }
-    .power .popts { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; font-size: 12px; margin-bottom: 4px; }
-    .power .popts input[type=number] { width: 48px; height: 26px; padding: 2px 4px; border: 1px solid #d0d7de; border-radius: 6px; text-align: right; } .power .popts label { display: inline-flex; align-items: center; gap: 4px; }
+    .power .ptile.main { border: 2px solid #375623; } .power .pl { font-size: var(--fs-sm); color: #57606a; } .power .pv { font-size: var(--fs-2xl); font-weight: 700; color: #375623; } .power .pd { font-size: var(--fs-xs); color: #8b949e; }
+    .power .pnow { font-size: var(--fs-md); font-weight: 600; margin: 2px 0 6px; }
+    .power .popts { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; font-size: var(--fs-sm); margin-bottom: 4px; }
+    .power .popts input[type=number] { width: 48px; height: 26px; padding: 2px 4px; border: 1px solid #d0d7de; border-radius: var(--r-sm); text-align: right; } .power .popts label { display: inline-flex; align-items: center; gap: 4px; }
     .sum.scores { display: block; border-top: none; padding-bottom: 8px; } .scores .sgrid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-    .scores .stile { background: #fff; border: 1px solid #e5e7eb; border-radius: 8px; padding: 8px 10px; text-align: center; }
+    .scores .stile { background: #fff; border: 1px solid #e5e7eb; border-radius: var(--r-md); padding: 8px 10px; text-align: center; }
     /* 1.2.0: 구성 안내·추천 점수 기준표 */
-    .verdict { margin-top: 8px; border-radius: 8px; padding: 8px 10px; border: 1px solid #e5e7eb; background: #fff; }
-    .verdict .vt { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; } .verdict .vt b { font-size: 14px; }
+    .verdict { margin-top: 8px; border-radius: var(--r-md); padding: 8px 10px; border: 1px solid #e5e7eb; background: #fff; }
+    .verdict .vt { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; } .verdict .vt b { font-size: var(--fs-lg); }
     .verdict.go { border-color: #a7d8b4; background: #f0faf3; } .verdict.go .vt b { color: #1a7f37; }
     .verdict.ok { border-color: #ead9a0; background: #fffbea; } .verdict.ok .vt b { color: #7d5600; }
     .verdict.hold { border-color: #d0d7de; background: #f6f8fa; } .verdict.hold .vt b { color: #57606a; }
     .verdict.change { border-color: #f2b8b5; background: #fff5f4; } .verdict.change .vt b { color: #cf222e; }
-    .verdict .vl { font-size: 12px; color: #3d444d; margin-top: 3px; line-height: 1.5; } .verdict .vz { color: #cf222e; font-weight: 600; }
-    .ginfo { border: 1px solid #c9d1d9; background: #fff; color: #57606a; border-radius: 50%; width: 18px; height: 18px; padding: 0; font-size: 11px; line-height: 16px; cursor: pointer; flex: none; }
+    .verdict .vl { font-size: var(--fs-sm); color: #3d444d; margin-top: 3px; line-height: 1.5; } .verdict .vz { color: #cf222e; font-weight: 600; }
+    .ginfo { border: 1px solid #c9d1d9; background: #fff; color: #57606a; border-radius: 50%; width: 18px; height: 18px; padding: 0; font-size: var(--fs-xs); line-height: 16px; cursor: pointer; flex: none; }
     .ginfo:hover { background: #f1f3f5; }
-    .recguide { margin-top: 6px; border: 1px solid #e5e7eb; border-radius: 8px; padding: 6px 8px; background: #fff; font-size: 12px; }
-    .actrow .chk { display: inline-flex; flex: none; gap: 5px; align-items: center; font-size: 12px; color: #24292f; cursor: pointer; white-space: nowrap; } .actrow .chk input { width: auto; margin: 0; flex: none; } .actrow .linkbtn { flex: none; white-space: nowrap; } .actrow .savegrp { margin-left: auto; display: inline-flex; gap: 6px; align-items: center; }
-    .linkbtn { background: none; border: none; padding: 2px 0; font-size: 12px; color: #57606a; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; } .linkbtn.on, .linkbtn:hover { color: #375623; }
+    .recguide { margin-top: 6px; border: 1px solid #e5e7eb; border-radius: var(--r-md); padding: 6px 8px; background: #fff; font-size: var(--fs-sm); }
+    .actrow .chk { display: inline-flex; flex: none; gap: 5px; align-items: center; font-size: var(--fs-sm); color: #24292f; cursor: pointer; white-space: nowrap; } .actrow .chk input { width: auto; margin: 0; flex: none; } .actrow .linkbtn { flex: none; white-space: nowrap; } .actrow .savegrp { margin-left: auto; display: inline-flex; gap: 6px; align-items: center; }
+    .linkbtn { background: none; border: none; padding: 2px 0; font-size: var(--fs-sm); color: #57606a; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; } .linkbtn.on, .linkbtn:hover { color: #375623; }
     .seg.vseg { margin: 0; }
     input[type=checkbox], input[type=radio], input[type=range] { accent-color: #375623; }   /* 1.2.2: 체크박스 등 테마색 */
     .btn.delsel:not(:disabled) { color: #cf222e; border-color: #cf222e; }
     .sum .line.off .asm { color: #8c959f; } .sum .line.off .wonbox input, .sum .wonbox.off input { color: #8c959f; background: #f6f8fa; }
-    .suggest { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 6px 0 2px; padding: 6px 8px; border-radius: 6px; background: #ddf4ff; border: 1px solid #54aeff; font-size: 12.5px; color: #0a3069; }
+    .suggest { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 6px 0 2px; padding: 6px 8px; border-radius: var(--r-sm); background: #ddf4ff; border: 1px solid #54aeff; font-size: var(--fs-md); color: #0a3069; }
     .expgrid .btn.key { background: #eef6ea; border-width: 2px; padding: 10px 6px; }
     .reportln { display: flex; justify-content: flex-end; padding: 4px 2px 0; } .panel:is(.web,.split2) .rcol.cards > .reportln { background: none; border: none !important; padding: 0 2px; }
     .verdict .vl.vw { color: #9a6700; font-weight: 600; }
     .pline1 .pl { display: flex; flex-direction: column; gap: 2px; } .pline1 .plv { display: flex; flex-wrap: wrap; gap: 2px 12px; } .pline1 .plv > span { white-space: nowrap; }
     textarea { padding-bottom: 10px; }
-    .expdrop { position: absolute; right: 0; top: calc(100% + 4px); z-index: 30; min-width: 120px; display: flex; flex-direction: column; background: #fff; border: 1px solid #d0d7de; border-radius: 8px; box-shadow: 0 6px 18px rgba(0,0,0,.15); padding: 4px; } .expdrop[hidden] { display: none; }
-    .expdrop button { border: none; background: none; text-align: left; padding: 7px 10px; font-size: 13px; border-radius: 6px; cursor: pointer; color: #24292f; font-family: inherit; white-space: nowrap; } .expdrop button:hover { background: #eef6ea; color: #375623; }
+    .expdrop { position: absolute; right: 0; top: calc(100% + 4px); z-index: 30; min-width: 120px; display: flex; flex-direction: column; background: #fff; border: 1px solid #d0d7de; border-radius: var(--r-md); box-shadow: 0 6px 18px rgba(0,0,0,.15); padding: 4px; } .expdrop[hidden] { display: none; }
+    .expdrop button { border: none; background: none; text-align: left; padding: 7px 10px; font-size: var(--fs-md); border-radius: var(--r-sm); cursor: pointer; color: #24292f; font-family: inherit; white-space: nowrap; } .expdrop button:hover { background: #eef6ea; color: #375623; }
     .evsec { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
     .evwrap { display: flex; flex-direction: column; gap: 12px; margin: 4px 0 8px; }
-    .evh { font-size: 12px; font-weight: 700; color: #57606a; margin-bottom: 6px; }
-    .evnone { font-size: 13px; color: #9ca3af; padding-left: 2px; }
-    .evb { border-left: 3px solid #d0d7de; background: #f6f8fa; border-radius: 0 6px 6px 0; padding: 7px 10px; font-size: 13px; line-height: 1.45; }
+    .evh { font-size: var(--fs-sm); font-weight: 700; color: #57606a; margin-bottom: 6px; }
+    .evnone { font-size: var(--fs-md); color: #9ca3af; padding-left: 2px; }
+    .evb { border-left: 3px solid #d0d7de; background: #f6f8fa; border-radius: 0 var(--r-md) var(--r-md) 0; padding: 7px 10px; font-size: var(--fs-md); line-height: 1.45; }
     .evb + .evb { margin-top: 9px; }
     .evb.plus { border-left-color: #4b7a2a; background: #f1f7ec; } .evb.minus { border-left-color: #cf222e; background: #fff1f0; } .evb.issue { border-left-color: #d4760b; background: #fff6e8; }
     .evb .evt { font-weight: 700; display: flex; gap: 6px; align-items: baseline; } .evb .evm { flex: none; width: 10px; }
     .evb.plus .evm { color: #375623; } .evb.minus .evm { color: #cf222e; } .evb.issue .evm { color: #b35900; }
-    .evb.hasd { cursor: pointer; } .evb .evc { margin-left: auto; flex: none; align-self: center; display: inline-flex; align-items: center; gap: 3px; font-size: 12px; font-weight: 600; color: #57606a; background: #fff; border: 1px solid #d0d7de; border-radius: 999px; padding: 1px 8px; line-height: 16px; white-space: nowrap; } .evb .evc i { font-style: normal; font-size: 10px; transition: transform .15s; } .evb.open .evc i { transform: rotate(180deg); } .evb .evx, .evb.open .evo { display: none; } .evb.open .evx { display: inline; } .evb.hasd:hover .evc { border-color: #8c959f; color: #24292f; }
-    .evb .evd { display: none; margin-top: 3px; padding-left: 16px; font-size: 12px; color: #57606a; font-weight: 400; } .evb.open .evd { display: block; }
-    .prange { display: inline-flex; gap: 4px; align-items: center; flex-wrap: wrap; } .prange .wonbox { display: inline-flex; flex-direction: column; } .prange .maxprice { width: 150px; } .prange .wonprev { font-size: 11px; color: #57606a; }
-    .filters .fchips { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0 6px; } .filters .fchip { display: inline-flex; align-items: center; border: 1px solid #b7cfa6; background: #eef6ea; border-radius: 14px; padding: 0 2px 0 10px; font-size: 12px; }
-    .filters .fchip .fct { border: none; background: none; color: #2d5016; font-size: 12px; padding: 4px 2px; cursor: pointer; font-family: inherit; } .filters .fchip .x { border: none; background: none; color: #57606a; cursor: pointer; font-size: 14px; padding: 0 6px; }
-    .filters .fname { font-weight: 700; font-size: 13px; color: #24292f; align-self: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .evb.hasd { cursor: pointer; } .evb .evc { margin-left: auto; flex: none; align-self: center; display: inline-flex; align-items: center; gap: 3px; font-size: var(--fs-sm); font-weight: 600; color: #57606a; background: #fff; border: 1px solid #d0d7de; border-radius: var(--r-pill); padding: 1px 8px; line-height: 16px; white-space: nowrap; } .evb .evc i { font-style: normal; font-size: var(--fs-xs); transition: transform .15s; } .evb.open .evc i { transform: rotate(180deg); } .evb .evx, .evb.open .evo { display: none; } .evb.open .evx { display: inline; } .evb.hasd:hover .evc { border-color: #8c959f; color: #24292f; }
+    .evb .evd { display: none; margin-top: 3px; padding-left: 16px; font-size: var(--fs-sm); color: #57606a; font-weight: 400; } .evb.open .evd { display: block; }
+    .prange { display: inline-flex; gap: 4px; align-items: center; flex-wrap: wrap; } .prange .wonbox { display: inline-flex; flex-direction: column; } .prange .maxprice { width: 150px; } .prange .wonprev { font-size: var(--fs-xs); color: #57606a; }
+    .filters .fchips { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0 6px; } .filters .fchip { display: inline-flex; align-items: center; border: 1px solid #b7cfa6; background: #eef6ea; border-radius: var(--r-pill); padding: 0 2px 0 10px; font-size: var(--fs-sm); }
+    .filters .fchip .fct { border: none; background: none; color: #2d5016; font-size: var(--fs-sm); padding: 4px 2px; cursor: pointer; font-family: inherit; } .filters .fchip .x { border: none; background: none; color: #57606a; cursor: pointer; font-size: var(--fs-lg); padding: 0 6px; }
+    .filters .fname { font-weight: 700; font-size: var(--fs-md); color: #24292f; align-self: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .filters .frow { grid-template-columns: minmax(0, 1fr) 88px minmax(0, 1.2fr) auto 22px !important; } .filters .frow.frange { grid-template-columns: minmax(0, 1fr) minmax(0, .8fr) auto minmax(0, .8fr) auto 22px !important; }
     .filters .fdone { padding: 3px 10px; } .filters .fadd.on { border-style: solid; background: #eef6ea; }
-    .fpopw { position: relative; margin-top: 6px; } .fpop { position: relative; border: 1px solid #b7cfa6; border-radius: 10px; background: #fff; box-shadow: 0 6px 18px rgba(0,0,0,.10); padding: 0 10px 10px; }
+    .fpopw { position: relative; margin-top: 6px; } .fpop { position: relative; border: 1px solid #b7cfa6; border-radius: var(--r-lg); background: #fff; box-shadow: 0 6px 18px rgba(0,0,0,.10); padding: 0 10px 10px; }
     .fpopw .ffade { position: absolute; left: 1px; right: 1px; bottom: 1px; height: 34px; border-radius: 0 0 10px 10px; background: linear-gradient(rgba(255,255,255,0), #fff 85%); pointer-events: none; } .fpopw .ffade[hidden] { display: none; }
-    .fpop .fpqw { background: #fff; padding: 10px 0 8px; } .fpop .fpq { width: 100%; box-sizing: border-box; margin: 0; padding: 6px 8px; border: 1px solid #d0d7de; border-radius: 6px; font-size: 13px; background: #fff; }
+    .fpop .fpqw { background: #fff; padding: 10px 0 8px; } .fpop .fpq { width: 100%; box-sizing: border-box; margin: 0; padding: 6px 8px; border: 1px solid #d0d7de; border-radius: var(--r-sm); font-size: var(--fs-md); background: #fff; }
     .fpop > .fgrp:first-child { margin-top: 10px; }
-    .fpop .fgrp + .fgrp { margin-top: 10px; padding-top: 10px; border-top: 1px solid #edf0eb; } .fpop .fgh { font-size: 12px; font-weight: 700; color: #5b7f3a; margin-bottom: 6px; }
+    .fpop .fgrp + .fgrp { margin-top: 10px; padding-top: 10px; border-top: 1px solid #edf0eb; } .fpop .fgh { font-size: var(--fs-sm); font-weight: 700; color: #5b7f3a; margin-bottom: 6px; }
     .fpop .fgrid { display: flex; flex-wrap: wrap; gap: 5px 6px; }
-    .fpop .fchipbtn { border: 1px solid #d0d7de; background: #fff; border-radius: 14px; padding: 4px 11px; max-width: 100%; font-size: 12px; text-align: left; cursor: pointer; color: #24292f; font-family: inherit; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .fpop .fchipbtn { border: 1px solid #d0d7de; background: #fff; border-radius: var(--r-pill); padding: 4px 11px; max-width: 100%; font-size: var(--fs-sm); text-align: left; cursor: pointer; color: #24292f; font-family: inherit; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .fpop .fchipbtn:hover { border-color: #375623; background: #eef6ea; } .fpop .fchipbtn.used { border-color: #375623; background: #eef6ea; color: #2d5016; font-weight: 700; }
-    .fpop .fradt { border-collapse: collapse; width: 100%; font-size: 12px; table-layout: fixed; } .fpop .fradt tr > :first-child { width: 44px; } .fpop .fradt th { font-weight: 600; color: #57606a; padding: 3px; text-align: center; } .fpop .fradt td { padding: 2px; text-align: center; } .fpop .fradt .fchipbtn { width: 100%; text-align: center; border-radius: 6px; padding: 4px 6px; }
+    .fpop .fradt { border-collapse: collapse; width: 100%; font-size: var(--fs-sm); table-layout: fixed; } .fpop .fradt tr > :first-child { width: 44px; } .fpop .fradt th { font-weight: 600; color: #57606a; padding: 3px; text-align: center; } .fpop .fradt td { padding: 2px; text-align: center; } .fpop .fradt .fchipbtn { width: 100%; text-align: center; border-radius: var(--r-sm); padding: 4px 6px; }
     .filters .fchips .faddrow.inl { margin: 0; } .filters .fchips .faddrow.inl .fadd { flex: none; width: auto; padding: 0 14px; height: 26px; }
     @media (max-width: 600px) { .filters .fchips .faddrow.inl { flex-basis: 100%; } .filters .fchips .faddrow.inl .fadd { flex: 1; height: 28px; } .fpop { max-height: none; box-shadow: none; } .fpopw .ffade { display: none; } .filters .frow, .filters .frow.frange { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 22px !important; } .filters .frow .fname { grid-column: 1 / -1; } }
     .filters .frow.ftrow { grid-template-columns: minmax(0, 1fr) minmax(0, 2.4fr) auto 22px !important; } .filters .ftog { display: flex; flex-wrap: wrap; gap: 5px; }
-    .filters .ftog button { border: 1px solid #d0d7de; background: #fff; border-radius: 14px; padding: 4px 12px; font-size: 12.5px; cursor: pointer; font-family: inherit; color: #24292f; }
+    .filters .ftog button { border: 1px solid #d0d7de; background: #fff; border-radius: var(--r-pill); padding: 4px 12px; font-size: var(--fs-sm); cursor: pointer; font-family: inherit; color: #24292f; }
     .filters .ftog button.on { background: #375623; border-color: #375623; color: #fff; font-weight: 700; }
     @media (max-width: 600px) { .filters .frow.ftrow { grid-template-columns: minmax(0, 1fr) auto 22px !important; } .filters .frow.ftrow .ftog { grid-column: 1 / -1; grid-row: 2; } }
     .sclose:hover { color: #cf222e !important; border-color: #cf222e !important; background: #fff1f0 !important; }   /* 1.2.2: 닫기는 마우스를 올렸을 때만 빨강 */
     .btn.danger { background: #cf222e; border-color: #cf222e; color: #fff; }
-    .actrow .savegrp { position: relative; } .savepop { position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; width: min(320px, 86vw); background: #fff; border: 1px solid #d0d7de; border-radius: 8px; padding: 8px; box-shadow: 0 6px 18px rgba(0,0,0,.15); } .savepop .savename { width: 100%; box-sizing: border-box; padding: 7px 8px; font-size: 14px; border: 1px solid #d0d7de; border-radius: 6px; }
+    .actrow .savegrp { position: relative; } .savepop { position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; width: min(320px, 86vw); background: #fff; border: 1px solid #d0d7de; border-radius: var(--r-md); padding: 8px; box-shadow: 0 6px 18px rgba(0,0,0,.15); } .savepop .savename { width: 100%; box-sizing: border-box; padding: 7px 8px; font-size: var(--fs-lg); border: 1px solid #d0d7de; border-radius: var(--r-sm); }
     /* 1.2.2: 버튼 줄이 왼쪽에 몰리지 않게 크기·간격을 키우고 넓은 화면에서는 줄 전체를 씀 */
-    .actrow { gap: 10px 18px; padding: 4px 0; } .actrow .seg.vseg button { padding: 7px 18px; font-size: 13px; }
-    .actrow .chk, .actrow .linkbtn { font-size: 13px; } .actrow .chk input { width: 16px; height: 16px; }
-    .actrow .savegrp .btn.sm { padding: 7px 22px; font-size: 13px; font-weight: 600; }
+    .actrow { gap: 10px 18px; padding: 4px 0; } .actrow .seg.vseg button { padding: 7px 18px; font-size: var(--fs-md); }
+    .actrow .chk, .actrow .linkbtn { font-size: var(--fs-md); } .actrow .chk input { width: 16px; height: 16px; }
+    .actrow .savegrp .btn.sm { padding: 7px 22px; font-size: var(--fs-md); font-weight: 600; }
     @media (min-width: 700px) { .actrow { justify-content: space-between; } .actrow .savegrp { margin-left: 0; } .panel:is(.web,.split2) .actrow .seg.vseg { min-width: 260px; } .panel:is(.web,.split2) .actrow .seg.vseg button { flex: 1; } .panel:is(.web,.split2) .actrow .savegrp .btn.sm:not(.ghost) { min-width: 130px; } }
-    .expgrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; } .expgrid .btn { padding: 11px 6px; font-size: 14px; font-weight: 600; }
-    .recguide div { display: flex; gap: 8px; padding: 2px 0; } .recguide b { flex: none; width: 34px; text-align: right; } .recguide .cur { background: #f6f8fa; font-weight: 600; border-radius: 4px; }
+    .expgrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; } .expgrid .btn { padding: 11px 6px; font-size: var(--fs-lg); font-weight: 600; }
+    .recguide div { display: flex; gap: 8px; padding: 2px 0; } .recguide b { flex: none; width: 34px; text-align: right; } .recguide .cur { background: #f6f8fa; font-weight: 600; border-radius: var(--r-xs); }
     .recguide .z { color: #cf222e; }
-    .pev { margin: 3px 0 2px; font-size: 12px; line-height: 1.5; } .pevl b { font-weight: 600; } .pevl.plus b { color: #1a7f37; } .pevl.minus b { color: #cf222e; } .pevl.iss { color: #7d5600; } .pevl .hasd { border-bottom: 1px dotted #b0b7bf; cursor: pointer; } .pevl .hasd:hover, .pevl .hasd.on { background: #eef1f4; border-radius: 3px; }
-    .pevpop { margin: 2px 0 4px 14px; padding: 5px 9px; background: #f6f8fa; border: 1px solid #d0d7de; border-radius: 6px; font-size: 12px; color: #3d444d; line-height: 1.5; } .pevpop b { color: #1f2328; }
-    .lowrec { font-size: 12px; color: #9a6700; margin: 2px 0; line-height: 1.45; } .lowrec.z { color: #cf222e; font-weight: 600; }
+    .pev { margin: 3px 0 2px; font-size: var(--fs-sm); line-height: 1.5; } .pevl b { font-weight: 600; } .pevl.plus b { color: #1a7f37; } .pevl.minus b { color: #cf222e; } .pevl.iss { color: #7d5600; } .pevl .hasd { border-bottom: 1px dotted #b0b7bf; cursor: pointer; } .pevl .hasd:hover, .pevl .hasd.on { background: #eef1f4; border-radius: var(--r-xs); }
+    .pevpop { margin: 2px 0 4px 14px; padding: 5px 9px; background: #f6f8fa; border: 1px solid #d0d7de; border-radius: var(--r-sm); font-size: var(--fs-sm); color: #3d444d; line-height: 1.5; } .pevpop b { color: #1f2328; }
+    .lowrec { font-size: var(--fs-sm); color: #9a6700; margin: 2px 0; line-height: 1.45; } .lowrec.z { color: #cf222e; font-weight: 600; }
     .dhead .recguide, th .recguide { flex-basis: 100%; font-weight: 400; text-align: left; min-width: 220px; }
     .exitem + .exitem { margin-top: 4px; }
-    .whyline { font-size: 11.5px; color: #6e7781; margin: 1px 0 2px 14px; line-height: 1.45; }
-    .scores .sl { font-size: 12px; color: #57606a; } .scores .sv b { font-size: 26px; color: #375623; line-height: 1.2; } .scores .sv span { font-size: 13px; color: #8b949e; }
-    .part .src { font-size: 11px; color: #8b949e; margin-top: 4px; display: flex; gap: 2px; align-items: center; min-width: 0; }
+    .whyline { font-size: var(--fs-sm); color: #6e7781; margin: 1px 0 2px 14px; line-height: 1.45; }
+    .scores .sl { font-size: var(--fs-sm); color: #57606a; } .scores .sv b { font-size: var(--fs-3xl); color: #375623; line-height: 1.2; } .scores .sv span { font-size: var(--fs-md); color: #8b949e; }
+    .part .src { font-size: var(--fs-xs); color: #8b949e; margin-top: 4px; display: flex; gap: 2px; align-items: center; min-width: 0; }
     .edtext { cursor: text; border-bottom: 1px dashed #c4c9cf; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
     .edtext:hover { background: #f3f6fa; color: #1f2328; }
     .edtext.grow { flex: 1; }
     .edhint { flex: none; color: #b0b7bf; }
-    .textinput { flex: 1; min-width: 0; font-size: 12px; padding: 2px 6px; }
-    .x { border: none; background: none; color: #8b949e; font-size: 16px; cursor: pointer; padding: 0 2px; }
-    .info { border: none; background: none; color: #375623; cursor: pointer; font-size: 12px; padding: 0 2px; text-decoration: underline; font-family: inherit; }
+    .textinput { flex: 1; min-width: 0; font-size: var(--fs-sm); padding: 2px 6px; }
+    .x { border: none; background: none; color: #8b949e; font-size: var(--fs-xl); cursor: pointer; padding: 0 2px; }
+    .info { border: none; background: none; color: #375623; cursor: pointer; font-size: var(--fs-sm); padding: 0 2px; text-decoration: underline; font-family: inherit; }
     .expopts { display: flex; flex-direction: column; gap: 4px; margin-top: 10px; }
     .expopts label { display: flex; gap: 5px; align-items: center; cursor: pointer; width: fit-content; }
-    .expopts .expsub { padding-left: 6px; } .expopts .expel { color: #8c959f; font-size: 12px; width: 12px; }
+    .expopts .expsub { padding-left: 6px; } .expopts .expel { color: #8c959f; font-size: var(--fs-sm); width: 12px; }
     .expopts .expsub.off { opacity: .45; cursor: not-allowed; }
     /* 12/24: 호환성 항목 등급별 바탕 통일 — 참고=연파랑+파란 i, 주의=연노랑+!, 문제=연빨강+✗ (전역 .note 스타일이 섞이지 않게 다시 정의) */
-    .compat .ci.note, .compat .ci.warn, .compat .ci.bad { border-radius: 6px; padding: 6px 10px 6px 8px; margin: 4px 0; white-space: normal; line-height: normal; }
+    .compat .ci.note, .compat .ci.warn, .compat .ci.bad { border-radius: var(--r-sm); padding: 6px 10px 6px 8px; margin: 4px 0; white-space: normal; line-height: normal; }
     .compat .ci.note { background: #f1f8ff; border: 1px solid #c8e1ff; } .compat .ci.warn { background: #fff8e6; border: 1px solid #f2d48a; } .compat .ci.bad { background: #fff5f4; border: 1px solid #f2b8b5; }
-    .verdict .vtx { margin-top: 2px; font-size: 13px; }
-    .vguide .vrow { display: grid; grid-template-columns: 92px 1fr; gap: 8px; padding: 3px 6px; border-left: 3px solid transparent; border-radius: 4px; } .vguide .vrow b { width: auto; text-align: left; font-weight: 600; }
+    .verdict .vtx { margin-top: 2px; font-size: var(--fs-md); }
+    .vguide .vrow { display: grid; grid-template-columns: 92px 1fr; gap: 8px; padding: 3px 6px; border-left: 3px solid transparent; border-radius: var(--r-xs); } .vguide .vrow b { width: auto; text-align: left; font-weight: 600; }
     .vguide .vrow.cur { font-weight: 400; } .vguide .vrow.cur b { font-weight: 800; }
     .vguide .vrow.go.cur { background: #e6f4ea; border-left-color: #1a7f37; } .vguide .vrow.ok.cur { background: #fdf3d4; border-left-color: #d4a72c; } .vguide .vrow.change.cur { background: #fdeceb; border-left-color: #cf222e; }
     .part .sfline { margin: 4px 0 0; }
-    .edhint { color: #6e7781 !important; font-size: 14px; }
+    .edhint { color: #6e7781 !important; font-size: var(--fs-lg); }
     .expgrid .btn.key { background: #e6f2df; border-color: #3a5a1f; color: #2b4516; }
-    .lackcats { padding: 7px 12px; border-bottom: 1px solid #eef0f2; display: flex; flex-wrap: wrap; gap: 5px; align-items: center; font-size: 13px; color: #6b7280; }
+    .lackcats { padding: 7px 12px; border-bottom: 1px solid #eef0f2; display: flex; flex-wrap: wrap; gap: 5px; align-items: center; font-size: var(--fs-md); color: #6b7280; }
     .lackcats b { color: #8b5e00; font-weight: 600; }
-    .lackcats .lackchip { border: 1px dashed #d4a72c; background: transparent; color: #8b5e00; border-radius: 999px; padding: 1px 9px; font-size: 12.5px; cursor: pointer; }
+    .lackcats .lackchip { border: 1px dashed #d4a72c; background: transparent; color: #8b5e00; border-radius: var(--r-pill); padding: 1px 9px; font-size: var(--fs-sm); cursor: pointer; }
     .lackcats .lackchip:hover { background: #fffbf0; }
-    .lackcats .hint { margin-left: 4px; font-size: 12px; }
+    .lackcats .hint { margin-left: 4px; font-size: var(--fs-sm); }
     .miss { padding: 8px 12px; border-bottom: 1px solid #eef0f2; color: #8b5e00; background: #fffbf0; display: flex; gap: 6px; align-items: center; }
     .miss span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .miss .misspicks { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; font-size: 12px; }
+    .miss .misspicks { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; font-size: var(--fs-sm); }
     .miss .misspicks .btn { max-width: 100%; white-space: normal; text-align: left; }
-    .pwpick select, .pwpick input { height: 28px; box-sizing: border-box; padding: 3px 8px; font-size: 13px; line-height: 20px; }
+    .pwpick select, .pwpick input { height: 28px; box-sizing: border-box; padding: 3px 8px; font-size: var(--fs-md); line-height: 20px; }
     .sum { padding: 12px; background: #f6f8fa; border-top: 1px solid #e5e7eb; }
     .sum .line { display: flex; justify-content: space-between; align-items: center; padding: 3px 0; gap: 8px; }
     .sum .line input { width: 130px; text-align: right; }
-    .sum .big { font-size: 16px; font-weight: 700; }
+    .sum .big { font-size: var(--fs-xl); font-weight: 700; }
     .good { color: #1a7f37; } .bad { color: #cf222e; }
     .editable { cursor: pointer; border-bottom: 1px dashed #c9ced6; }
     .priceinput { width: 110px; text-align: right; margin-left: auto; }
-    .offlist { margin-top: 6px; display: flex; flex-direction: column; gap: 3px; } .offitem { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 12px; background: #f6f8fa; border-radius: 6px; padding: 3px 8px; word-break: break-all; }
+    .offlist { margin-top: 6px; display: flex; flex-direction: column; gap: 3px; } .offitem { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: var(--fs-sm); background: #f6f8fa; border-radius: var(--r-sm); padding: 3px 8px; word-break: break-all; }
     .wonbox { display: inline-flex; flex-direction: column; align-items: flex-end; gap: 3px; margin-left: auto; }
     .wonbox .wonunits { display: flex; gap: 4px; }
-    .wonbox .wonunits button { font: inherit; font-size: 12px; padding: 2px 9px; border: 1px solid var(--line, #ccc); border-radius: 6px; background: #fff; color: inherit; cursor: pointer; }
-    .wonbox .wonprev { font-size: 11px; color: #888; min-height: 0; }
+    .wonbox .wonunits button { font: inherit; font-size: var(--fs-sm); padding: 2px 9px; border: 1px solid var(--line, #ccc); border-radius: var(--r-sm); background: #fff; color: inherit; cursor: pointer; }
+    .wonbox .wonprev { font-size: var(--fs-xs); color: #888; min-height: 0; }
     .wonbox .wonprev:empty { display: none; }
-    .alts { margin-top: 6px; background: #fff8e6; border: 1px solid #f2d48a; border-radius: 6px; padding: 6px; display: flex; flex-direction: column; gap: 4px; }
-    .alt { display: flex; justify-content: space-between; gap: 8px; text-align: left; border: 1px solid #e5d3a1; background: #fff; border-radius: 5px; padding: 5px 8px; cursor: pointer; font-size: 12px; color: #1f2328; }
+    .alts { margin-top: 6px; background: #fff8e6; border: 1px solid #f2d48a; border-radius: var(--r-sm); padding: 6px; display: flex; flex-direction: column; gap: 4px; }
+    .alt { display: flex; justify-content: space-between; gap: 8px; text-align: left; border: 1px solid #e5d3a1; background: #fff; border-radius: var(--r-xs); padding: 5px 8px; cursor: pointer; font-size: var(--fs-sm); color: #1f2328; }
     .alt:hover { background: #fffbf0; } .alt span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .tipbtn { border: none; background: none; color: #57606a; cursor: pointer; font-size: 14px; padding: 0 4px; }
-    .foldbar { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; padding: 6px 10px; background: #f6f8fa; border: 1px solid #e5e7eb; border-radius: 6px; } .foldbar > .hint { flex: 1; min-width: 140px; }
+    .tipbtn { border: none; background: none; color: #57606a; cursor: pointer; font-size: var(--fs-lg); padding: 0 4px; }
+    .foldbar { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; padding: 6px 10px; background: #f6f8fa; border: 1px solid #e5e7eb; border-radius: var(--r-sm); } .foldbar > .hint { flex: 1; min-width: 140px; }
     .ocrbar { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; } .ocrbar > .btn { flex: none; } .ocrbar > .hint.onlymouse, .ocrbar > .hint.onlytouch { flex-basis: 100%; }
-    .ocrstat { font-size: 12px; color: #375623; }
+    .ocrstat { font-size: var(--fs-sm); color: #375623; }
     .notes-modal { position: absolute; inset: 0; z-index: 50; background: rgba(15,18,22,.45); display: flex; align-items: center; justify-content: center; padding: 16px; }
-    .notes-box { background: #fff; border-radius: 10px; width: 100%; max-width: 520px; max-height: 80%; display: flex; flex-direction: column; box-shadow: 0 8px 28px rgba(0,0,0,.25); padding: 12px 14px; }
-    .notes-hd { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; } .notes-hd .x { border: none; background: none; font-size: 18px; cursor: pointer; color: #8b949e; }
+    .notes-box { background: #fff; border-radius: var(--r-lg); width: 100%; max-width: 520px; max-height: 80%; display: flex; flex-direction: column; box-shadow: 0 8px 28px rgba(0,0,0,.25); padding: 12px 14px; }
+    .notes-hd { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; } .notes-hd .x { border: none; background: none; font-size: var(--fs-2xl); cursor: pointer; color: #8b949e; }
     .set-row { display: grid; grid-template-columns: 72px 1fr; gap: 8px; padding: 10px 0; border-bottom: 1px solid #eef0f2; } .set-l { font-weight: 700; padding-top: 3px; } .set-v { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; } .set-chk { display: inline-flex; gap: 6px; align-items: center; cursor: pointer; }
     .notice:empty { display: none; } .notice { padding: 6px 10px 0; display: flex; flex-direction: column; gap: 4px; }
-    .nt { display: flex; gap: 6px; align-items: flex-start; font-size: 12.5px; line-height: 1.45; padding: 6px 8px; border-radius: 6px; }
+    .nt { display: flex; gap: 6px; align-items: flex-start; font-size: var(--fs-md); line-height: 1.45; padding: 6px 8px; border-radius: var(--r-sm); }
     .nt-info { background: #fff8c5; color: #4d3800; border: 1px solid #eac54f; } .nt-warn { background: #fff1e5; color: #7d3a00; border: 1px solid #f0b37e; }
-    .nt-ic { flex: none; font-weight: 700; } .nt-tx { flex: 1; } .nt-x { flex: none; border: none; background: none; font-size: 15px; line-height: 1; cursor: pointer; color: inherit; padding: 0 2px; }
+    .nt-ic { flex: none; font-weight: 700; } .nt-tx { flex: 1; } .nt-x { flex: none; border: none; background: none; font-size: var(--fs-lg); line-height: 1; cursor: pointer; color: inherit; padding: 0 2px; }
     .notes-tabs { display: flex; gap: 4px; margin-bottom: 8px; border-bottom: 1px solid #eef0f2; }
-    .notes-tab { border: none; background: none; padding: 5px 12px; font-size: 13px; color: #57606a; cursor: pointer; border-bottom: 2px solid transparent; margin-bottom: -1px; }
+    .notes-tab { border: none; background: none; padding: 5px 12px; font-size: var(--fs-md); color: #57606a; cursor: pointer; border-bottom: 2px solid transparent; margin-bottom: -1px; }
     .notes-tab.on { color: #375623; font-weight: 700; border-bottom-color: #375623; }
-    .notes-empty { color: #8b949e; font-size: 12.5px; padding: 16px 0; text-align: center; }
-    .notes-list { overflow-y: auto; flex: 1; font-size: 12.5px; line-height: 1.5; }
+    .notes-empty { color: #8b949e; font-size: var(--fs-md); padding: 16px 0; text-align: center; }
+    .notes-list { overflow-y: auto; flex: 1; font-size: var(--fs-md); line-height: 1.5; }
     .notes-ver { padding: 6px 0; border-top: 1px solid #eaeef2; } .notes-ver:first-child { border-top: none; }
     .notes-row { display: flex; gap: 6px; align-items: flex-start; margin-top: 3px; }
-    .notes-link { font-size: 12px; color: #0969da; text-decoration: none; } .notes-link:hover { text-decoration: underline; }
-    .notes-kind { flex: none; font-size: 11px; padding: 0 6px; border-radius: 9px; background: #eaeef2; color: #57606a; line-height: 18px; }
+    .notes-link { font-size: var(--fs-sm); color: #0969da; text-decoration: none; } .notes-link:hover { text-decoration: underline; }
+    .notes-kind { flex: none; font-size: var(--fs-xs); padding: 0 6px; border-radius: var(--r-pill); background: #eaeef2; color: #57606a; line-height: 18px; }
     .notes-kind.k-추가 { background: #dafbe1; color: #1a7f37; } .notes-kind.k-삭제 { background: #ffebe9; color: #cf222e; } .notes-kind.k-수정 { background: #ddf4ff; color: #0969da; } .notes-kind.k-변경 { background: #fbefff; color: #8250df; }
     .notes-kind.multi { display: inline-flex; padding: 0; overflow: hidden; background: none; } .notes-kind .seg { padding: 0 6px; background: #eaeef2; color: #57606a; }
     .notes-kind .seg.k-추가 { background: #dafbe1; color: #1a7f37; } .notes-kind .seg.k-삭제 { background: #ffebe9; color: #cf222e; } .notes-kind .seg.k-수정 { background: #ddf4ff; color: #0969da; } .notes-kind .seg.k-변경 { background: #fbefff; color: #8250df; }
     .crop { position: fixed; inset: 0; z-index: 2147483647; background: rgba(15,18,22,.82); display: flex; flex-direction: column; }
-    .crop .bar { background: #fff; padding: 10px 14px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 13px; color: #1f2328; }
+    .crop .bar { background: #fff; padding: 10px 14px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: var(--fs-md); color: #1f2328; }
     .crop .bar b { flex: 1; min-width: 200px; }
     .crop .area { flex: 1; overflow: auto; padding: 16px; display: flex; justify-content: center; }
     .crop .stage { position: relative; align-self: flex-start; cursor: crosshair; user-select: none; margin: 20px; }
@@ -3571,6 +3573,60 @@ const PCC = (() => {
     .crop.shots .area { align-items: flex-start; } .crop.shots img { max-width: 100%; height: auto; background: #fff; cursor: zoom-in; } .crop.shots img.zoom { max-width: none; cursor: zoom-out; }
     .crop .stage { touch-action: none; }
     .onlytouch { display: none; }
+
+    /* ===== 12/24 UI 1차 정리 (전수검사 승인 항목) ===== */
+    :host { word-break: keep-all; overflow-wrap: break-word; }   /* 7: 창 밖 요소(사진 자르기·OCR 이미지 보기·알림)도 단어 단위 줄바꿈 */
+    .crop, .toast { word-break: keep-all; overflow-wrap: break-word; }
+    /* 1: 부품 줄 — 분류 칩 열 고정(80px)으로 제품 드롭다운 시작선 맞춤 */
+    .part .top { display: grid; grid-template-columns: 80px minmax(0, 1fr); grid-auto-flow: column; grid-auto-columns: auto; gap: 6px; align-items: center; }
+    .part .top .cat { justify-self: start; }
+    /* 3: 입력 컨트롤 높이 — 기본 32px / 작게 28px (height 고정 대신 min-height) */
+    .part select.cand, .part .sub select, .sbox input[type=search], .controls input:not([type=checkbox]):not([type=radio]) { min-height: 32px; box-sizing: border-box; }
+    .sopts select, .sopts input.maxprice, .filters select, .filters input, .filters .fadd, .filters .fchips .faddrow.inl .fadd, .item .qadd, .fpop .fpq { height: auto; min-height: 28px; box-sizing: border-box; }
+    .part .sub .info { min-height: 32px; display: inline-flex; align-items: center; }
+    .sc { border-radius: var(--r-pill); } .fpop .fchipbtn { border-radius: var(--r-pill); }
+    /* 4: 호환성 항목 상자 */
+    .compat .ci.note, .compat .ci.warn, .compat .ci.bad { padding: 6px 10px; border-radius: var(--r-md); }
+    .compat .ci.ok { padding: 5px 11px; }   /* 상자 테두리 1px + 10px → 아이콘 시작선 맞춤 */
+    /* 4: 주의 표시 — 글자 '⚠' 대신 원형 ! (14px) */
+    .wi { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 14px; height: 14px; border-radius: 50%; background: #bf8700; color: #fff; font-size: 10px; font-weight: 700; line-height: 1; margin-right: 5px; vertical-align: -2px; font-style: normal; }
+    .wi.z, .vz .wi, .lowrec.z .wi { background: #cf222e; }
+    /* 5: 누르는 정보 버튼은 .ginfo 원 하나로 */
+    .linkbtn:has(.ginfo) { display: inline-flex; align-items: center; text-decoration: none; } .linkbtn .lt { text-decoration: underline dotted; text-underline-offset: 3px; }
+    .linkbtn .ginfo { display: inline-block; box-sizing: border-box; width: 16px; height: 16px; line-height: 14px; font-size: 10px; margin-right: 5px; text-align: center; cursor: inherit; text-decoration: none; }
+    .linkbtn:hover .ginfo, .linkbtn.on .ginfo { border-color: #375623; color: #375623; }
+    .tipbtn.ginfo, .filters .finfo.ginfo { width: 18px; height: 18px; padding: 0; font-size: var(--fs-xs); line-height: 16px; color: #57606a; border: 1px solid #c9d1d9; background: #fff; align-self: center; margin: 0 5px; }
+    /* 6: 합계 칸 금액은 입력칸 안쪽 여백만큼 / 카드 첫 제목 위 여백 없음 */
+    .sum.totals .line > span:last-child:not(.hint) { padding-right: 9px; }
+    .sum > .sec:first-child, .cards .sum > .sec:first-child { margin-top: 0; }
+    /* 8: 소규모 마감 */
+    .item { padding: 10px 12px; }
+    .x, .filters .x, .notes-hd .x, .filters .fchip .x { color: #8c959f; }
+    .part .samefrom { font-size: var(--fs-sm); }
+    .part .src { font-size: var(--fs-sm); } .part .src .edhint { font-size: var(--fs-md); }
+    /* 펼침 화살표: 버튼 안 ▾는 0.85em·글자색 */
+    .caret { font-size: .85em; color: currentColor; margin-left: 2px; }
+    .evb .evc i { display: inline-flex; font-size: inherit; } .evb .evc i svg { width: 14px; height: 14px; display: block; }
+    .evb.plus .evc i { color: #4d6b1f; } .evb.minus .evc i { color: #9b3324; } .evb.issue .evc i { color: #b35900; }
+    /* 스펙 표 라벨 열 상한 140px */
+    .sgrid { grid-template-columns: minmax(84px, fit-content(140px)) 1fr; } .sgrid .sk { white-space: normal; }
+    /* 2: 넓은 화면 파워 계산 탭 카드 = 공통 카드 (12px 14px, 모서리 10px) */
+    @media (min-width: 850px) {
+      .panel:is(.web,.split2) .layout-split .sum.power { padding: 12px 14px; background: #fff; border-top: none; }
+      .panel:is(.web,.split2) .layout-split .lcol > .sum.power { border-top: 1px solid #eef0f2; }
+    }
+    /* 12/24 2차: 자주 쓰던 인라인 스타일을 클래스로 (인라인과 같은 우선순위가 되게 !important) */
+    .mt4 { margin-top: 4px !important; } .mt6 { margin-top: 6px !important; } .mt8 { margin-top: 8px !important; } .mb6 { margin-bottom: 6px !important; }
+    .pt0 { padding-top: 0 !important; } .py6 { padding-top: 6px !important; padding-bottom: 6px !important; }
+    .jend { justify-content: flex-end !important; } .jsb { justify-content: space-between !important; } .aic { align-items: center !important; }
+    .fnone { flex: none !important; } .f1 { flex: 1 !important; }
+    .jc { justify-content: center !important; } .my2 { margin-top: 2px !important; margin-bottom: 2px !important; } .mla { margin-left: auto !important; } .mb12 { margin-bottom: 12px !important; }
+    .nowrap { white-space: nowrap !important; } .fw4 { font-weight: 400 !important; } .fb100 { flex-basis: 100% !important; }
+    .pkgnote { margin: 6px 0; padding: 6px 10px; border-radius: var(--r-sm); background: #fff8c5; border: 1px solid #d4a72c; color: #5c4400; font-size: var(--fs-md); font-weight: 600; }
+    .difflbl { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; color: #1f2328; font-size: var(--fs-sm); cursor: pointer; }
+    .spect td, .spect th { overflow-wrap: anywhere; }   /* 상세 스펙 표: 긴 값(띄어쓰기 없는 영문 등)도 칸 안에서 줄바꿈 */
+    .part .sub .ptail { margin-left: auto; display: inline-flex; align-items: center; gap: 8px; flex-wrap: nowrap; }
+    .part .sub .ptail .scorebox, .part .sub .ptail .pr, .part .sub .scorebox + .pr { margin-left: 0; }
     /* 휴대폰 (좁은 화면·터치) */
     @media (max-width: 600px), (pointer: coarse) {
       .panel, .panel.wide { left: 0; width: auto; max-width: none; height: 100dvh; box-shadow: none; font-size: 14px; }
@@ -3586,6 +3642,7 @@ const PCC = (() => {
       .crop .bar { padding: 8px 10px; } .crop .bar b { min-width: 100%; font-size: 13px; }
       .crop .area { padding: 4px; } .crop .stage { margin: 18px; } .crop .stage img { max-width: calc(100vw - 48px); }
       .sum .line input { width: 120px; }
+      .part .sub .pr:has(.tag) { display: inline-flex; flex-direction: column; align-items: flex-end; } .part .sub .pr .tag { margin: 2px 0 0; font-size: 11px; }   /* 12/24: 직접 입력 태그는 가격 아래 줄 */
     }
   </style>
   <button class="fab" title="완본체 계산기 열기" hidden>완본체 계산기</button>
@@ -3661,7 +3718,7 @@ const PCC = (() => {
     return /^https?:/.test(f.link || '') ? el('a', { class: 'samefrom' + (f.sub ? ' sub' : ''), href: f.link, target: '_blank', rel: 'noopener', text: txt }) : el('span', { class: 'samefrom' + (f.sub ? ' sub' : ''), text: txt });
   }
   const PKG_NOTE = '2개 묶음으로 파는 튜닝램(패키지)은 전체 용량(예: 32GB)으로 고르고, 개수는 1세트로 두세요.';
-  const pkgNote = () => el('div', { style: 'margin:6px 0;padding:6px 10px;border-radius:6px;background:#fff8c5;border:1px solid #d4a72c;color:#5c4400;font-size:12.5px;font-weight:600', text: '⚠ ' + PKG_NOTE });
+  const pkgNote = () => el('div', { class: 'pkgnote', }, el('i', { class: 'wi' }, '!'), PKG_NOTE);
   function makeRow(it, extra = {}) {
     return { key: keyOf(it), cat: it.cat, opt: defaultOpt(it, extra.cap, extra.color), count: extra.count || 1,
       ramMode: 'same', line: extra.line || '', cands: extra.cands || [keyOf(it)] };
@@ -3850,7 +3907,7 @@ const PCC = (() => {
     const n = parseFloat(it && it.rec);
     if (!it || it.cat === '케이스' || isNaN(n) || n > 2) return null;
     const w = lowWhy(it);
-    return el('div', { class: 'lowrec' + (n === 0 ? ' z' : '') }, `⚠ 추천 ${n}점` + (w ? `: ${w}` : ''));
+    return el('div', { class: 'lowrec' + (n === 0 ? ' z' : '') }, el('i', { class: 'wi' }, '!'), `추천 ${n}점` + (w ? `: ${w}` : ''));
   }
   // 1.1.30: 검색 목록 행의 '+' — 상세로 들어가지 않고 견적·비교에 바로 담기
   const scoreBadges = it => {   // 1.1.31: 검색 목록에도 성능·추천 점수
@@ -3859,7 +3916,7 @@ const PCC = (() => {
       el('span', { class: 'sc ' + lv(it.perf), text: '성능 ' + (it.perf || '-') }), el('span', { class: 'sc ' + lv(it.rec), text: '추천 ' + (it.rec || '-') })) : null;
   };
   function quickAdd(it) {
-    return el('button', { class: 'qadd', title: '견적에 담기 / 비교에 담기 고르기', text: '담기 ▾', onclick: e => {
+    return el('button', { class: 'qadd', title: '견적에 담기 / 비교에 담기 고르기', onclick: e => {
       e.stopPropagation();
       const host = e.currentTarget.parentNode, old = root.querySelector('.qmenu');
       if (old) { const same = old.parentNode === host; old.remove(); if (same) return; }
@@ -3870,7 +3927,7 @@ const PCC = (() => {
       // 1.1.31: 목록 맨 아래면 위로 펼침 (스크롤 칸 밖으로 잘리지 않게)
       const sc = m.closest('.body') || body, rb = sc.getBoundingClientRect(), rm = m.getBoundingClientRect();
       if (rm.bottom > Math.min(rb.bottom, window.innerHeight) - 4) m.classList.add('up');
-    } });
+    } }, '담기', el('span', { class: 'caret', text: '▾' }));
   }
   function addToBuild(it) {
     build.rows.push(makeRow(it));
@@ -4123,7 +4180,7 @@ const PCC = (() => {
     const key = e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); } else if (e.key === 'ArrowLeft') show(i - 1); else if (e.key === 'ArrowRight') show(i + 1); };
     window.addEventListener('keydown', key, true);
     const m = el('div', { class: 'crop shots' },
-      el('div', { class: 'bar' }, el('b', { text: 'OCR에 넣은 이미지 (누르면 확대/맞춤)' }, el('div', { class: 'hint', style: 'font-weight:400', text: '이미지는 용량 때문에 저장하지 않아서, 다른 페이지로 가거나 새로고침하면 사라집니다. 읽은 글자와 견적은 그대로 남습니다.' })), ocrShots.length > 1 ? prev : '', ocrShots.length > 1 ? cnt : '', ocrShots.length > 1 ? next : '',
+      el('div', { class: 'bar' }, el('b', { text: 'OCR에 넣은 이미지 (누르면 확대/맞춤)' }, el('div', { class: 'hint fw4', text: '이미지는 용량 때문에 저장하지 않아서, 다른 페이지로 가거나 새로고침하면 사라집니다. 읽은 글자와 견적은 그대로 남습니다.' })), ocrShots.length > 1 ? prev : '', ocrShots.length > 1 ? cnt : '', ocrShots.length > 1 ? next : '',
         el('button', { class: 'btn', text: '닫기', onclick: close })),
       el('div', { class: 'area' }, img));
     root.append(m); show(i);
@@ -4370,7 +4427,7 @@ const PCC = (() => {
         else if (mdesc) String(r[k]).split(',').map(t => t.trim()).filter(Boolean).forEach(t => entries.push({ mark, c: kc, segs: [{ t, w: 'bold', col: kc }] }));
         else entries.push({ mark, c, segs: [{ t: `${label}: ${r[k]}`, col: k === 'issue' ? '#7d5600' : '#3d444d' }] });
       }
-      if (withEval && r.it) { const w = lowRecWarn(r.it); if (w) entries.push({ mark: '⚠', c: parseFloat(r.it.rec) === 0 ? '#cf222e' : '#9a6700', segs: [{ t: w.textContent.replace(/^⚠\s*/, ''), col: '#3d444d' }] }); }   // 1.2.0: 2·0점 경고
+      if (withEval && r.it) { const w = lowRecWarn(r.it); if (w) entries.push({ mark: '⚠', c: parseFloat(r.it.rec) === 0 ? '#cf222e' : '#9a6700', segs: [{ t: w.textContent.replace(/^[⚠!]\s*/, ''), col: '#3d444d' }] }); }   // 1.2.0: 2·0점 경고
       const top = 22 + name.length * 20 + 4, narrowTo = withEval && hasScore(r) ? 72 : 0;   // 알약(위 34~56)과 겹치는 기준선까지만 좁게
       const ev = []; let ry = top;
       // 12/24: 알약 옆 줄 너비는 이 부품의 실제 알약 폭만큼만 비움 (고정 150px → 한 단어만 넘어가던 줄 줄이기)
@@ -4548,10 +4605,10 @@ const PCC = (() => {
         el('div', { class: 'notes-hd' }, el('b', { text: link ? '링크로 공유' : '이미지 복사/저장' }), el('button', { class: 'x', text: '×', title: '닫기', onclick: close })),
         el('div', { class: 'notes-list' },
           el('div', { class: 'hint', text: link ? '링크를 열면 무엇을 보여줄까요?' : '어떤 이미지를 만들까요?' }), seg,
-          el('div', { class: 'hint', style: 'margin-top:8px', text: link ? '만료 없는 견적 링크를 만들어 복사합니다. 이미지 댓글이 안 되는 곳에서 쓰세요.' : `'둘 다'는 저장하면 두 장, 복사는 한 장으로 이어 붙입니다.` })),
-        link ? el('div', { class: 'btnrow', style: 'justify-content:flex-end' },
+          el('div', { class: 'hint mt8', text: link ? '만료 없는 견적 링크를 만들어 복사합니다. 이미지 댓글이 안 되는 곳에서 쓰세요.' : `'둘 다'는 저장하면 두 장, 복사는 한 장으로 이어 붙입니다.` })),
+        link ? el('div', { class: 'btnrow jend' },
           el('button', { class: 'btn sm', text: '링크 만들기', onclick: () => { close(); shareLink(false, what, specFull); } }))
-        : el('div', { class: 'btnrow', style: 'justify-content:flex-end' },
+        : el('div', { class: 'btnrow jend' },
           canCopy ? el('button', { class: 'btn ghost sm', text: '복사', onclick: () => go('copy') }) : '',
           el('button', { class: 'btn sm', text: '저장', onclick: () => go('save') }))));
     panel.append(m);
@@ -4619,11 +4676,11 @@ const PCC = (() => {
           el('div', { class: 'hint', text: '구글 폼: 로그인 없이 보낼 수 있고, 읽은 글자·스크립트 버전·사이트 주소가 자동으로 채워집니다.' }),
           ocrShots.length
             ? el('label', { class: 'hint', style: 'display:block;margin-top:6px' }, imgChk, ` OCR에 넣은 이미지 같이 보내기 (최근 ${Math.min(3, ocrShots.length)}장, 개발자만 볼 수 있게 비공개 저장)`)
-            : el('div', { class: 'hint', style: 'margin-top:6px' }, el('label', {}, imgChk, ' 이미지 같이 보내기 '),
+            : el('div', { class: 'hint mt6' }, el('label', {}, imgChk, ' 이미지 같이 보내기 '),
                 el('button', { class: 'btn ghost sm', text: '이미지 파일 고르기', onclick: () => pickIn.click() }), pickInfo, pickIn,
                 el('div', { text: '캡처 등 최대 3장, 개발자만 볼 수 있게 비공개 저장' })),
-          el('div', { class: 'hint', style: 'margin-top:6px', text: 'GitHub 이슈: 이미지를 바로 붙여넣을 수 있지만 GitHub 계정이 필요합니다.' })),
-        el('div', { class: 'btnrow', style: 'justify-content:flex-end' },
+          el('div', { class: 'hint mt6', text: 'GitHub 이슈: 이미지를 바로 붙여넣을 수 있지만 GitHub 계정이 필요합니다.' })),
+        el('div', { class: 'btnrow jend' },
           el('button', { class: 'btn ghost sm', text: 'GitHub 이슈', onclick: viaGit }),
           el('button', { class: 'btn sm', text: '구글 폼으로 제보', onclick: viaForm }))));
     panel.append(m);
@@ -4643,9 +4700,9 @@ const PCC = (() => {
     const close = () => m.remove();
     const inp = el('input', { type: 'text', readonly: true, value: url, style: 'width:100%;height:32px;box-sizing:border-box;font-size:13px', onclick: e => e.target.select(), onfocus: e => e.target.select() });
     const leftMin = reusedTs ? Math.max(0, Math.round((reusedTs + SHARE_HOURS * 3600000 - Date.now()) / 60000)) : 0;
-    const reused = reusedTs ? el('div', { class: 'hint', style: 'margin-bottom:6px', text: `견적이 바뀌지 않아 이전에 만든 링크를 다시 보여 줍니다 (남은 시간 ${Math.floor(leftMin / 60)}시간 ${leftMin % 60}분).` }) : null;
+    const reused = reusedTs ? el('div', { class: 'hint mb6', text: `견적이 바뀌지 않아 이전에 만든 링크를 다시 보여 줍니다 (남은 시간 ${Math.floor(leftMin / 60)}시간 ${leftMin % 60}분).` }) : null;
     const msg = el('div', { class: 'hint', text: copied ? '링크를 클립보드에 복사했습니다. 댓글에 붙여넣으세요.' : '아래 링크를 길게 눌러 복사하거나 "복사" 버튼을 누르세요.' });
-    const extra = opts.note ? el('div', { class: 'hint', style: 'margin-bottom:6px', text: opts.note }) : null;
+    const extra = opts.note ? el('div', { class: 'hint mb6', text: opts.note }) : null;
     const doCopy = async () => {
       let ok = false;
       try { await navigator.clipboard.writeText(url); ok = true; } catch (e) {}
@@ -4656,8 +4713,8 @@ const PCC = (() => {
     const m = el('div', { class: 'notes-modal', onclick: e => { if (e.target === m) close(); } },
       el('div', { class: 'notes-box' },
         el('div', { class: 'notes-hd' }, el('b', { text: opts.title || `견적 링크 (${SHARE_HOURS}시간 동안 열림)` }), el('button', { class: 'x', text: '×', title: '닫기', onclick: close })),
-        el('div', { class: 'notes-list' }, reused, extra, msg, el('div', { style: 'margin-top:8px' }, inp)),
-        el('div', { class: 'btnrow', style: 'justify-content:flex-end' },
+        el('div', { class: 'notes-list' }, reused, extra, msg, el('div', { class: 'mt8' }, inp)),
+        el('div', { class: 'btnrow jend' },
           reusedTs ? el('button', { class: 'btn ghost sm', text: '새 링크 만들기', onclick: () => { close(); shareLink(true, shareLinkUi.what, shareLinkUi.specFull); } }) : null,
           navigator.share ? el('button', { class: 'btn ghost sm', text: '공유', onclick: () => navigator.share({ title: '완본체 견적', url }).catch(() => {}) }) : null,
           el('button', { class: 'btn ghost sm', text: '열어 보기', onclick: () => window.open(url, '_blank', 'noopener') }),
@@ -4803,12 +4860,12 @@ const PCC = (() => {
   function renderBuildSpecs() {
     if (state.specFull === undefined) state.specFull = GM_getValue('pcc_spec_full', true) !== false;   // 1.2.2: 전체 항목 기본, 마지막 선택 기억
     const rows = specRows(), full = !!state.specFull;
-    controls.replaceChildren(el('div', { class: 'btnrow', style: 'align-items:center' },
+    controls.replaceChildren(el('div', { class: 'btnrow aic' },
       viewSeg(true),
       el('button', { class: 'btn sm', text: '표로 복사', onclick: () => { copyText(specText(rows, full), specHtml(rows, full)); showToast('상세 스펙을 표로 복사했습니다.', 1800); } }),
       el('button', { class: 'btn ghost sm', text: '이미지 복사/저장', onclick: () => openImageMenu('spec', GM_getValue('pcc_export_eval', true) !== false, full) }),
       el('button', { class: 'btn ghost sm', text: '링크로 공유', onclick: () => openImageMenu('spec', GM_getValue('pcc_export_eval', true) !== false, full, 'link') })),
-      el('div', { class: 'seg', style: 'margin-top:6px' },
+      el('div', { class: 'seg mt6' },
         el('button', { class: full ? '' : 'on', text: '주요 항목', onclick: () => { state.specFull = false; GM_setValue('pcc_spec_full', false); render(); } }),
         el('button', { class: full ? 'on' : '', text: '전체 항목', onclick: () => { state.specFull = true; GM_setValue('pcc_spec_full', true); render(); } })));
     if (!rows.length) { body.append(el('div', { class: 'msg', text: '견적에 부품이 없습니다.' })); return; }
@@ -4818,7 +4875,7 @@ const PCC = (() => {
       body.append(el('div', { class: 'scard' },
         el('div', { class: 'shead' }, el('span', { class: 'cat', text: it.cat }), el('span', { class: 'snm', text: rowTitle(r) }),
           el('button', { class: 'info', text: '전체 스펙', onclick: () => { state.selected = it; render(); } })),
-        grid, hasBios(specPairs(r, full)) ? el('div', { class: 'hint', style: 'margin-top:4px', text: BIOS_NOTE }) : null));
+        grid, hasBios(specPairs(r, full)) ? el('div', { class: 'hint mt4', text: BIOS_NOTE }) : null));
     });
     body.append(el('div', { class: 'hint', style: 'padding:8px 12px 16px', text: full ? '시트의 모든 스펙 항목입니다. 복사·이미지도 전체 항목으로 만들어집니다.' : '주요 항목만 골라 보여줍니다. 위에서 "전체 항목"을 고르면 시트의 모든 항목을 보여주고, 복사·이미지도 전체 항목으로 만듭니다.' }));
   }
@@ -5175,7 +5232,7 @@ const PCC = (() => {
     const box = body.querySelector('.sum.power'), po = box && box.querySelector(':scope > .popts');
     if (!po) return;
     const kids = [...box.children], i = kids.indexOf(po);
-    const optBox = el('div', { class: 'sum power' }, el('div', { class: 'sec', style: 'margin-top:0', text: '추가 팬·HDD·전력 옵션' }), ...kids.slice(i));
+    const optBox = el('div', { class: 'sum power' }, el('div', { class: 'sec', text: '추가 팬·HDD·전력 옵션' }), ...kids.slice(i));
     body.classList.add('splitbody');
     body.replaceChildren(el('div', { class: 'layout-split' }, el('div', { class: 'lcol' }, controls, optBox), el('div', { class: 'rcol' }, box)));
   }
@@ -5242,8 +5299,8 @@ const PCC = (() => {
     if (cat && activeFilters().length && !PCC.askSpec(db, state.query, cat)) { renderRanking(PCC.search(db, q, cat), cat); return; }
     if (!q) {
       body.append(el('div', { class: 'msg', text: '위에서 부품 종류를 고르면 추천 점수 순으로 추천 목록을 보여줍니다. (정렬·최대 가격은 아래 칸에서)' }));
-      body.append(el('div', { class: 'msg', style: 'padding-top:0', text: `부품 이름을 입력하세요. 띄어쓰기로 나눈 단어가 모두 들어간 제품을 찾습니다. (총 ${db.items.length.toLocaleString()}개 제품)` }),
-        el('div', { class: 'msg', style: 'padding-top:0', text: '제품 이름 뒤에 궁금한 항목을 붙이면 바로 답합니다.\n예) B850M MAX GAMING 레인 공유 · 7800X3D 소비전력 · PC801 단점 · 5070 Ti 게이밍 트리오 길이\n두 제품을 "랑/와/,"로 이어 "호환"을 붙이면 호환성을 검사합니다.\n예) 9800X3D랑 B850M 박격포 호환 · RTX 5080 NOCTUA, 1stPlayer SP5 들어가?' }));
+      body.append(el('div', { class: 'msg pt0', text: `부품 이름을 입력하세요. 띄어쓰기로 나눈 단어가 모두 들어간 제품을 찾습니다. (총 ${db.items.length.toLocaleString()}개 제품)` }),
+        el('div', { class: 'msg pt0', text: '제품 이름 뒤에 궁금한 항목을 붙이면 바로 답합니다.\n예) B850M MAX GAMING 레인 공유 · 7800X3D 소비전력 · PC801 단점 · 5070 Ti 게이밍 트리오 길이\n두 제품을 "랑/와/,"로 이어 "호환"을 붙이면 호환성을 검사합니다.\n예) 9800X3D랑 B850M 박격포 호환 · RTX 5080 NOCTUA, 1stPlayer SP5 들어가?' }));
       return;
     }
     if (renderPlusSearch(cat)) return;
@@ -5291,7 +5348,7 @@ const PCC = (() => {
       const p = minPrice(it), v = specAll(it, col);
       body.append(el('div', { class: 'item', 'data-idx': String(i) },
         el('span', { class: 'cat', text: it.cat }), el('span', { class: 'nm', text: it.name }),
-        el('span', { class: 'pr muted', style: 'white-space:nowrap', text: `${col} ${String(v || '').trim() || '-'}` }),
+        el('span', { class: 'pr muted nowrap', text: `${col} ${String(v || '').trim() || '-'}` }),
         el('span', { class: 'pr' + (p === null ? ' muted' : ''), text: p === null ? '가격 없음' : (it.prices.length > 1 ? won(p) + '~' : won(p)) }), quickAdd(it)));
     });
     return true;
@@ -5493,7 +5550,7 @@ const PCC = (() => {
       el('div', { class: 'notes-box fhelp' },
         el('div', { class: 'notes-hd' }, el('b', { text: '스펙 조건 도움말' }), el('button', { class: 'x', text: '×', title: '닫기', onclick: close })),
         el('div', { class: 'notes-list' }, items.map(([k, t]) => el('div', { class: 'notes-row' }, el('span', { class: 'notes-kind', text: k }), el('span', { text: t })))),
-        el('div', { class: 'btnrow', style: 'justify-content:flex-end' }, el('button', { class: 'btn sm', text: '확인', onclick: close }))));
+        el('div', { class: 'btnrow jend' }, el('button', { class: 'btn sm', text: '확인', onclick: close }))));
     panel.append(m);
   }
   // 1.2.2: 조건 편집 줄 (선택형·등급형: 비교 방식 + 값 목록) — 항목 이름은 고정 표시, 바꾸려면 지우고 다시 추가
@@ -5692,7 +5749,7 @@ const PCC = (() => {
     // 1.2.2: 조건 칩이 있으면 '+ 조건 추가'를 칩 줄 끝에 (PC는 같은 줄, 휴대폰은 아래 전체 폭)
     (chipRow && state.fEdit == null ? chipRow : box).append(el('div', { class: 'faddrow' + (chipRow && state.fEdit == null ? ' inl' : '') },
       el('button', { class: 'fadd' + (state.fPop ? ' on' : ''), onclick: () => { state.fPop = !state.fPop; state.fQ = ''; render(); } }, state.fPop ? '조건 고르기 닫기' : '+ 조건 추가'),
-      el('button', { class: 'finfo', text: 'ⓘ', title: '스펙 조건 도움말', onclick: openFilterHelp })));
+      el('button', { class: 'finfo ginfo', text: 'i', title: '스펙 조건 도움말', onclick: openFilterHelp })));
     if (state.fPop) box.append(filterPopover(cols));
     if (!state.filters.length && !state.fPop) box.append(el('div', { class: 'fhint', text: '예) 칩셋 이상 B650 · M.2 전체 슬롯 수 이상 4' }));
     return box;
@@ -5777,7 +5834,7 @@ const PCC = (() => {
     t.append(el('tr', {}, el('th', { text: items[0].cat }), ...items.map(it => el('th', {},
       el('a', { href: '#', text: it.name, onclick: e => { e.preventDefault(); state.selected = it; render(); } }), ' ',
       el('button', { class: 'x', text: '×', title: '비교에서 빼기', onclick: () => { togglePartCmp(it); render(); } }),
-      el('div', {}, el('button', { class: 'btn ghost sm', style: 'margin-top:4px', text: '견적에 담기', onclick: () => addQuiet(it) }))))));
+      el('div', {}, el('button', { class: 'btn ghost sm mt4', text: '견적에 담기', onclick: () => addQuiet(it) }))))));
     for (const r of PCC.compareRows(items, onlyDiff))   // 비교표 내용은 core.js 공용 (공유 페이지와 같음)
       t.append(el('tr', { class: r.differ ? 'drow' : '' }, r.label === '추천 점수' ? el('th', {}, r.label + ' ', recInfoBtn(new Set(items.map(it => PCC.recGuideOf(it.rec))))) : el('th', { text: r.label }), ...r.txt.map((v, i) => r.parts ? el('td', { class: ['plist', r.label === '가점 요소' ? 'pl-plus' : 'pl-minus', r.parts[i].length ? '' : 'iss-none'].filter(Boolean).join(' ') }, ...(r.parts[i].length ? r.parts[i].flatMap((x, j) => [j ? ', ' : '', el('span', { class: x.u ? 'uq' : 'cm', text: x.t })]) : ['없음'])) : el('td', { class: [r.best.has(i) ? 'best' : ''].filter(Boolean).join(' '), style: slotStyle(r.label) }, ...cmpCell(r.label, v)))));   // 1.1.31: 이슈 '없음'은 옅게, 있으면 빨강
     return t;
@@ -5811,8 +5868,8 @@ const PCC = (() => {
       const rs = PCC.search(db, q, sel.value === '전체' ? null : sel.value).filter(it => !inCmp.has(keyOf(it)))
         .sort((a, b) => (have.has(b.cat) - have.has(a.cat)) || ((minPrice(a) === null) - (minPrice(b) === null))).slice(0, 8);
       if (!rs.length) { list.append(el('div', { class: 'hint', text: '검색 결과가 없습니다.' })); return; }
-      rs.forEach(it => list.append(el('div', { class: 'btnrow', style: 'align-items:center;justify-content:space-between;margin:2px 0' },
-        el('span', { style: 'flex:1' }, el('span', { class: 'cat', text: it.cat }), ' ' + it.name),
+      rs.forEach(it => list.append(el('div', { class: 'btnrow aic jsb my2' },
+        el('span', { class: 'f1' }, el('span', { class: 'cat', text: it.cat }), ' ' + it.name),
         el('button', { class: 'btn sm', text: '비교에 담기', onclick: () => { togglePartCmp(it); state.pcQ = ''; showToast(`부품 비교에 담았습니다 (${loadPartCmp().length}개)`, 1500); render(); } }))));
     };
     setTimeout(() => { draw(); let touch = false; try { touch = matchMedia('(pointer: coarse)').matches; } catch (e) { } if (state.pcQ && !touch && !inp._focused) { inp._focused = true; inp.focus(); } }, 0);   // 1.2.0: 터치 화면은 키보드가 올라오지 않게
@@ -5823,14 +5880,14 @@ const PCC = (() => {
     state.pcmpDiff = state.pcmpDiff || false;
     const chk = el('input', { type: 'checkbox', style: 'accent-color:#375623;width:15px;height:15px;margin:0' }); chk.checked = state.pcmpDiff;
     chk.addEventListener('change', () => { state.pcmpDiff = chk.checked; render(); });
-    controls.replaceChildren(partPicker(items), el('div', { class: 'btnrow', style: 'align-items:center' },
+    controls.replaceChildren(partPicker(items), el('div', { class: 'btnrow aic' },
       items.length ? el('button', { class: 'btn ghost sm', text: '모두 빼기', onclick: () => { GM_setValue(PCMP_KEY, []); render(); } }) : null,
       items.length > 1 ? el('button', { class: 'btn sm', text: '비교표 복사', onclick: () => { const ts = [...body.querySelectorAll('table.cmp')]; const cl = ts.map(t => { const c = t.cloneNode(true); c.querySelectorAll('button').forEach(b => b.remove()); return c; });   // 1.1.30: '견적에 담기' 버튼 글자 빼기
         copyText(cl.map(t => [...t.rows].map(r => [...r.cells].map(c => c.textContent.trim()).join('\t')).join('\n')).join('\n\n'), cl.map(t => t.outerHTML).join('<br>')); showToast('비교표를 복사했습니다.', 1800); } }) : null,
       items.length > 1 ? el('button', { class: 'btn ghost sm', text: '이미지 저장', onclick: () => compareImage(items, 'save') }) : null,
       items.length > 1 && window.ClipboardItem && navigator.clipboard && navigator.clipboard.write && !isTouch ? el('button', { class: 'btn ghost sm', text: '이미지 복사', onclick: () => compareImage(items, 'copy') }) : null,
       items.length > 1 ? el('button', { class: 'btn ghost sm', text: '링크로 공유', title: '만료 없는 비교표 링크', onclick: () => compareLink(items) }) : null,
-      items.length > 1 ? el('label', { style: 'display:inline-flex;align-items:center;gap:4px;white-space:nowrap;color:#1f2328;font-size:12px;cursor:pointer' }, chk, '다른 항목만') : null,   // 1.1.31: 일반 글자색
+      items.length > 1 ? el('label', { class: 'difflbl' }, chk, '다른 항목만') : null,   // 1.1.31: 일반 글자색
       el('span', { class: 'hint', text: '초록색: 등급·점수·가격이 가장 좋은 값 · 노란 표시: 제품마다 다른 항목 (가점·감점·이슈는 다른 항목만)' })));
     if (items.length < 2) {
       body.append(el('div', { class: 'msg', text: (items.length ? `지금 ${items.length}개를 담았습니다. ` : '') + '위 검색창에서 부품을 찾아 "비교에 담기"를 누르세요. 2개 이상 담으면 스펙을 나란히 비교합니다. (최대 ' + PCMP_MAX + '개)' }));
@@ -5878,7 +5935,7 @@ const PCC = (() => {
     const done = () => { pop.remove(); saveCurrent(asNew, inp.value); };
     inp.addEventListener('compositionstart', () => { composing = true; }); inp.addEventListener('compositionend', () => { composing = false; });
     inp.addEventListener('keydown', e => { if (e.key === 'Enter' && !composing && !e.isComposing) { e.preventDefault(); done(); } else if (e.key === 'Escape') pop.remove(); });
-    const pop = el('div', { class: 'savepop' }, inp, el('div', { class: 'btnrow', style: 'justify-content:flex-end;margin-top:6px' },
+    const pop = el('div', { class: 'savepop' }, inp, el('div', { class: 'btnrow jend mt6' },
       el('button', { class: 'btn ghost sm', text: '취소', onclick: () => pop.remove() }), el('button', { class: 'btn sm', text: '저장', onclick: done })));
     grp.append(pop); setTimeout(() => inp.focus(), 0);
   }
@@ -5939,7 +5996,7 @@ const PCC = (() => {
       });
     } });
     if (!state.pick.length) delBtn.disabled = true;
-    controls.replaceChildren(el('div', { class: 'btnrow', style: 'align-items:center' }, cmpBtn, delBtn,
+    controls.replaceChildren(el('div', { class: 'btnrow aic' }, cmpBtn, delBtn,
       el('span', { class: 'hint', text: state.pick.length > 4 ? '비교는 4개까지입니다. 삭제는 고른 만큼 한 번에 지울 수 있습니다.' : '2~4개를 골라 비교합니다. 가격은 지금 데이터로 다시 계산합니다.' })));
     if (!list.length) { body.append(el('div', { class: 'msg', text: '저장한 견적이 없습니다.\n계산기 탭에서 부품을 찾은 뒤 "견적 저장"을 누르면 여기에 모입니다.' + (__pccSiteRun ? '\n저장한 견적은 이 브라우저에만 저장됩니다.' : '') })); return; }
     list.forEach(s => {
@@ -5961,7 +6018,7 @@ const PCC = (() => {
         el('div', { class: 'sub2' }, `평균 ${avgText(st.avg)} · `,
           el('span', { class: st.bad ? 'bad' : st.warn ? 'warnc' : 'good', text: st.bad ? `호환성 문제 ${st.bad}` + (st.warn ? `, 주의 ${st.warn}` : '') : st.warn ? `호환성 주의 ${st.warn}` : '호환성 이상 없음' }),
           ` · ${fmtDate(s.savedAt)} 저장`),
-        el('div', { class: 'btnrow', style: 'margin-top:4px' },
+        el('div', { class: 'btnrow mt4' },
           el('button', { class: 'btn ghost sm', text: '불러오기', onclick: () => loadIntoBuild(s) }),
           /^https?:/.test(s.url) ? el('a', { class: 'info', href: s.url, target: '_blank', rel: 'noopener noreferrer', title: s.pageTitle || s.url, text: '판매 페이지' }) : null)));
     });
@@ -5977,13 +6034,13 @@ const PCC = (() => {
       el('div', { class: 'notes-box', style: 'max-width:360px' },
         el('div', { class: 'notes-hd' }, el('b', { text: title }), el('button', { class: 'x', text: '×', title: '닫기', onclick: close })),
         el('div', { style: 'padding:4px 0 12px;line-height:1.5;white-space:pre-line;max-height:50vh;overflow-y:auto', text: msg }),
-        el('div', { class: 'btnrow', style: 'justify-content:flex-end' }, el('button', { class: 'btn ghost sm', text: '취소', onclick: close }), okBtn)));
+        el('div', { class: 'btnrow jend' }, el('button', { class: 'btn ghost sm', text: '취소', onclick: close }), okBtn)));
     panel.append(m); document.addEventListener('keydown', key, true); setTimeout(() => okBtn.focus(), 0);
   }
 
   function renderCompare(items) {
     const stats = items.map(s => buildStats(s.build));
-    controls.replaceChildren(el('div', { class: 'btnrow', style: 'align-items:center' },
+    controls.replaceChildren(el('div', { class: 'btnrow aic' },
       el('button', { class: 'btn ghost sm', text: '← 목록으로', onclick: () => { state.compare = null; render(); } }),
       el('button', { class: 'btn sm', text: '비교표 복사', title: '커뮤니티 글쓰기 편집기에 표로 붙여넣기', onclick: () => { copyText(compareText(items, stats), compareHtml(items, stats)); showToast('비교표를 복사했습니다.', 1800); } }),
       el('button', { class: 'btn ghost sm', text: '이미지 복사/저장', title: '견적 비교표·상세 스펙 비교를 이미지로 저장/복사', onclick: () => estShareMenu(items, stats) }),
@@ -6154,7 +6211,7 @@ const PCC = (() => {
     const close = () => m.remove();
     const specItems = estSpecItems(stats);
     const act = (txt, fn, ghost) => el('button', { class: ghost ? 'btn ghost sm' : 'btn sm', text: txt, onclick: () => { close(); fn(); } });
-    const sec = (title, desc, ...btns) => el('div', { style: 'margin-bottom:12px' }, el('b', { text: title }), el('div', { class: 'hint', style: 'margin:2px 0 6px', text: desc }), el('div', { class: 'btnrow' }, ...btns));
+    const sec = (title, desc, ...btns) => el('div', { class: 'mb12' }, el('b', { text: title }), el('div', { class: 'hint', style: 'margin:2px 0 6px', text: desc }), el('div', { class: 'btnrow' }, ...btns));
     const m = el('div', { class: 'notes-modal', onclick: e => { if (e.target === m) close(); } },
       el('div', { class: 'notes-box' },
         el('div', { class: 'notes-hd' }, el('b', { text: link ? '견적 비교 링크로 공유' : '견적 비교 이미지 복사/저장' }), el('button', { class: 'x', text: '×', title: '닫기', onclick: close })),
@@ -6181,14 +6238,14 @@ const PCC = (() => {
     const box = el('div', { class: 'answer compat' });
     const link = it => el('button', { class: 'info', text: it.name, title: '상세 보기', onclick: () => { state.selected = it; render(); } });
     if (ans.kind === 'compat') {
-      box.append(el('div', { class: 'sec', style: 'margin-top:0', text: '호환성 검사' }));
+      box.append(el('div', { class: 'sec', text: '호환성 검사' }));
       ans.parts.forEach(p => box.append(el('div', { class: 'ans-part' }, el('span', { class: 'cat', text: p.it.cat }), link(p.it))));
       const checks = ans.checks;
       if (!checks.length) box.append(el('div', { class: 'hint', text: '이 두 부품 사이에는 검사할 항목이 없습니다. (예: CPU-메인보드, 메인보드-램, 케이스-그래픽카드, 파워-그래픽카드)' }));
       checks.forEach(x => box.append(el('div', { class: 'ci ' + x.level },
         el('span', { class: 'ic', text: x.level === 'bad' ? '✗' : x.level === 'warn' ? '!' : x.level === 'note' ? 'i' : '✓' }),
         el('div', {}, el('div', { class: 'ct', text: x.title }), x.detail ? el('div', { class: 'cd', text: x.detail }) : null))));
-      box.append(el('div', { class: 'hint', style: 'margin-top:6px', text: '다른 제품을 뜻했다면 제품 이름을 더 자세히 적어 주세요.' }));
+      box.append(el('div', { class: 'hint mt6', text: '다른 제품을 뜻했다면 제품 이름을 더 자세히 적어 주세요.' }));
       return box;
     }
     if (!ans.part) { box.append(el('div', { class: 'hint', text: `"${ans.rest || '(제품 이름 없음)'}"에 해당하는 제품을 찾지 못했습니다. 제품 이름을 함께 적어 주세요.` })); return box; }
@@ -6196,7 +6253,7 @@ const PCC = (() => {
     box.append(el('div', { class: 'ans-part' }, el('span', { class: 'cat', text: it.cat }), link(it), ans.part.guess ? el('span', { class: 'tag', text: '추정' }) : null));
     if (!ans.fields.length) box.append(el('div', { class: 'hint', text: '이 제품에는 물어본 항목이 없습니다. "상세"에서 전체 스펙을 확인하세요.' }));
     else box.append(el('table', {}, ans.fields.map(([h, v]) => el('tr', {}, el('th', { text: h }), el('td', { text: v })))));
-    if (ans.part.others && ans.part.others.length) box.append(el('div', { class: 'hint', style: 'margin-top:6px' }, '다른 후보: ',
+    if (ans.part.others && ans.part.others.length) box.append(el('div', { class: 'hint mt6' }, '다른 후보: ',
       ...ans.part.others.flatMap((o, i) => [i ? ' · ' : '', link(o)])));
     return box;
   }
@@ -6217,7 +6274,7 @@ const PCC = (() => {
       el('button', { class: 'btn ghost sm', text: '이미지 파일', onclick: () => fileIn.click() }),
       ocrShots.length ? el('button', { class: 'btn ghost sm', text: `선택한 이미지${ocrShots.length > 1 ? ' (' + ocrShots.length + ')' : ''}`, title: '이 페이지에서 OCR에 넣은 이미지 (다른 페이지로 가거나 새로고침하면 사라짐)', onclick: () => openShots() }) : '',
       // 1.1.30: 안내 문구는 부품이 없을 때만 보이고, 담은 뒤에는 (i)로 접음
-      build.rows.length ? el('button', { class: 'tipbtn', title: '도움말 보기', text: 'ⓘ', onclick: () => { state.showTips = !state.showTips; render(); } }) : '',
+      build.rows.length ? el('button', { class: 'tipbtn ginfo', title: '도움말 보기', text: 'i', onclick: () => { state.showTips = !state.showTips; render(); } }) : '',
       !build.rows.length || state.showTips ? el('span', { class: 'hint onlymouse', text: '또는 캡처(Win+Shift+S) 후 여기서 Ctrl+V' }) : '',
       !build.rows.length || state.showTips ? el('span', { class: 'hint onlytouch', text: '휴대폰: 판매 페이지를 캡처한 뒤 "이미지 파일"로 고르세요' }) : '', fileIn);
     const taLabel = el('div', { class: 'hint', text: build.rows.length && !state.showTips && build.text.trim() ? '' : build.text.trim() ? '읽은 글자 (틀린 글자를 고치고 "부품 찾기"를 다시 누르거나, 아래 부품의 "읽은 글자"를 눌러 한 줄씩 고칠 수 있습니다)' : build.rows.length ? '더할 부품을 붙여넣고 "추가로 찾기"를 누르세요. ("부품 찾기"는 입력한 글 전체로 견적을 새로 만듭니다)' : '' });
@@ -6229,12 +6286,12 @@ const PCC = (() => {
     const actRow = build.rows.length ? el('div', { class: 'btnrow actrow', style: 'margin-top:10px;padding-top:10px;border-top:1px solid #e5e7eb;align-items:center' },
       viewSeg(false),
       el('label', { class: 'chk', title: '부품마다 가점·감점·이슈 보이기/숨기기' }, evalChk, '가감점 표시'),
-      el('button', { class: 'linkbtn' + (state.showRecGuide ? ' on' : ''), text: 'ⓘ 추천 점수 기준', title: '부품 하나하나의 추천 점수(10~0점) 기준 보기', onclick: () => { state.showRecGuide = !state.showRecGuide; render(); } }),
+      el('button', { class: 'linkbtn' + (state.showRecGuide ? ' on' : ''), title: '부품 하나하나의 추천 점수(10~0점) 기준 보기', onclick: () => { state.showRecGuide = !state.showRecGuide; render(); } }, el('span', { class: 'ginfo', text: 'i' }), el('span', { class: 'lt', text: '추천 점수 기준' })),
       // 1.2.2: 저장 뒤에도 줄이 바뀌지 않게 — 견적 이름은 버튼에 마우스를 올리면, 버튼 글자는 짧게
       (() => { const sv = savedById(build.savedId); return el('span', { class: 'savegrp', title: sv ? '저장한 견적: ' + sv.name : '' },
         sv ? el('button', { class: 'btn ghost sm', text: '새로 저장', title: '지금 견적을 새 견적으로 하나 더 저장', onclick: e => askSaveName(e.currentTarget, true) }) : null,
         el('button', { class: 'btn ghost sm', text: sv ? '덮어쓰기' : '견적 저장', title: sv ? '저장한 견적 "' + sv.name + '"에 덮어쓰기' : '지금 견적 저장 ("저장한 견적" 탭에서 비교)', onclick: e => sv ? saveCurrent(false) : askSaveName(e.currentTarget, false) })); })(),
-      state.showRecGuide ? el('div', { style: 'flex-basis:100%' }, recGuideBox(new Set(checkRows().filter(r => r.it && r.it.cat !== '케이스').map(r => PCC.recGuideOf(r.it.rec))), '추천 점수 기준 — 부품 하나의 점수 (10점 만점, 2점 단위, 진한 줄은 지금 견적에 있는 점수)')) : null) : '';
+      state.showRecGuide ? el('div', { class: 'fb100' }, recGuideBox(new Set(checkRows().filter(r => r.it && r.it.cat !== '케이스').map(r => PCC.recGuideOf(r.it.rec))), '추천 점수 기준 — 부품 하나의 점수 (10점 만점, 2점 단위, 진한 줄은 지금 견적에 있는 점수)')) : null) : '';
     if (state.inFold && build.rows.length) {
       // 1.1.30: 접힌 입력 영역 — 한 줄 요약 + 사진 추가·다시 입력·추가로 찾기
       const lines = build.text.split('\n').filter(l => l.trim() && !/^-{3,}$/.test(l.trim())).length;
@@ -6250,14 +6307,14 @@ const PCC = (() => {
         findBtn, addBtn,
         el('button', { class: 'btn ghost', text: '부품 직접 추가', onclick: () => { state.mode = 'search'; render(); } }),
         el('button', { class: 'btn ghost', text: '비우기', onclick: clearBuild }),
-        build.rows.length ? el('button', { class: 'btn ghost sm', style: 'margin-left:auto', text: '접기', onclick: () => { state.inFold = true; render(); } }) : null),
+        build.rows.length ? el('button', { class: 'btn ghost sm mla', text: '접기', onclick: () => { state.inFold = true; render(); } }) : null),
         actRow);
     }
 
     if (!build.rows.length && !build.misses.length) {
       body.append(el('div', { class: 'msg', text: '사양을 붙여넣고 "부품 찾기"를 누르면 견적표가 만들어집니다. 잘못 찾은 부품은 줄마다 다른 후보로 바꿀 수 있습니다.' }));
       // 12/24: 웹 버전 로딩 화면에 있던 안내(금방 지나가 못 읽던 것)를 빈 계산기 안내로 옮김
-      if (__pccSiteRun) body.append(el('div', { class: 'msg', style: 'padding-top:0' },
+      if (__pccSiteRun) body.append(el('div', { class: 'msg pt0' },
         el('div', { text: '사양표 이미지는 붙여넣거나(Ctrl+V) "이미지 파일"로 올리고, 글자로 된 사양은 그대로 붙여넣으면 됩니다.' }),
         el('div', {}, '완본체 판매 페이지에서 바로 읽으려면 ', el('a', { href: UPDATE_URL, target: '_blank', rel: 'noopener', style: 'color:#375623;font-weight:600', text: '스크립트 설치' }), '를 이용하세요.')));
       return;
@@ -6277,7 +6334,7 @@ const PCC = (() => {
         saveBuild(); render();
       };
       body.append(el('div', { class: 'miss', style: picks.length || (mi && mi.why) ? 'flex-wrap:wrap' : '' },
-        el('span', { text: '찾지 못함:', style: 'flex:none' }),
+        el('span', { text: '찾지 못함:', class: 'fnone' }),
         editableText(line, v => editMissText(idx, v), 'grow'),
         el('button', { class: 'btn ghost sm', text: '검색', onclick: () => { state.mode = 'search'; state.query = PCC.parseLine(line).text; render(); if (searchInput) { searchInput.value = state.query; renderSearchResults(); } } }),
         el('button', { class: 'x', title: '지우기', text: '×', onclick: () => { drop(); saveBuild(); render(); } }),
@@ -6300,7 +6357,7 @@ const PCC = (() => {
     const act = k => () => exportAction(k, scoreChk.checked);
     body.append(el('div', { class: 'sum', style: 'border-top:none;padding-top:0' },
       // 1.2.2: 버튼 글자를 줄이고('~로 복사' 뺌) 크게, 3칸 격자로
-      el('div', { class: 'sec', style: 'margin-top:4px', text: '내보내기' }),
+      el('div', { class: 'sec mt4', text: '내보내기' }),
       el('div', { class: 'hint', style: 'margin:-2px 0 6px', text: '표·텍스트·마크다운·상세 스펙은 누르면 바로 복사됩니다.' }),
       el('div', { class: 'expgrid' },
         el('button', { class: 'btn ghost', text: '표', title: '표로 복사 — 커뮤니티 글쓰기 편집기에 표로 붙여넣기', onclick: act('html') }),
@@ -6340,7 +6397,7 @@ const PCC = (() => {
     const it = byKey.get(row.key);
     if (!it) return el('div', { class: 'miss' }, el('span', { text: '데이터에서 사라진 부품: ' + row.key.split('|')[1] }),
       el('button', { class: 'x', text: '×', onclick: () => { build.rows.splice(idx, 1); saveBuild(); render(); } }));
-    const cand = el('select', { class: 'cand', title: '다른 후보로 바꾸기' },
+    const cand = el('select', { class: 'cand', title: (byKey.get(row.key) || {}).name || '다른 후보로 바꾸기' },
       row.cands.map(k => byKey.get(k)).filter(Boolean).map(c => el('option', { value: keyOf(c), selected: keyOf(c) === row.key, text: c.name })));
     cand.addEventListener('change', () => {
       const n = byKey.get(cand.value); const p = PCC.parseLine(row.line || '');
@@ -6412,14 +6469,17 @@ const PCC = (() => {
     sub.prepend(el('button', { class: 'info', text: '상세', onclick: () => { if (isWide()) { state.buildSide = keyOf(it) === state.buildSide ? null : keyOf(it); render(); } else { state.selected = it; render(); } } }),
       ...(/^https:\/\//.test(it.link) ? [el('a', { class: 'info', href: it.link, target: '_blank', rel: 'noopener noreferrer', title: '다나와 상품 페이지 (새 탭)', text: '다나와' })] : []));
     // 성능·추천 점수 (10점 만점): 낮은 부품이 바로 보이게 색으로 구분
+    // 12/24: 점수·가격(·원래 가격)은 한 묶음 — 좁은 화면에서 줄이 넘치면 묶음째 다음 줄 오른쪽으로 (가격만 왼쪽으로 떨어지지 않게)
+    const ptail = el('span', { class: 'ptail' });
     if (it.cat !== '케이스' && (it.perf || it.rec)) {
       const lv = v => { const n = parseFloat(v); return isNaN(n) ? '' : n < 5 ? 'lo' : n < 7 ? 'mid' : 'hi'; };
-      sub.append(el('span', { class: 'scorebox', title: '시트의 성능 / 추천 점수 (10점 만점)' },
+      ptail.append(el('span', { class: 'scorebox', title: '시트의 성능 / 추천 점수 (10점 만점)' },
         el('span', { class: 'sc ' + lv(it.perf), text: '성능 ' + (it.perf || '-') }),
         el('span', { class: 'sc ' + lv(it.rec), text: '추천 ' + (it.rec || '-') })));
     }
-    sub.append(priceEl);
-    if (row.custom != null) sub.append(el('button', { class: 'info', text: '원래 가격', title: '직접 입력한 가격 지우기', onclick: () => { row.custom = null; saveBuild(); render(); } }));
+    ptail.append(priceEl);
+    sub.append(ptail);
+    if (row.custom != null) ptail.append(el('button', { class: 'info', text: '원래 가격', title: '직접 입력한 가격 지우기', onclick: () => { row.custom = null; saveBuild(); render(); } }));
     // 판매 정보가 없으면 대체 후보 제안
     let altBox = null;
     if (p == null) {
@@ -6433,7 +6493,7 @@ const PCC = (() => {
       el('div', { class: 'top' }, el('span', { class: 'cat', text: it.cat }), cand,
         row.check ? el('button', { class: 'tag', style: 'border:none;cursor:pointer;flex:none', title: '이름이 비슷한 제품이 있어 확실하지 않습니다. 후보 목록에서 맞는지 확인하세요. (누르면 표시를 지움)', text: '확인 필요', onclick: () => { row.check = false; saveBuild(); render(); } }) : null,
         el('button', { class: 'x', title: '견적에서 빼기', text: '×', onclick: () => { build.rows.splice(idx, 1); saveBuild(); render(); } })),
-      sub, ...below, suggestBox(row, idx), lowRecWarn(it), GM_getValue('pcc_show_eval', false) ? partEvalLines(it) : null, altBox, row.line ? el('div', { class: 'src' }, el('span', { text: '읽은 글자: ', style: 'flex:none' }), editableText(row.line, v => editRowText(idx, v), 'grow'),
+      sub, ...below, suggestBox(row, idx), lowRecWarn(it), GM_getValue('pcc_show_eval', false) ? partEvalLines(it) : null, altBox, row.line ? el('div', { class: 'src' }, el('span', { text: '읽은 글자: ', class: 'fnone' }), editableText(row.line, v => editRowText(idx, v), 'grow'),
         el('span', { class: 'edhint', text: '✎' })) : null);
   }
 
@@ -6460,11 +6520,11 @@ const PCC = (() => {
       hold ? el('div', { class: 'vl', text: `기본 부품을 모두 담으면 판정합니다. 지금 담은 부품만 보면 '${v.title}'` +
         (lack.includes('그래픽카드') ? ' · 반본체(그래픽카드 따로 구매)면 그래픽카드를 담아 확인해 보세요' : '') +
         (lack.includes('CPU쿨러') ? ' · CPU 기본 쿨러를 쓰는 구성이면 쿨러는 없어도 됩니다' : '') }) : null,
-      v.zero.length ? el('div', { class: 'vl vz', text: `⚠ 0점 부품: ${v.zero.join(', ')} — 교체 권장` }) : null,
+      v.zero.length ? el('div', { class: 'vl vz' }, el('i', { class: 'wi' }, '!'), `0점 부품: ${v.zero.join(', ')} — 교체 권장`) : null,
       !hold && v.weak.length ? el('div', { class: 'vl', text: '아쉬운 점: ' + v.weak.join(', ') }) : null,
       !hold && v.notes.length ? el('div', { class: 'vl', text: '참고: ' + v.notes.join(', ') }) : null,
       // 1.2.2: 호환성 문제·주의가 있으면 판정 아래에 같이 알림 (판정은 추천 점수 기준이라 따로 봐야 함)
-      (() => { const st = buildStats(build); return st.bad || st.warn ? el('div', { class: 'vl ' + (st.bad ? 'vz' : 'vw'), text: `⚠ 호환성 ${st.bad ? `문제 ${st.bad}건` : ''}${st.bad && st.warn ? ', ' : ''}${st.warn ? `주의 ${st.warn}건` : ''} — 아래 호환성 검사를 꼭 확인` }) : null; })()) : null;
+      (() => { const st = buildStats(build); return st.bad || st.warn ? el('div', { class: 'vl ' + (st.bad ? 'vz' : 'vw') }, el('i', { class: 'wi' }, '!'), `호환성 ${st.bad ? `문제 ${st.bad}건` : ''}${st.bad && st.warn ? ', ' : ''}${st.warn ? `주의 ${st.warn}건` : ''} — 아래 호환성 검사를 꼭 확인` ) : null; })()) : null;
     return el('div', { class: 'sum scores', title: '시트 계산기와 같이 케이스를 뺀 부품의 평균 (10점 만점)' },
       el('div', { class: 'sgrid2' }, tile('평균 성능', avg.perf), tile('평균 추천', avg.rec)), vbox);   // 1.2.2: '케이스를 뺀 부품의 평균 점수' 안내 줄은 뺌 (다 아는 내용)
   }
@@ -6517,13 +6577,13 @@ const PCC = (() => {
       const q = inp.value.trim(); if (!q) return;
       const rs = PCC.search(db, q, sel.value === '전체' ? null : sel.value).sort((a, b) => (minPrice(a) === null) - (minPrice(b) === null)).slice(0, 8);
       if (!rs.length) { list.append(el('div', { class: 'hint', text: '검색 결과가 없습니다.' })); return; }
-      rs.forEach(it => list.append(el('div', { class: 'btnrow', style: 'align-items:center;justify-content:space-between;margin:2px 0' },
-        el('span', { style: 'flex:1' }, el('span', { class: 'cat', text: it.cat }), ' ' + it.name), el('button', { class: 'btn sm', text: '담기', onclick: () => { state.pwQ = ''; addQuiet(it); } }))));
+      rs.forEach(it => list.append(el('div', { class: 'btnrow aic jsb my2' },
+        el('span', { class: 'f1' }, el('span', { class: 'cat', text: it.cat }), ' ' + it.name), el('button', { class: 'btn sm', text: '담기', onclick: () => { state.pwQ = ''; addQuiet(it); } }))));
     };
     setTimeout(draw, 0);
     return el('details', { class: 'pwpick', open: !checkRows().length || !!state.pwQ },
       el('summary', { text: '부품 바로 담기' }),
-      el('div', { style: 'margin-top:6px' }, ms.node), list,
+      el('div', { class: 'mt6' }, ms.node), list,
       el('div', { class: 'hint', text: '여기서 담은 부품은 계산기 탭 견적에도 들어갑니다. CPU·메인보드·파워서플라이처럼 하나만 담는 부품은 같은 종류가 있으면 바뀝니다.' }));
   }
   function renderPowerTab() {
@@ -6531,7 +6591,7 @@ const PCC = (() => {
     const p = renderPower();
     if (p) { body.append(p); return; }
     body.append(el('div', { class: 'msg', text: '견적에 CPU나 그래픽카드가 없습니다. 위 "부품 바로 담기"로 담거나 계산기 탭에서 견적을 만들어 주세요.' }),
-      el('div', { class: 'btnrow', style: 'justify-content:center;margin-top:8px' }, el('button', { class: 'btn sm', text: '계산기로 가기', onclick: () => { state.mode = 'build'; render(); } })));
+      el('div', { class: 'btnrow jc mt8' }, el('button', { class: 'btn sm', text: '계산기로 가기', onclick: () => { state.mode = 'build'; render(); } })));
   }
   // 계산기 탭의 한 줄 요약: 예상 소비 전력 · 권장 용량 · 담은 파워 판정 → 누르면 파워 계산 탭
   function renderPowerLine() {
@@ -6557,7 +6617,7 @@ const PCC = (() => {
     const pw = psuR ? PCC.psuWatt(psuR.it) : null;
     const t = PCC.psuTier(pc, pw);
     const [mn, rc, sw] = pc.tiers;
-    const box = el('div', { class: 'sum power' }, el('div', { class: 'sec', style: 'margin-top:0', text: '파워 계산' }));
+    const box = el('div', { class: 'sum power' }, el('div', { class: 'sec', text: '파워 계산' }));
     const det = el('details', isWide() ? { open: '' } : {}, el('summary', {}, '예상 최대 소비 전력 ', el('b', { class: 'pload', text: pc.load + 'W' }), el('span', { class: 'muted', text: ' (부품별 내역)' })));
     pc.parts.forEach(([n, w, d]) => det.append(el('div', { class: 'pline' }, el('span', { text: n }), el('span', { class: 'muted', text: d }), el('b', { text: w + 'W' }))));
     box.append(det);
@@ -6611,7 +6671,7 @@ const PCC = (() => {
 
   function renderCompat() {
     const res = PCC.checkBuild(checkRows(), { psu: build.psu });
-    const box = el('div', { class: 'sum compat' }, el('div', { class: 'sec', style: 'margin-top:0', text: '호환성 검사' }));
+    const box = el('div', { class: 'sum compat' }, el('div', { class: 'sec', text: '호환성 검사' }));
     if (!res.length) { box.append(el('div', { class: 'hint', text: '검사할 수 있는 부품 조합이 아직 없습니다. (CPU·메인보드·케이스·파워 등을 담으면 검사합니다)' })); return box; }
     // 12/24: 제목 끝 '(상단)'과 설명 앞 '상단: '이 겹치면 '360mm 수랭 (상단): …'으로 합쳐 표시 (내보내기와 같은 정리)
     const tidy = x => { const m = String(x.title).match(/^(.+?):\s(.*)\s\(([^()·,]+)\)$/); return m && x.detail && x.detail.startsWith(m[3] + ': ') ? { ...x, title: `${m[1]} (${m[3]}): ${m[2]}`, detail: x.detail.slice(m[3].length + 2) } : x; };
@@ -6627,7 +6687,7 @@ const PCC = (() => {
       ok.forEach(x => det.append(item(x)));
       box.append(det);
     }
-    box.append(el('div', { class: 'hint', style: 'margin-top:6px', text: '시트의 스펙으로 확인한 결과입니다.' }));
+    box.append(el('div', { class: 'hint mt6', text: '시트의 스펙으로 확인한 결과입니다.' }));
     return box;
   }
 
@@ -6674,7 +6734,7 @@ const PCC = (() => {
     const missing = build.rows.filter(r => rowPrice(r) == null).length;
     const n = parseWon;
     const sale = n(build.sale), disc = n(build.discount), real = Math.max(0, sale - disc);
-    const box = el('div', { class: 'sum' });
+    const box = el('div', { class: 'sum totals' });
     const money = (key) => wonInput({ placeholder: key === 'discount' ? '예: 10만' : (total ? `예: ${Math.max(1, Math.round(total / 10000))}만` : '예: 150만'),   // 12/24: 판매가 예시는 지금 견적 총합 근처로 value: build[key] ? n(build[key]).toLocaleString('ko-KR') : '',   // 1.1.31: '493만'처럼 한글 단위도
       onCommit: (raw, v) => { build[key] = String(v); saveBuild(); render(); }, onCancel: () => render() });
     // 1.2.2: 조립비를 켜고 꺼도 줄 수·굵기가 바뀌지 않게 — 부품 합계 / 조립비 / OS 설치 / 총합 네 줄 고정, 끈 항목은 흐리게
@@ -6719,7 +6779,7 @@ const PCC = (() => {
   function renderDetail(it) {
     // 1.1.31: 순서 — 분류·제품명 → 가격 → 점수 → 핵심 버튼(견적에 담기·비교에 담기). 이미지·복사·공유는 오른쪽 위 작은 버튼
     const d = el('div', { class: 'detail' },
-      el('div', { class: 'btnrow dtop', style: 'justify-content:space-between;align-items:center' },
+      el('div', { class: 'btnrow dtop jsb aic' },
         el('button', { class: 'back', 'data-act': 'back', text: '← 돌아가기' }),
         // 1.2.2: 이미지 저장·복사·링크 공유를 '내보내기 ▾' 하나로 (누르면 바로 아래 펼침)
         el('span', { class: 'dsub expmenu' }, (() => {
@@ -6728,7 +6788,7 @@ const PCC = (() => {
           menu.append(item('이미지 저장', '이 부품의 전체 스펙을 이미지 파일로 저장', () => partSpecImage(it, 'save')),
             (window.ClipboardItem && navigator.clipboard && navigator.clipboard.write && !isTouch) ? item('이미지 복사', '이 부품의 전체 스펙 이미지를 클립보드에 복사', () => partSpecImage(it, 'copy')) : '',
             item('링크 공유', '만료 없는 부품 상세 스펙 링크', () => partLink(it)));
-          const btn = el('button', { class: 'btn ghost xs', text: '내보내기 ▾', title: '이미지 저장·복사, 링크 공유' });
+          const btn = el('button', { class: 'btn ghost xs', title: '이미지 저장·복사, 링크 공유' }, '내보내기', el('span', { class: 'caret', text: '▾' }));
           const away = e => { if (!e.composedPath().includes(wrap)) { menu.hidden = true; document.removeEventListener('pointerdown', away, true); } };
           btn.addEventListener('click', e => { e.stopPropagation(); menu.hidden = !menu.hidden; if (!menu.hidden) document.addEventListener('pointerdown', away, true); });
           const wrap = el('span', { style: 'position:relative;display:inline-block' }, btn, menu);
@@ -6761,7 +6821,7 @@ const PCC = (() => {
         oc.append(el('a', { class: 'samefrom', href: 'https://search.danawa.com/dsearch.php?query=' + encodeURIComponent(it.name + ' ' + p.opt), target: '_blank', rel: 'noopener noreferrer', text: '다나와 검색' }));
         t.append(el('tr', { style: want && want === String(p.opt).replace(/\s/g, '').toUpperCase() ? 'background:rgba(255,200,0,.12)' : null }, oc, pc, sc));
       });
-      d.append(t, el('div', { class: 'hint', style: 'padding:6px 0', text: PCC.isPkg(it) ? '1세트 기준 가격입니다. (용량 옆 괄호가 세트 구성)' : '1개 기준 가격입니다.' }), PCC.isPkg(it) ? pkgNote() : '');
+      d.append(t, el('div', { class: 'hint py6', text: PCC.isPkg(it) ? '1세트 기준 가격입니다. (용량 옆 괄호가 세트 구성)' : '1개 기준 가격입니다.' }), PCC.isPkg(it) ? pkgNote() : '');
     } else {
       const t = el('table', { class: 'prices' });
       it.prices.forEach(p => t.append(el('tr', {}, el('th', { text: p.opt || (it.prices.length === 1 ? '가격' : optLabel(it.cat)) }), el('td', { class: 'num', text: won(p.price) }))));
@@ -6799,7 +6859,7 @@ const PCC = (() => {
         if (!g.items.length) box.append(el('div', { class: 'evnone', text: '없음' }));
         g.items.forEach(x => {
           const b = el('div', { class: 'evb ' + g.cls + (x.d ? ' hasd' : '') + (x.d && state.evalOpen ? ' open' : '') },
-            el('div', { class: 'evt' }, el('span', { class: 'evm', text: g.mark }), x.t, x.d ? el('span', { class: 'evc' }, el('span', { class: 'evo', text: '설명' }), el('span', { class: 'evx', text: '접기' }), el('i', { text: '▾' })) : null),   // 12/24: 펼침 표시를 '설명 ▾' 알약 버튼으로(잘 안 보이던 작은 ▾ 대체)
+            el('div', { class: 'evt' }, el('span', { class: 'evm', text: g.mark }), x.t, x.d ? el('span', { class: 'evc' }, el('span', { class: 'evo', text: '설명' }), el('span', { class: 'evx', text: '접기' }), (() => { const i = el('i'); i.innerHTML = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6l4 4 4-4"/></svg>'; return i; })()) : null),   // 12/24: 펼침 표시를 '설명 ▾' 알약 버튼으로(잘 안 보이던 작은 ▾ 대체)
             x.d ? el('div', { class: 'evd', text: x.d }) : null);
           if (x.d) { b.title = '눌러서 설명 보기/접기'; b.addEventListener('click', () => b.classList.toggle('open')); blocks.push(b); }
           box.append(b);
@@ -6811,11 +6871,11 @@ const PCC = (() => {
     // 스펙: 견적 공유 '전체 항목'과 같은 정리본 (시트 원래 칸 + 새 정보를 주는 검색용 항목만, 합친 칸은 나눈 항목으로). 검색 조건은 그대로 모든 항목 사용 (1.1.21~)
     const specRows = PCC.specPairsFor(it, {}, true).slice(3);
     if (specRows.length) {
-      d.append(el('div', { class: 'sec', text: '스펙' })); const t = el('table', {});
+      d.append(el('div', { class: 'sec', text: '스펙' })); const t = el('table', { class: 'spect' });
       specRows.forEach(([k, v]) => t.append(el('tr', {}, el('th', { text: k }), el('td', { style: slotStyle(k), text: slotLines(k, v) || '-' }))));
       d.append(t);
     }
-    if (it.cat === 'RAM' && spec(it, '다이')) d.append(el('div', { class: 'hint', style: 'padding:6px 0', text: '다이 정보는 유통사·제조사 공지나 수율을 보고 판단한 값이라 실제 제품과 다를 수 있습니다.' }));
+    if (it.cat === 'RAM' && spec(it, '다이')) d.append(el('div', { class: 'hint py6', text: '다이 정보는 유통사·제조사 공지나 수율을 보고 판단한 값이라 실제 제품과 다를 수 있습니다.' }));
     const capQ = it.cat === 'RAM' ? capFilter() : '';
     if (capQ) d.append(el('a', { class: 'link', href: 'https://search.danawa.com/dsearch.php?query=' + encodeURIComponent(it.name + ' ' + capQ), target: '_blank', rel: 'noopener noreferrer', text: `다나와에서 ${capQ} 검색` }));
     else if (/^https:\/\//.test(it.link)) d.append(el('a', { class: 'link', href: it.link, target: '_blank', rel: 'noopener noreferrer', text: '다나와에서 보기' }));
