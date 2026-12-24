@@ -41,13 +41,15 @@
 // 12/24 베타 전용: 실행 환경 바꾸기 — 실행 방식(웹 버전 / 스크립트(판매 페이지 위 패널)) × 화면(PC / 폰 / 폴드 접힘·펼침 / 태블릿 / 직접 입력) × 터치
 //   기본(웹 · PC 전체)이면 지금처럼 이 페이지에서 바로 실행. 다른 환경은 같은 페이지를 ?frame=… 으로 iframe 안에 띄움 (저장한 견적·설정은 같은 브라우저 저장소라 함께 씀)
 (() => {
-  // 화면 크기(CSS px) = 기기 해상도 ÷ 배율 2.625(삼성 기본 화면 크기 기준 추정). 폴드8U 펼침은 실측(12/24, 삼성 인터넷 주소창·탭 제외 859×810, 배율 2.63). 실제 값은 기기에서 이 페이지를 열면 환경 바 오른쪽 '이 기기'에 표시됨
-  //   폴드8 울트라: 메인 2504×2256(10:9) · 커버 2520×1080 / 폴드8: 메인 2448×1848(4:3) · 커버 1972×1248 (나무위키)
-  const DEVS = { pc: ['PC 전체', 0, 0], phone: ['폰', 390, 844], u_c: ['폴드8U 접힘', 411, 960], u_o: ['폴드8U 펼침', 859, 810], f_c: ['폴드8 접힘', 475, 751], f_o: ['폴드8 펼침', 933, 704], tab: ['태블릿', 820, 1180], custom: ['직접', 0, 0] };
+  // 화면 크기(CSS px). 폴드는 실측(12/24, 삼성 인터넷 주소창·탭을 뺀 보이는 영역, 배율 2.63) — 폴드8U 접힘 411×808 · 펼침 859×810
+  //   폴드8은 해상도 ÷ 2.625 추정(메인 2448×1848 · 커버 1972×1248, 나무위키). 폰은 공개된 기기 화면 크기(브라우저 주소창 포함 전 전체 화면)
+  //   S26 360×780 · S26 울트라 412×891(1440×3120, 3.5배) · 아이폰 18 Pro 402×874(2622×1206, 3배) · 18 Pro Max 440×956(2868×1320, 3배)
+  const DEVS = { pc: ['PC 전체', 0, 0], s26: ['S26', 360, 780], s26u: ['S26U', 412, 891], ip18p: ['아이폰18 Pro', 402, 874], ip18pm: ['아이폰18 Pro Max', 440, 956],
+    u_c: ['폴드8U 접힘', 411, 808], u_o: ['폴드8U 펼침', 859, 810], f_c: ['폴드8 접힘', 475, 751], f_o: ['폴드8 펼침', 933, 704], tab: ['태블릿', 820, 1180], custom: ['직접', 0, 0] };
   const q = new URLSearchParams(location.search);
   const inFrame = q.get('frame') === '1';
   const KEY = 'pcc_beta_env';
-  const getEnv = () => { const e = getEnv0(); if (!DEVS[e.dev]) e.dev = 'pc'; return e; };
+  const getEnv = () => { const e = getEnv0(); if (e.dev === 'phone') e.dev = 's26u'; if (!DEVS[e.dev]) e.dev = 'pc'; return e; };
   const getEnv0 = () => { try { return Object.assign({ mode: 'web', dev: 'pc', touch: 'auto', w: 600, h: 900, rot: false }, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) { return { mode: 'web', dev: 'pc', touch: 'auto', w: 600, h: 900, rot: false }; } };
   const setEnv = e => { try { localStorage.setItem(KEY, JSON.stringify(e)); } catch (x) {} };
   const isDefault = e => e.mode === 'web' && e.dev === 'pc' && e.touch !== 'on';
