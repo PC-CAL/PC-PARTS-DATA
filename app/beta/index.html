@@ -28,6 +28,9 @@
   #stage .dev.pc { border-width: 1px; border-radius: 6px; }
   #stage iframe { display: block; border: 0; background: #fff; }
   #stage .cap { position: absolute; }
+  #stage .multirow { display: flex; gap: 16px; align-items: flex-start; flex: none; }
+  #stage .mcap { color: #57606a; font-weight: 600; font-size: 12px; text-align: center; margin-bottom: 6px; height: 16px; }
+  #envbar .multisel { display: inline-flex; gap: 8px; flex-wrap: wrap; margin-left: 6px; font-size: 12px; } #envbar .multisel label { display: inline-flex; gap: 3px; align-items: center; cursor: pointer; } #envbar .multisel input { width: auto; margin: 0; padding: 0; }
 </style>
 </head>
 <body>
@@ -45,7 +48,9 @@
   //   폴드8은 해상도 ÷ 2.625 추정(메인 2448×1848 · 커버 1972×1248, 나무위키). 폰은 공개된 기기 화면 크기(브라우저 주소창 포함 전 전체 화면)
   //   S26 360×780 · S26 울트라 412×891(1440×3120, 3.5배) · 아이폰 18 Pro 402×874(2622×1206, 3배) · 18 Pro Max 440×956(2868×1320, 3배)
   const DEVS = { pc: ['PC 전체', 0, 0], s26: ['S26', 360, 780], s26u: ['S26U', 412, 891], ip18p: ['아이폰18 Pro', 402, 874], ip18pm: ['아이폰18 Pro Max', 440, 956],
-    u_c: ['폴드8U 접힘', 411, 808], u_o: ['폴드8U 펼침', 859, 810], f_c: ['폴드8 접힘', 475, 751], f_o: ['폴드8 펼침', 933, 704], tab: ['태블릿', 820, 1180], custom: ['직접', 0, 0] };
+    u_c: ['폴드8U 접힘', 411, 808], u_o: ['폴드8U 펼침', 859, 810], f_c: ['폴드8 접힘', 475, 751], f_o: ['폴드8 펼침', 933, 704], tab: ['태블릿', 820, 1180], custom: ['직접', 0, 0], multi: ['여러 기기', 0, 0] };
+  const MULTI_DEF = ['s26', 'u_o'];   // 12/24: '여러 기기' 기본 — 가장 좁은 폰 + 폴드8U 펼침(2단)
+  const PHONES = Object.keys(DEVS).filter(k => !['pc', 'custom', 'multi'].includes(k));
   const q = new URLSearchParams(location.search);
   const inFrame = q.get('frame') === '1';
   const KEY = 'pcc_beta_env';
@@ -125,7 +130,14 @@
     const g1 = document.createElement('div'); g1.className = 'grp'; g1.append(Object.assign(document.createElement('span'), { className: 'lb', textContent: '실행' }),
       mk('웹 버전', e.mode === 'web', () => apply({ ...e, mode: 'web' })), mk('스크립트', e.mode === 'script', () => apply({ ...e, mode: 'script' }), '판매 페이지 위에 뜨는 유저스크립트 패널처럼 (가짜 판매 페이지)'));
     const g2 = document.createElement('div'); g2.className = 'grp'; g2.append(Object.assign(document.createElement('span'), { className: 'lb', textContent: '화면' }));
-    Object.entries(DEVS).forEach(([k, [t, w, h]]) => g2.append(mk(t + (w ? ` ${w}` : ''), e.dev === k, () => apply({ ...e, dev: k }), w ? `${w} × ${h}` : '')));
+    Object.entries(DEVS).forEach(([k, [t, w, h]]) => g2.append(mk(t + (w ? ` ${w}` : ''), e.dev === k, () => apply({ ...e, dev: k }), w ? `${w} × ${h}` : (k === 'multi' ? '고른 기기들을 나란히 띄움' : ''))));
+    if (e.dev === 'multi') {   // 12/24: 나란히 띄울 기기 고르기
+      const sel = multiOf(e), g = document.createElement('span'); g.className = 'multisel';
+      PHONES.forEach(k => { const c = Object.assign(document.createElement('input'), { type: 'checkbox', checked: sel.includes(k) });
+        c.onchange = () => { const n = PHONES.filter(x => x === k ? c.checked : sel.includes(x)); if (n.length) apply({ ...e, multi: n }); else c.checked = true; };
+        const l = document.createElement('label'); l.append(c, DEVS[k][0]); g.append(l); });
+      g2.append(g);
+    }
     if (e.dev === 'custom') {
       const iw = Object.assign(document.createElement('input'), { type: 'number', value: e.w, title: '가로' }), ih = Object.assign(document.createElement('input'), { type: 'number', value: e.h, title: '세로' });
       g2.append(iw, '×', ih, mk('적용', false, () => apply({ ...e, w: +iw.value || 600, h: +ih.value || 900 })));
@@ -140,11 +152,12 @@
       mk('오른쪽 절반', e.spanel === 'half', () => apply({ ...e, spanel: 'half' }), '시험: 850px 이상 터치 화면에서 패널을 화면 절반(최소 400px)으로'));
     const info = Object.assign(document.createElement('span'), { className: 'info' });
     const me = Object.assign(document.createElement('span'), { className: 'info', textContent: `이 기기: ${innerWidth}×${innerHeight} (배율 ${Math.round(devicePixelRatio * 100) / 100})`, title: '지금 이 브라우저 창의 CSS 크기 — 실제 폰·폴드에서 열어 보고 프리셋과 비교' });
-    if (!isDefault(e)) { const [w, h] = size(e); info.textContent = (w ? `${w}×${h}` : '창 전체') + (touchOn(e) ? ' · 터치' : '') + ' · 견적·설정은 웹 버전과 같은 저장소'; }
+    if (!isDefault(e)) { const [w, h] = size(e); info.textContent = (e.dev === 'multi' ? `${multiOf(e).length}개 기기` : w ? `${w}×${h}` : '창 전체') + (touchOn(e) ? ' · 터치' : '') + ' · 견적·설정은 웹 버전과 같은 저장소'; }
     bar.append(g1, g2, g3, g4, info, Object.assign(document.createElement('span'), { className: 'sp' }), me,
       mk('기본으로', false, () => apply({ mode: 'web', dev: 'pc', touch: 'auto', w: e.w, h: e.h, rot: false }), '웹 · PC 전체'),
-      ...(isDefault(e) ? [mk('닫기', false, () => { bar.hidden = true; btn.hidden = false; })] : [mk('다시 불러오기', false, () => { const f = document.querySelector('#stage iframe'); if (f) f.contentWindow.location.reload(); })]));
+      ...(isDefault(e) ? [mk('닫기', false, () => { bar.hidden = true; btn.hidden = false; })] : [mk(e.dev === 'multi' ? '모두 새로고침' : '다시 불러오기', false, () => { document.querySelectorAll('#stage iframe').forEach(f => f.contentWindow.location.reload()); }, e.dev === 'multi' ? '한 기기에서 바꾼 견적을 다른 기기에도 반영' : '')]));
   }
+  const multiOf = e => { const l = (Array.isArray(e.multi) ? e.multi : MULTI_DEF).filter(k => PHONES.includes(k)); return l.length ? l : MULTI_DEF; };
   function size(e) {
     let [, w, h] = DEVS[e.dev]; if (e.dev === 'custom') { w = e.w; h = e.h; }
     return e.rot && w ? [h, w] : [w, h];
@@ -159,8 +172,30 @@
   document.getElementById('boot').remove();
   document.body.classList.add('envframe');
   drawBar(); bar.hidden = false; btn.hidden = true;
-  const [w, h] = size(env);
   const stage = document.createElement('div'); stage.id = 'stage';
+  const src = () => location.pathname + '?frame=1&mode=' + env.mode + (touchOn(env) ? '&touch=1' : '') + (['side', 'half'].includes(env.spanel) ? '&spanel=' + env.spanel : '') + '&t=' + Date.now();
+  if (env.dev === 'multi') {   // 12/24: 여러 기기 나란히 — 기기 이름을 위에, 전체를 창에 맞게 같은 비율로 줄임
+    const row = document.createElement('div'); row.className = 'multirow';
+    const ds = multiOf(env).map(k => { let [, dw, dh] = DEVS[k]; if (env.rot) [dw, dh] = [dh, dw];
+      const box = document.createElement('div'); box.className = 'mbox';
+      const cap = document.createElement('div'); cap.className = 'mcap'; cap.textContent = `${DEVS[k][0]} · ${dw}×${dh}`;
+      const d = document.createElement('div'); d.className = 'dev'; const fr = document.createElement('iframe'); fr.src = src(); fr.style.width = dw + 'px'; fr.style.height = dh + 'px';
+      d.append(fr); box.append(cap, d); row.append(box); return [dw, dh]; });
+    stage.append(row); document.body.append(stage);
+    const info2 = document.createElement('span'); info2.className = 'info'; (bar.querySelector('.info') || bar).append(info2);
+    const fitM = () => {
+      stage.style.top = bar.offsetHeight + 'px';
+      const tw = ds.reduce((a, [dw]) => a + dw + 20, 0) + 16 * (ds.length - 1), th = Math.max(...ds.map(([, dh]) => dh)) + 20 + 22;
+      const k = Math.min(1, (innerWidth - 16) / tw, (innerHeight - bar.offsetHeight - 44) / th);
+      row.style.transform = k < 1 ? `scale(${k})` : ''; row.style.transformOrigin = 'top center';
+      row.style.marginBottom = k < 1 ? `${-(th * (1 - k))}px` : ''; row.style.marginLeft = row.style.marginRight = k < 1 ? `${-(tw * (1 - k)) / 2}px` : '';
+      stage.style.overflow = k < 1 ? 'hidden' : 'auto';
+      info2.textContent = k < 1 ? ` · ${Math.round(k * 100)}%로 줄여 표시` : '';
+    };
+    fitM(); addEventListener('resize', fitM);
+    return;
+  }
+  const [w, h] = size(env);
   const dev = document.createElement('div'); dev.className = 'dev' + (w ? '' : ' pc');
   const f = document.createElement('iframe');
   f.src = location.pathname + '?frame=1&mode=' + env.mode + (touchOn(env) ? '&touch=1' : '') + (['side', 'half'].includes(env.spanel) ? '&spanel=' + env.spanel : '') + '&t=' + Date.now();
