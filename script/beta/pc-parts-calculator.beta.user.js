@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기 (베타)
 // @namespace    https://github.com/PC-CAL/PC-PARTS-DATA/beta
-// @version      1.3.0.7
+// @version      1.3.0.8
 // @updateURL    https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @downloadURL  https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
@@ -3629,8 +3629,7 @@ const PCC = (() => {
     .part .sub .ptail .scorebox, .part .sub .ptail .pr, .part .sub .scorebox + .pr { margin-left: 0; }
     .expgrid .tblmenu { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; padding: 8px; background: #f6f8fa; border: 1px solid #e5e7eb; border-radius: var(--r-md); }
     .expgrid .tblmenu .btn { font-size: var(--fs-md); font-weight: 600; padding: 7px 4px; }
-    .expgrid .btn.on { background: #eef6ea; }
-    .expgrid .btn.key.on { background: #d7ebcb; }
+    .expgrid .btn.on, .expgrid .btn.key.on { background: #375623; border-color: #375623; color: #fff; }   /* 12/24: 열린 펼침 버튼은 진한 초록 채움 (닫힌 이미지·링크의 연두 강조와 구분) */
     .expgrid .tblmenu .tmhd { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; }
     .expgrid .tblmenu .tmft { grid-column: 1 / -1; margin: 0; }
     .seg.sm button { padding: 3px 12px; font-size: var(--fs-sm); }
