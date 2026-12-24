@@ -68,19 +68,19 @@ jobs:
       TZ: Asia/Seoul
       ATTEMPT: ${{ github.event.inputs.attempt || '1' }}-${{ matrix.slot }}
       TS_KEY: ${{ secrets.TS_AUTHKEY }}
-      TS_EXIT: ${{ vars.TS_EXIT_NODE || 'auto:any' }}   # 변수가 없으면 tailnet의 출구 노드(태블릿 하나)를 자동으로
+      TS_EXIT: ${{ vars.TS_EXIT_NODE || 'tab-s8-ultra' }}   # 출구 노드 = 집 갤럭시탭 S8 Ultra (변수로 바꿀 수 있음)
     steps:
       - uses: actions/checkout@v4
 
       # 12/24: 다나와가 클라우드(Azure·AWS) 주소를 막아서 — 1번 러너만 집 태블릿(Tailscale 출구 노드)을 거쳐 접속
-      #   TS_AUTHKEY 시크릿이 있을 때만 (TS_EXIT_NODE 변수는 선택 — 없으면 출구 노드 자동 선택). 없거나 연결이 안 되면 지금처럼 클라우드 주소로 시도
+      #   TS_AUTHKEY 시크릿이 있을 때만 (TS_EXIT_NODE 변수는 선택 — 없으면 tab-s8-ultra). 없거나 연결이 안 되면 지금처럼 클라우드 주소로 시도
       - name: 집 출구(Tailscale) 연결
         if: matrix.slot == 1 && env.TS_KEY != '' && env.TS_EXIT != ''
         continue-on-error: true
         uses: tailscale/github-action@v3
         with:
           authkey: ${{ secrets.TS_AUTHKEY }}
-          args: --exit-node=${{ vars.TS_EXIT_NODE || 'auto:any' }}
+          args: --exit-node=${{ vars.TS_EXIT_NODE || 'tab-s8-ultra' }}
 
       - name: 출구 확인
         if: matrix.slot == 1 && env.TS_KEY != '' && env.TS_EXIT != ''
