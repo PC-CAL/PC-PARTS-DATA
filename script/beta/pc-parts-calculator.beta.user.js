@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기 (베타)
 // @namespace    https://github.com/PC-CAL/PC-PARTS-DATA/beta
-// @version      1.3.0.17
+// @version      1.3.0.18
 // @updateURL    https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @downloadURL  https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
@@ -3275,6 +3275,10 @@ const PCC = (() => {
       .panel:is(.web,.split2) .notice, .panel:is(.web,.split2) .controls, .panel:is(.web,.split2) .body { width: 100%; max-width: 960px; margin: 0 auto; box-sizing: border-box; background: #fff; }
       .panel:is(.web,.split2)[data-view=build] .notice, .panel:is(.web,.split2)[data-view=build] .controls, .panel:is(.web,.split2)[data-view=build] .body { max-width: 1280px; }
       .panel:is(.web,.split2)[data-view=parts] .controls, .panel:is(.web,.split2)[data-view=parts] .body, .panel:is(.web,.split2)[data-view=saved] .controls, .panel:is(.web,.split2)[data-view=saved] .body { max-width: 1400px; }
+      /* 12/25: 본문 스크롤바는 흰 칸 바로 바깥에 — 스크롤바가 있든 없든 위쪽 검색 조건과 오른쪽 끝이 맞게 */
+      .panel:is(.web,.split2) { --mw: 960px; } .panel:is(.web,.split2)[data-view=build] { --mw: 1280px; } .panel:is(.web,.split2):is([data-view=parts],[data-view=saved]) { --mw: 1400px; }
+      .panel:is(.web,.split2):not(.sideon) .body { --ml: max(0px, calc((100% - var(--mw)) / 2)); max-width: none; margin: 0 0 0 var(--ml); width: min(calc(100% - var(--ml)), calc(var(--mw) + var(--sbw, 0px))); }
+      .panel:is(.web,.split2) .body { background: linear-gradient(#fff, #fff) no-repeat 0 0 / calc(100% - var(--sbw, 0px)) 100% border-box; }
       .panel:is(.web,.split2) .body.splitbody { background: transparent; padding: 0; }
       .panel:is(.web,.split2) .body.splitbody .layout-split { margin: 16px 0; }
       .panel:is(.web,.split2) .layout-split { display: grid; grid-template-columns: minmax(0, 1.4fr) 380px; gap: 24px; align-items: start; }
@@ -3282,6 +3286,7 @@ const PCC = (() => {
       .panel:is(.web,.split2) .lcol .controls { max-width: none; }
       /* 부품 검색: 목록은 왼쪽, 상세는 오른쪽 고정 칸 */
       .panel:is(.web,.split2).sideon .notice, .panel:is(.web,.split2).sideon .controls, .panel:is(.web,.split2).sideon .body { max-width: none; width: calc(min(1280px, 100vw - 32px) - 404px); margin-left: max(16px, calc((100vw - 1280px) / 2)); margin-right: auto; }
+      .panel:is(.web,.split2).sideon .body { width: calc(min(1280px, 100vw - 32px) - 404px + var(--sbw, 0px)); }
       .panel:is(.web,.split2) .side { position: absolute; right: max(16px, calc((100vw - 1280px) / 2)); bottom: 16px; width: 380px; overflow-y: auto; background: #fff; border: 1px solid #e5e7eb; border-radius: var(--r-lg); }
       .panel:is(.web,.split2) .side .back { display: none; } .panel:is(.web,.split2) .side .detail > .dtop { justify-content: space-between !important; margin-bottom: 4px; }
       .panel:is(.web,.split2) .item.cur { background: #eef6ea; box-shadow: inset 3px 0 0 #375623; }
@@ -3299,7 +3304,7 @@ const PCC = (() => {
       .panel:is(.web,.split2) .rcol.cards > * { background: #fff; border: 1px solid #e5e7eb !important; border-radius: var(--r-lg); margin: 0 !important; flex: none; }
       .panel:is(.web,.split2) .rcol.cards > .sum { padding: 12px 14px !important; }
     }
-    @media (min-width: 850px) and (max-width: 1079px) { .panel:is(.web,.split2) .layout-split { grid-template-columns: minmax(0, 1fr) 340px; gap: 16px; } .panel:is(.web,.split2).sideon .notice, .panel:is(.web,.split2).sideon .controls, .panel:is(.web,.split2).sideon .body { width: calc(100vw - 32px - 364px); } .panel:is(.web,.split2) .side { width: 340px; } }
+    @media (min-width: 850px) and (max-width: 1079px) { .panel:is(.web,.split2) .layout-split { grid-template-columns: minmax(0, 1fr) 340px; gap: 16px; } .panel:is(.web,.split2).sideon .notice, .panel:is(.web,.split2).sideon .controls, .panel:is(.web,.split2).sideon .body { width: calc(100vw - 32px - 364px); } .panel:is(.web,.split2).sideon .body { width: calc(100vw - 32px - 364px + var(--sbw, 0px)); } .panel:is(.web,.split2) .side { width: 340px; } }
     @media (min-width: 1080px) {
       .panel:is(.web,.split2) header { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "t tabs b" "m tabs b"; column-gap: 24px; align-items: center;
         min-height: 60px; box-sizing: border-box; padding: 6px max(16px, calc((100vw - 1280px) / 2)) 0; }
@@ -3339,6 +3344,8 @@ const PCC = (() => {
     .btn { white-space: nowrap; } .btnrow > .btn, .btnrow > label { flex: none; }
     .btnrow > span.hint { flex-basis: 100%; margin-top: 2px; }   /* 버튼 줄의 안내 문구는 항상 버튼 아래 줄로 (버튼 글자가 쪼개지지 않게) */
     .body { flex: 1; overflow-y: auto; }
+    /* 12/25: 내용이 길어져 스크롤바가 생겨도 폭이 바뀌지 않게 — 얇은 스크롤바 + 자리 미리 비움 */
+    .body, .cmpwrap, .notes-list, .filters .vpop { scrollbar-width: thin; scrollbar-color: #c4cad1 transparent; scrollbar-gutter: stable; }
     /* 1.2.0: 낮은 창(폴드 가로 분할·키보드가 올라온 화면 등): 머리글은 한 줄로 줄여 위에 고정, 검색 조건은 목록과 함께 스크롤 */
     @media (max-height: 520px) {
       .panel:not(.web) { overflow-y: auto; }
@@ -3435,8 +3442,10 @@ const PCC = (() => {
     .saved { padding: 10px 12px; border-bottom: 1px solid #eef0f2; } .saved .srow { display: flex; gap: 8px; align-items: center; font-weight: 700; }
     .saved .sub2 { font-size: var(--fs-sm); color: #57606a; margin-top: 3px; line-height: 1.45; }
     .good { color: #1a7f37; } .bad { color: #cf222e; } .warnc { color: #9a6700; } .muted { color: #8b949e; }
-    .cmpwrap { overflow: auto; max-height: 78vh; padding: 0 12px; margin: 8px 0 16px; }   /* 1.1.30: 표 안에서 세로로 스크롤해야 머리줄이 고정됨 */
+    .cmpwrap { overflow: auto; max-height: 78vh; padding: 0 calc(12px - min(var(--sbw, 0px), 10px)) 0 12px; margin: 8px 0 16px; }   /* 1.1.30: 표 안에서 세로로 스크롤해야 머리줄이 고정됨 */
     table.cmp tr:first-child th { position: sticky; top: 0; z-index: 2; box-shadow: inset 0 -1px 0 #e5e7eb; } table.cmp th:first-child { position: sticky; left: 0; z-index: 1; } table.cmp tr:first-child th:first-child { z-index: 3; }
+    .cmpwrap.fit table.cmp tr:first-child th { top: -1.5px; }
+    .cmpwrap.fit { overflow: visible; max-height: none; padding: 0 12px; }
     table.cmp { border-collapse: collapse; width: 100%; font-size: 12px; table-layout: fixed; }
     table.cmp th, table.cmp td { border: 1px solid #e5e7eb; padding: 6px 8px; vertical-align: top; text-align: left; }
     table.cmp tr:first-child th { background: #e2efda; font-size: 13px; } table.cmp th:first-child { width: 84px; background: #f6f8fa; }
@@ -5394,14 +5403,17 @@ const PCC = (() => {
   // 12/24: 좁은 폰에서 머리말이 탭 줄만 남기고 올라가도록, 탭 줄 위까지의 높이를 CSS 변수로
   const setHdTabs = () => { const hd = root.querySelector('header'), tb = hd && hd.querySelector('.tabs'); if (tb) panel.style.setProperty('--hdtabs', Math.max(0, Math.round(tb.getBoundingClientRect().top - hd.getBoundingClientRect().top)) + 'px');
     const bd = panel.querySelector('.body'); if (bd && bd.clientHeight) panel.style.setProperty('--bodyh', bd.clientHeight + 'px'); };   // 12/24: 2단 오른쪽 칸 높이용
-  window.addEventListener('resize', () => setHdTabs());
+  // 12/25: 비교표가 가로로 다 들어가면 표 안쪽 스크롤을 없애고 본문 스크롤 하나로 (머리줄은 본문 위쪽에 고정)
+  const fitCmp = () => { const own = /auto|scroll/.test(getComputedStyle(body).overflowY);
+    root.querySelectorAll('.cmpwrap').forEach(w => { w.classList.remove('fit'); if (own && w.scrollWidth <= w.clientWidth + 1) w.classList.add('fit'); }); };
+  window.addEventListener('resize', () => { setHdTabs(); fitCmp(); });
   // 12/25: 상세 화면(좁은 화면)은 맨 위부터 보이고, 돌아오면 목록에서 보던 자리로
   let detSel = null, detFrom = null;
   function render() {
     const sel = db && state.selected ? keyOf(state.selected) : null, was = detSel;
     if (sel && !was) detFrom = { mode: state.mode, y: [panel.scrollTop, body.scrollTop] };
     detSel = sel;
-    render0();
+    render0(); fitCmp();
     if (sel && sel !== was) panel.scrollTop = body.scrollTop = 0;
     else if (!sel && was && detFrom) { if (detFrom.mode === state.mode) [panel.scrollTop, body.scrollTop] = detFrom.y; detFrom = null; }
   }
@@ -5443,7 +5455,7 @@ const PCC = (() => {
   const WIDE_MQ = (__pccSiteRun || panel.classList.contains('split2')) && window.matchMedia ? window.matchMedia('(min-width: 850px)') : null;   // 1.3.0.4: 스크립트 터치 전체화면(split2)도
   if (WIDE_MQ) { const f = () => { if (!panel.hidden) render(); }; WIDE_MQ.addEventListener ? WIDE_MQ.addEventListener('change', f) : WIDE_MQ.addListener(f); }
   const isWide = () => !!(WIDE_MQ && WIDE_MQ.matches);
-  if (WIDE_MQ) { const t = el('div', { style: 'position:absolute;visibility:hidden;width:60px;height:40px;overflow-y:scroll;scrollbar-width:thin' }); root.append(t); setTimeout(() => { panel.style.setProperty('--sbw', (t.offsetWidth - t.clientWidth) + 'px'); t.remove(); }, 0); }
+  { const t = el('div', { style: 'position:absolute;visibility:hidden;width:60px;height:40px;overflow-y:scroll;scrollbar-width:thin' }); root.append(t); setTimeout(() => { panel.style.setProperty('--sbw', (t.offsetWidth - t.clientWidth) + 'px'); t.remove(); }, 0); }
   // 부품 검색 탭: 오른쪽 고정 칸에 고른 부품 상세 (목록은 그대로 두고 오른쪽만 바꿈)
   let side = null;
   function renderSide() {
