@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기 (베타)
 // @namespace    https://github.com/PC-CAL/PC-PARTS-DATA/beta
-// @version      1.3.0.9
+// @version      1.3.0.10
 // @updateURL    https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @downloadURL  https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
@@ -3641,6 +3641,8 @@ const PCC = (() => {
     .catgrid .chip.lock { opacity: .4; cursor: not-allowed; }
     .item .qadd.cmpadd { color: #375623; border-color: #8fb07a; font-weight: 600; } .qadd.cmpadd.done, .btn.cmpadd.done { background: #375623; border-color: #375623; color: #fff; }
     .cmpfind { flex: none; }
+    .cmplegend { flex-basis: 100%; display: grid; grid-template-columns: 12px minmax(0, 1fr); gap: 3px 6px; align-items: center; font-size: var(--fs-sm); color: #6e7781; line-height: 1.45; }
+    .cmplegend .sw { width: 12px; height: 12px; border-radius: 3px; box-sizing: border-box; } .cmplegend .sw.best { background: #dafbe1; border: 1px solid #1a7f37; } .cmplegend .sw.diff { background: #fff4cc; border: 1px solid #e3b341; }
     /* 휴대폰 (좁은 화면·터치) */
     @media (max-width: 600px), (pointer: coarse) {
       .panel, .panel.wide { left: 0; width: auto; max-width: none; height: 100dvh; box-shadow: none; font-size: 14px; }
@@ -5954,7 +5956,10 @@ const PCC = (() => {
       items.length > 1 && window.ClipboardItem && navigator.clipboard && navigator.clipboard.write && !isTouch ? el('button', { class: 'btn ghost sm', text: '이미지 복사', onclick: () => compareImage(items, 'copy') }) : null,
       items.length > 1 ? el('button', { class: 'btn ghost sm', text: '링크로 공유', title: '만료 없는 비교표 링크', onclick: () => compareLink(items) }) : null,
       items.length > 1 ? el('label', { class: 'difflbl' }, chk, '다른 항목만') : null,   // 1.1.31: 일반 글자색
-      el('span', { class: 'hint', text: '초록색: 등급·점수·가격이 가장 좋은 값 · 노란 표시: 제품마다 다른 항목 (가점·감점·이슈는 다른 항목만)' })));
+      // 12/24: 범례를 두 줄 + 표와 같은 색 견본으로 (괄호 설명은 노란 줄에 붙여 한 덩어리로 줄바꿈)
+      el('div', { class: 'cmplegend' },
+        el('span', { class: 'sw best' }), el('span', {}, '가장 좋은 값 ', el('span', { class: 'nowrap' }, '(등급·점수·가격)')),
+        el('span', { class: 'sw diff' }), el('span', {}, '제품마다 다른 항목 ', el('span', { class: 'nowrap' }, '(가점·감점·이슈는 다른 항목만)')))));
     if (items.length < 2) {
       body.append(el('div', { class: 'msg', text: (items.length ? `지금 ${items.length}개를 담았습니다. ` : '') + '"+ 비교할 부품 찾기"를 눌러 부품을 고르세요. 부품 검색 탭 목록의 "담기 ▾"나 부품 상세에서도 담을 수 있습니다.\n2개 이상 담으면 스펙을 나란히 비교합니다. (최대 ' + PCMP_MAX + '개)' }));
       if (items.length) body.append(el('div', { class: 'cmpwrap' }, partCmpTable(items, false)));
