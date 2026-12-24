@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기 (베타)
 // @namespace    https://github.com/PC-CAL/PC-PARTS-DATA/beta
-// @version      1.3.0.13
+// @version      1.3.0.14
 // @updateURL    https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @downloadURL  https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
@@ -3285,7 +3285,7 @@ const PCC = (() => {
       .panel:not(.web) .body { flex: none; overflow: visible; }
     }
     .msg { padding: 14px 12px; color: #57606a; line-height: 1.5; white-space: pre-line; }
-    .hint { font-size: var(--fs-sm); color: #6e7781; line-height: 1.45; }
+    .hint { font-size: var(--fs-sm); color: #6e7781; line-height: 1.45; white-space: pre-line; }   /* 12/24: 문장마다 줄을 나눈 안내(\n)를 그대로 */
     .err { color: #b42318; }
     .item { padding: 9px 12px; border-bottom: 1px solid #f0f1f3; cursor: pointer; display: flex; gap: 8px; align-items: baseline; }
     .item:hover { background: #f4f8f1; }
@@ -3654,9 +3654,24 @@ const PCC = (() => {
       .part .top > .tag { grid-column: 2; grid-row: 1; justify-self: start; }
       .part .top .x { grid-column: 3; grid-row: 1; justify-self: end; }
       .part .top select.cand { grid-column: 1 / -1; grid-row: 2; }
-      /* 12/24: 부품 하나 = 상자 하나 (두 줄 배치로 길어진 부품끼리 확실히 구분) */
+    }
+    /* 12/24 UI 수정항목 ② 검색창 높이·간격 통일 (부품 검색·파워 계산 바로 담기) */
+    .sbox input[type=search] { height: auto; min-height: 32px; padding-top: 5px; padding-bottom: 5px; line-height: 20px; font-size: var(--fs-md); }
+    .sbox + .chips.catgrid { margin-top: 8px; } .controls > .sbox + .chips.catgrid { margin-top: 0; }   /* 부품 검색 칸은 줄 간격(gap 8px)이 이미 있어서 */
+    @media (max-width: 600px), (pointer: coarse) { .sbox input[type=search] { font-size: 16px; padding-top: 6px; padding-bottom: 6px; } }   /* 폰: 아이폰 확대 방지 16px을 작은 검색창까지 */
+    /* 12/24 UI 수정항목 ⑤ 부품 줄 카드형 — 1단 화면(849px 이하) 전부 */
+    @media (max-width: 849px) {
       .part, .miss { margin: 6px 6px 0; border: 1px solid #dfe3e8; border-radius: var(--r-md); }
       .part + :not(.part):not(.miss), .miss + :not(.part):not(.miss) { margin-top: 6px; }
+    }
+    /* ⑤ 2단(850px 이상): 왼쪽 칸 큰 상자 대신 입력 영역·부품마다 카드 (오른쪽 칸과 같은 짜임) */
+    @media (min-width: 850px) {
+      .panel:is(.web,.split2) .lcol { background: none; border: none; border-radius: 0; overflow: visible; display: flex; flex-direction: column; gap: 8px; }
+      .panel:is(.web,.split2) .lcol > * { background: #fff; border: 1px solid #e5e7eb; border-radius: var(--r-lg); margin: 0; }
+      .panel:is(.web,.split2) .lcol > .part, .panel:is(.web,.split2) .lcol > .miss { border-radius: var(--r-md); border-color: #dfe3e8; }
+      .panel:is(.web,.split2) .lcol > .miss { background: #fffbf0; }
+      .panel:is(.web,.split2) .lcol > .lackcats { border-style: dashed; border-color: #e3c77a; }
+      .panel:is(.web,.split2) .lcol > .part.cur { background: #eef6ea; box-shadow: inset 3px 0 0 #375623; border-color: #b7cfa6; }
     }
     /* 휴대폰 (좁은 화면·터치) */
     @media (max-width: 600px), (pointer: coarse) {
@@ -5344,7 +5359,7 @@ const PCC = (() => {
   let searchInput, searchShown = false;
   function renderSearch() {
     if (!searchInput) {
-      searchInput = el('input', { type: 'search', placeholder: '부품 이름 또는 질문 (예: 7500f 소비전력)' });
+      searchInput = el('input', { type: 'search', placeholder: '부품 이름 또는 질문 (예: 7500f)' });
       let timer;
       searchInput.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(() => { state.query = searchInput.value; renderSearchResults(); }, 150); });
     }
@@ -5385,9 +5400,10 @@ const PCC = (() => {
     if (!q && cat) { renderRanking(db.items.filter(it => it.cat === cat), cat); return; }
     if (cat && activeFilters().length && !PCC.askSpec(db, state.query, cat)) { renderRanking(PCC.search(db, q, cat), cat); return; }
     if (!q) {
-      body.append(el('div', { class: 'msg', text: '위에서 부품 종류를 고르면 추천 점수 순으로 추천 목록을 보여줍니다. (정렬·최대 가격은 아래 칸에서)' }));
-      body.append(el('div', { class: 'msg pt0', text: `부품 이름을 입력하세요. 띄어쓰기로 나눈 단어가 모두 들어간 제품을 찾습니다. (총 ${db.items.length.toLocaleString()}개 제품)` }),
-        el('div', { class: 'msg pt0', text: '제품 이름 뒤에 궁금한 항목을 붙이면 바로 답합니다.\n예) B850M MAX GAMING 레인 공유 · 7800X3D 소비전력 · PC801 단점 · 5070 Ti 게이밍 트리오 길이\n두 제품을 "랑/와/,"로 이어 "호환"을 붙이면 호환성을 검사합니다.\n예) 9800X3D랑 B850M 박격포 호환 · RTX 5080 NOCTUA, 1stPlayer SP5 들어가?' }));
+      body.append(el('div', { class: 'msg', text: '위에서 부품 종류를 고르면 추천 점수 순으로 추천 목록을 보여줍니다.\n(정렬·최대 가격은 아래 칸에서)' }));
+      body.append(el('div', { class: 'msg pt0', text: `부품 이름을 입력하세요.\n띄어쓰기로 나눈 단어가 모두 들어간 제품을 찾습니다. (총 ${db.items.length.toLocaleString()}개 제품)` }),
+        el('div', { class: 'msg pt0', text: '제품 이름 뒤에 궁금한 항목을 붙이면 바로 답합니다.\n예) B850M MAX GAMING 레인 공유 · 7800X3D 소비전력 · PC801 단점 · 5070 Ti 게이밍 트리오 길이' }),
+        el('div', { class: 'msg pt0', text: '두 제품을 "랑/와/,"로 이어 "호환"을 붙이면 호환성을 검사합니다.\n예) 9800X3D랑 B850M 박격포 호환 · RTX 5080 NOCTUA, 1stPlayer SP5 들어가?' }));
       return;
     }
     if (renderPlusSearch(cat)) return;
@@ -5760,7 +5776,7 @@ const PCC = (() => {
     const big = cols.length >= 20;
     let search = null;
     if (big) {
-      search = el('input', { type: 'search', class: 'fpq', placeholder: '조건 검색 (예: ' + ({ CPU: '코어, 클럭, 내장 그래픽', 메인보드: '전원부, M.2, 팬 헤더', RAM: '클럭, CL, 높이', 그래픽카드: '길이, 두께, 보조전원', SSD: '디램, 낸드, 읽기', 파워서플라이: '용량, 모듈러, 12V-2x6', 케이스: '그래픽카드 길이, 라디, 팬', CPU쿨러: '높이, 라디, 팬', 시스템팬: '크기, 풍량, 소음' }[state.cat] || '이름, 크기, 개수') + ')', value: state.fQ || '' });   // 12/24: 분류별 예시
+      search = el('input', { type: 'search', class: 'fpq', placeholder: '조건 검색 (예: ' + ({ CPU: '코어, 클럭, 내장 그래픽', 메인보드: '전원부, M.2, 팬 헤더', RAM: '클럭, CL, 높이', 그래픽카드: '길이, 두께, 보조전원', SSD: '디램, 낸드, 읽기', 파워서플라이: '용량, 모듈러, 12V-2x6', 케이스: '그래픽카드 길이, 라디, 팬', CPU쿨러: '높이, 라디, 팬', 시스템팬: '크기, 풍량, 소음' }[state.cat] || '이름, 크기, 개수').split(',')[0] + ')', value: state.fQ || '' });   // 12/24: 분류별 예시 (한 단어만 — 좁은 폰에서 잘리지 않게)
       search.addEventListener('input', () => { state.fQ = search.value; const pos = search.selectionStart; render(); const n = root.querySelector('.fpq'); if (n) { n.focus(); try { n.setSelectionRange(pos, pos); } catch (e) {} } });
       pop.append(el('div', { class: 'fpqw' }, search));
     }
@@ -5944,7 +5960,7 @@ const PCC = (() => {
   // 부품 비교 탭 검색창: 검색 → 후보 최대 8개 → 누르면 탭 이동 없이 비교에 담기 (이미 담은 분류를 먼저)
   function partPicker(items) {
     const sel = { get value() { return state.pcCat || '전체'; } };
-    const ms = miniSearch({ cats: CATS, cur: state.pcCat || '전체', q: state.pcQ, placeholder: '비교할 부품 이름 (예: 9800X3D, 5070)',
+    const ms = miniSearch({ cats: CATS, cur: state.pcCat || '전체', q: state.pcQ, placeholder: '비교할 부품 이름 (예: 9800X3D)',
       onCat: c => { state.pcCat = c; draw(); }, onInput: v => { state.pcQ = v; draw(); } });
     const inp = ms.inp;
     const list = el('div', { class: 'pwlist' });
@@ -6680,7 +6696,7 @@ const PCC = (() => {
     const PCATS = ['전체', 'CPU', '그래픽카드', '메인보드', 'CPU쿨러', '케이스', '파워서플라이', 'RAM', 'SSD', '시스템팬'];
     state.pwCat = state.pwCat || '전체';
     const sel = { get value() { return state.pwCat || '전체'; } };
-    const ms = miniSearch({ cats: PCATS, cur: state.pwCat, q: state.pwQ, placeholder: '부품 이름 (예: 9800X3D, 5070)',
+    const ms = miniSearch({ cats: PCATS, cur: state.pwCat, q: state.pwQ, placeholder: '부품 이름 (예: 9800X3D)',
       onCat: c => { state.pwCat = c; draw(); }, onInput: v => { state.pwQ = v; draw(); } });
     const inp = ms.inp;
     const list = el('div', { class: 'pwlist' });
@@ -6696,10 +6712,10 @@ const PCC = (() => {
     return el('details', { class: 'pwpick', open: !checkRows().length || !!state.pwQ },
       el('summary', { text: '부품 바로 담기' }),
       el('div', { class: 'mt6' }, ms.node), list,
-      el('div', { class: 'hint', text: '여기서 담은 부품은 계산기 탭 견적에도 들어갑니다. CPU·메인보드·파워서플라이처럼 하나만 담는 부품은 같은 종류가 있으면 바뀝니다.' }));
+      el('div', { class: 'hint', text: '여기서 담은 부품은 계산기 탭 견적에도 들어갑니다.\nCPU·메인보드·파워서플라이처럼 하나만 담는 부품은 같은 종류가 있으면 바뀝니다.' }));
   }
   function renderPowerTab() {
-    controls.replaceChildren(el('div', { class: 'hint', text: '계산기 탭에 담은 견적으로 예상 소비 전력과 파워 용량을 계산합니다. 팬·HDD를 더 달 계획이면 아래 옵션에 넣어 주세요.' }), powerPicker());
+    controls.replaceChildren(el('div', { class: 'hint', text: '계산기 탭에 담은 견적으로 예상 소비 전력과 파워 용량을 계산합니다.\n팬·HDD를 더 달 계획이면 아래 옵션에 넣어 주세요.' }), powerPicker());
     const p = renderPower();
     if (p) { body.append(p); return; }
     body.append(el('div', { class: 'msg', text: '견적에 CPU나 그래픽카드가 없습니다. 위 "부품 바로 담기"로 담거나 계산기 탭에서 견적을 만들어 주세요.' }),
@@ -6744,7 +6760,7 @@ const PCC = (() => {
     const curIdx = !t || t === 'low' ? -1 : t === 'min' ? 0 : pc.merged ? 1 : t === 'rec' ? 1 : 2;
     if (curIdx >= 0 && tiles[curIdx]) { tiles[curIdx].classList.add('cur'); tiles[curIdx].prepend(el('span', { class: 'pcur', text: `현재 견적 ${pw}W` })); }
     box.append(el('div', { class: 'ptiles', style: `grid-template-columns:repeat(${tiles.length},1fr)` }, tiles));
-    if (v) box.append(el('div', { class: 'hint', text: `권장 용량은 ${v.maker}가 발표한 ${v.maker === 'NVIDIA' ? 'RTX ' + v.chip : v.chip} 권장 파워(${v.w}W)를 기준으로 합니다${v.est ? ' (공식 값을 찾지 못해 같은 전력대 기준으로 추정)' : ''}. 그래픽카드 제품마다(오버클럭 모델 등) 더 높게 권장하기도 하니 제품 페이지도 확인해 주세요.` }));
+    if (v) box.append(el('div', { class: 'hint', text: `권장 용량은 ${v.maker}가 발표한 ${v.maker === 'NVIDIA' ? 'RTX ' + v.chip : v.chip} 권장 파워(${v.w}W)를 기준으로 합니다${v.est ? ' (공식 값을 찾지 못해 같은 전력대 기준으로 추정)' : ''}.\n그래픽카드 제품마다(오버클럭 모델 등) 더 높게 권장하기도 하니 제품 페이지도 확인해 주세요.` }));
     if (pw) {
       const rate = Math.round(pc.load / pw * 100);
       const msg = { low: ['bad', `담은 파워 ${pw}W → 용량 부족 (사용 가능 ${mn.w}W 이상 필요)`], min: ['warnc', `담은 파워 ${pw}W → 사용 가능 (부하율 약 ${rate}%, 권장 ${rc.w}W보다 작음)`],
@@ -6776,7 +6792,7 @@ const PCC = (() => {
       el('label', {}, sysN ? '그 외 추가 팬 ' : '추가 팬 ', num('fans', 0), '개'),
       el('label', {}, 'HDD ', num('hdd', 0), '개'),
       el('label', {}, gChk, ' 그래픽카드 최대 제한 전력 기준')));
-    box.append(el('div', { class: 'hint', text: (caseFans ? `팬갈이로 케이스 기본 팬을 떼면 남겨 쓸 개수만 넣어 주세요(0이면 전부 뗌). ` : '') + (sysN ? `견적에 담은 시스템팬 ${sysN}개는 자동으로 들어가니, '그 외 추가 팬'에는 견적에 없는 팬만 넣어 주세요.` : `시스템팬을 견적에 담으면 자동으로 셉니다. 견적에 없는 팬은 '추가 팬'에 넣어 주세요.`) }),
+    box.append(el('div', { class: 'hint', text: (caseFans ? `팬갈이로 케이스 기본 팬을 떼면 남겨 쓸 개수만 넣어 주세요(0이면 전부 뗌).\n` : '') + (sysN ? `견적에 담은 시스템팬 ${sysN}개는 자동으로 들어가니, '그 외 추가 팬'에는 견적에 없는 팬만 넣어 주세요.` : `시스템팬을 견적에 담으면 자동으로 셉니다. 견적에 없는 팬은 '추가 팬'에 넣어 주세요.`) }),
       el('div', { class: 'hint', text: '팬 미포함 수랭 쿨러는 라디에이터 크기만큼 팬을 단 기준(360 → 3개)으로 셉니다.' }));
     return box;
   }
