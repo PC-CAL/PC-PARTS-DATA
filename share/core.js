@@ -251,7 +251,7 @@ const PCC = (() => {
     // 1.2.0: '감점 설명' 탭 → (분류|구분|문구) 설명 지도. 제품명이 적힌 줄이 우선, 빈칸이면 그 분류 전체
     const explain = new Map();
     if (raw['감점 설명']) for (const r of parseCsv(raw['감점 설명']).slice(2)) {
-      const cat = norm(r[0]), term = norm(r[1]), text = norm(r[2]), only = norm(r[3]), kind = norm(r[4]) === '가점' ? '가점' : '감점';
+      const cat = norm(r[0]), term = norm(r[1]), text = norm(r[2]), only = norm(r[3]), kind = norm(r[4]) === '가점' ? '가점' : norm(r[4]) === '이슈' ? '이슈' : '감점';   // 12/24: '이슈' 구분 추가
       if (!cat || !term || !text) continue;
       explain.set(cat + '|' + kind + '|' + term + (only ? '|' + only : ''), text);
     }
@@ -383,7 +383,7 @@ const PCC = (() => {
   function search(db, query, cat) {
     const toks = String(query || '').toLowerCase().replace(/[\[\](){}]/g, ' ').split(/\s+/).filter(Boolean);
     if (!toks.length) return [];
-    const alt = t => [t, t.replace('bios', '바이오스'), t.replace('바이오스', 'bios')];   // 1.1.30: BIOS ↔ 바이오스 (시트는 '바이오스'로 통일)
+    const alt = t => [t, t.replace('bios', '바이오스'), t.replace('바이오스', 'bios'), t.replace('80플러스', '80plus')];   // 1.1.30: BIOS ↔ 바이오스 (시트는 '바이오스'로 통일)
     const by = ts => db.items.filter(it => (!cat || it.cat === cat) && ts.every(t => alt(t).some(a => it.search.includes(a))));
     let r = by(toks);
     if (r.length) return r;
@@ -434,7 +434,9 @@ const PCC = (() => {
 
   const VENDORS = /(?<![가-힣A-Za-z])(피씨디렉트|제이씨현|대원씨티에스|이엠텍|인텍앤컴퍼니|아이보라|코잇|디앤디컴|에즈윈|웨이코스|STCOM|서린|파인인포|아스크텍|도우정보|명인일렉트로닉스)(?![가-힣A-Za-z])/gi;
   function parseLine(line) {
-    const rawLine = norm(line);
+    // 12/25: '1테라'·'2T' → TB, '500기가' → GB, 붙여 쓴 삼성 SSD('990PRO') → '990 PRO'
+    const rawLine = norm(line).replace(/(?<![\d.])([1248])\s*테라(?:\s*바이트)?/g, '$1TB').replace(/(?<![\d.a-z])([1248])T(?![a-z0-9가-힣])/gi, '$1TB')
+      .replace(/(?<![\d.])(8|16|24|32|48|64|96|128|250|256|500|512)\s*기가(?!\s*바이트)/g, '$1GB').replace(/(?<![a-z0-9])(8[67]0|9[6789]0|9100)(pro|evo)(?![a-z])/gi, '$1 $2');
     let cat = '', hinted = false;
     const lab = rawLine.match(LABEL);
     if (lab) {   // "파워 : …"처럼 앞에 부품 종류가 적혀 있으면 그걸 우선
@@ -735,6 +737,7 @@ const PCC = (() => {
       const cats = ws.map(w => HEADWORD[w]); if (cats.some(x => !x)) return '';
       return cats.includes('CPU쿨러') ? 'CPU쿨러' : cats[cats.length - 1];
     };
+    const FAN_WORD = /^(\d+(mm|개|ea|x|rpm|핀|pin)?|x[1-9]|led|pwm|fans?|cooling|쿨링|쿨링팬|시스템팬|팬|기본|기본팬|전면|후면|상단|하단|측면|포함|장착|usb|case|케이스|리버스|reverse|무선|wireless)$/i;   // 모델명이 아닌 팬 설명 단어
     // 부품이 아닌 칸 제목: 그 아래 줄은 다음 제목까지 건너뜀
     const SKIPHEAD = /^(fan|팬|시스템\s*팬|o\/s|os|운영체제(\s*\[os\])?|service|서비스|a\/s|배송|기타|무선랜|사운드)$/i;
     const same = (a, b) => a && b && a.cands[0] && b.cands[0] && a.cands[0].it === b.cands[0].it;
@@ -747,7 +750,13 @@ const PCC = (() => {
       if (SKIPHEAD.test(squash(lines[i]).replace(/\s*\[[^\]]*\]$/, ''))) { pending = ''; skipping = true; continue; }
       if (skipping) continue;
       if (/^-{3,}$/.test(lines[i])) { section++; pending = ''; skipping = false; continue; }   // 두 번째 읽기 결과 구분선
-      if (/^\s*(fan|팬|o\/s|os|service|서비스|a\/s)\s*[:：]/i.test(lines[i])) continue;           // "FAN : …" 처럼 부품이 아닌 줄
+      if (/^\s*(o\/s|os|service|서비스|a\/s)\s*[:：]/i.test(lines[i])) continue;           // "OS : …" 처럼 부품이 아닌 줄
+      if (/^\s*(fan|팬)\s*[:：]/i.test(lines[i])) {
+        // 12/25: 'FAN : 기본 쿨링팬 3개'·'FAN : 120mm ARGB x4'는 케이스 기본 팬 설명이라 건너뛰고, 제조사와 모델명이 적힌 시스템팬만 담음
+        const l = lines[i].replace(/^\s*(fan|팬)\s*[:：]\s*/i, '시스템팬 : '), m = matchLine(db, l), it = m && m.cands.length && m.cands[0].it;
+        if (it && it.cat === '시스템팬' && brandIn(it, l) && tokenize(parseLine(l).text).some(t => t.length >= 2 && !FAN_WORD.test(t) && !BRANDS.has(t) && !GENERIC.has(t) && !(it.brandKeys || []).includes(t) && (hasTok(it, t) || (toEnglish(t) && hasTok(it, toEnglish(t)))))) { m.orig = lines[i]; m.section = section; out.push(m); pending = ''; }
+        continue;
+      }
       if (STOP.test(squash(lines[i])) || SERVICE.test(lines[i])) { pending = ''; continue; }
       const pendingWas = pending;
       let cur = pending ? `${pending} : ${lines[i]}` : lines[i];
@@ -953,23 +962,24 @@ const PCC = (() => {
     if (opt.caseKeep != null && opt.caseKeepFor === cs.name) return Math.max(0, Math.min(all, Math.round(Number(opt.caseKeep) || 0)));
     return opt.noCaseFans ? 0 : all;
   }
+  // 짧은 그래픽카드 이름 (RTX 5060 Ti)
+  const gpuTag = it => ((it.name.match(/(RTX|GTX|RX|ARC)\s*[A-Z]?\d{3,4}(\s*(Ti|XTX|XT|SUPER|GRE)\b)*/i) || [])[0] || it.name).trim();
   function psuCalc(rows, opt) {
     opt = opt || {};
     const one = cat => rows.find(r => r.it && r.it.cat === cat);
-    const cpuR = one('CPU'), gpuR = one('그래픽카드'), mbR = one('메인보드'), coolR = one('CPU쿨러'), caseR = one('케이스'), ramR = one('RAM');
+    const cpuR = one('CPU'), gpuRs = rows.filter(r => r.it && r.it.cat === '그래픽카드'), gpuR = mainGpu(rows), gpuN = gpuRs.reduce((a, r) => a + (r.count || 1), 0), mbR = one('메인보드'), coolR = one('CPU쿨러'), caseR = one('케이스'), ramRs = rows.filter(r => r.it && r.it.cat === 'RAM');
     const parts = [];   // [이름, W, 설명]
     if (cpuR) { const w = firstW(spec(cpuR.it, '소비 전력 / 권장 전원부')); if (w) parts.push(['CPU', w, '최대 소비 전력']); }
-    if (gpuR) {
+    for (const gpuR of gpuRs) {
       const t = spec(gpuR.it, '소비 전력(최대 제한 전력)'), base = firstW(t), mx = Number((String(t).match(/\((\d+)\s*W\)/i) || [])[1]) || null;
       const useMax = !!(opt.gpuMax && mx), w = useMax ? mx : base;
       const n = gpuR.count || 1;   // 듀얼 그래픽카드면 합산
-      if (w) parts.push(['그래픽카드', w * n, (useMax ? '최대 제한 전력' : '기본 전력') + (n > 1 ? ` ${w}W × ${n}개` : '')]);
+      if (w) parts.push([gpuRs.length > 1 ? `그래픽카드 (${gpuR === mainGpu(rows) ? '주' : '보조'})` : '그래픽카드', w * n, (gpuRs.length > 1 ? gpuTag(gpuR.it) + ' · ' : '') + (useMax ? '최대 제한 전력' : '기본 전력') + (n > 1 ? ` ${w}W × ${n}개` : '')]);
     }
     if (mbR) { const c = spec(mbR.it, '칩셋') || mbR.it.name; const hi = /\b[XZ]\d{3}/i.test(c); parts.push(['메인보드', hi ? PSU_W.mbHigh : PSU_W.mbLow, hi ? 'X·Z 칩셋' : 'B·A·H 칩셋']); }
-    if (ramR) {
-      const sticks = (ramR.count || 1) * (isPkg(ramR.it) ? sticksFor(ramR.it, ramR.opt) : 1);
-      const rgb = /\/\s*있음/.test(spec(ramR.it, '방열판과 RGB 유무')), per = rgb ? PSU_W.ramRgb : PSU_W.ram;
-      parts.push(['램', sticks * per, `${sticks}장 × ${per}W${rgb ? ' (RGB)' : ''}`]);
+    if (ramRs.length) {   // 12/25: 램이 여러 줄이면 모두 더함
+      const L = ramRs.map(r => { const rgb = /\/\s*있음/.test(spec(r.it, '방열판과 RGB 유무')); return { n: (r.count || 1) * (isPkg(r.it) ? sticksFor(r.it, r.opt) : 1), rgb, per: rgb ? PSU_W.ramRgb : PSU_W.ram }; });
+      parts.push(['램', L.reduce((a, x) => a + x.n * x.per, 0), L.map(x => `${x.n}장 × ${x.per}W${x.rgb ? ' (RGB)' : ''}`).join(' + ')]);
     }
     const ssds = rows.filter(r => r.it && r.it.cat === 'SSD');
     if (ssds.length) {
@@ -1001,7 +1011,7 @@ const PCC = (() => {
     const size = w => PSU_SIZES.find(x => x >= w) || Math.ceil(w / 100) * 100;
     const tiers = PSU_TIERS.map(([key, label, pct]) => ({ key, label, pct, need: Math.round(load * (1 + pct / 100)), w: size(load * (1 + pct / 100)) }));
     // 권장: 그래픽카드 칩셋 제조사 공식 권장 파워를 우선 (단, '사용 가능'보다 작으면 사용 가능 용량으로)
-    const vr = gpuR && (gpuR.count || 1) === 1 ? gpuPsuRec(gpuR.it) : null;   // 제조사 권장 파워는 1개 기준이라 듀얼이면 쓰지 않음
+    const vr = gpuR && gpuN === 1 ? gpuPsuRec(gpuR.it) : null;   // 제조사 권장 파워는 1개 기준이라 듀얼이면 쓰지 않음
     if (vr) {
       const w = Math.max(vr.w, tiers[0].w);
       Object.assign(tiers[1], { w, need: w, vendor: vr, raised: w > vr.w });
@@ -1050,21 +1060,32 @@ const PCC = (() => {
     return pw >= sw.need ? 'sweet' : pw >= rc.need ? 'rec' : pw >= mn.need ? 'min' : 'low';
   }
 
+  // 12/25: 서로 다른 그래픽카드 2종 — 성능 점수가 높은 쪽이 '주', 나머지는 '보조' (점수·판정은 주만, 가격·전력·호환 검사는 모두)
+  function mainGpu(rows) {
+    return rows.filter(r => r.it && r.it.cat === '그래픽카드').reduce((a, r) => (!a || (scoreNum(r.it.perf) ?? -1) > (scoreNum(a.it.perf) ?? -1) ? r : a), null);
+  }
+  const noSubGpu = rows => { const g = mainGpu(rows); return rows.filter(r => !r.it || r.it.cat !== '그래픽카드' || r === g); };
+  // 그래픽카드를 꽂을 수 있는 슬롯: x16 모양 + 우측이 뚫린 짧은 슬롯. '4.0 x16(@4) [7]' → { gen: 4, lanes: 4, pos: 7 }
+  function gpuSlots(mb) {
+    return [...String(mb ? spec(mb, 'PCIe 슬롯') : '').matchAll(/(\d)\.0\s*x(\d+)((?:\([^)]*\))*)\s*(?:\[(\d+)\])?/g)]
+      .filter(m => m[2] === '16' || /뚫/.test(m[3])).map(m => ({ gen: Number(m[1]), lanes: Number((m[3].match(/@(\d+)/) || [])[1] || m[2]), pos: Number(m[4]) || 0 }));
+  }
   function averageScores(rows) {
     // 시트 계산기와 같이 케이스는 빼고(점수 없음) 나머지 부품의 평균
-    const rs = rows.filter(r => r.it && r.it.cat !== '케이스');
+    const rs = noSubGpu(rows).filter(r => r.it && r.it.cat !== '케이스');
     const avg = key => { const v = rs.map(r => scoreNum(r.it[key])).filter(x => x !== null); return v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length * 100) / 100 : null; };
     return { perf: avg('perf'), rec: avg('rec'), n: rs.length };
   }
 
   // 1.2.0: 가점·감점 항목 설명 — [{t: 문구, d: 설명}] (설명이 없거나 문구와 같으면 d는 빈칸)
   function explainItems(db, it, kind) {
-    const v = String((kind === '가점' ? it.plus : it.minus) || '');
+    const v = String((kind === '가점' ? it.plus : kind === '이슈' ? it.issue : it.minus) || '');   // 12/24: '이슈'도 — 따로 쓴 설명이 없으면 같은 문구의 감점 설명을 씀
     if (!v || /^\s*(없음|-)\s*$/.test(v)) return [];
     const ex = (db && db.explain) || new Map();
     return v.split(',').map(t => t.trim()).filter(t => t && !/^(없음|-)$/.test(t)).map(t => {
       const t0 = t.replace(/\s*\(\d{3}mm\)/, '');   // 1.2.2: 'E-ATX(277mm) 보드로…' 설명이 없으면 'E-ATX 보드로…' 설명
-      const d = ex.get(it.cat + '|' + kind + '|' + t + '|' + it.name) || ex.get(it.cat + '|' + kind + '|' + t) || ex.get(it.cat + '|' + kind + '|' + t0) || '';
+      const look = k => ex.get(it.cat + '|' + k + '|' + t + '|' + it.name) || ex.get(it.cat + '|' + k + '|' + t) || ex.get(it.cat + '|' + k + '|' + t0) || '';
+      const d = look(kind) || (kind === '이슈' ? look('감점') : '');
       return { t, d: d && d !== t ? d : '' };
     });
   }
@@ -1079,14 +1100,15 @@ const PCC = (() => {
   };
   const CAT_SHORT = { 'RAM': '램', '파워서플라이': '파워', 'CPU쿨러': '쿨러' };
   function buildVerdict(rows) {
-    const rs = rows.filter(r => r.it && r.it.cat !== '케이스').map(r => ({ it: r.it, v: scoreNum(r.it.rec) })).filter(x => x.v !== null);
+    const rs = noSubGpu(rows).filter(r => r.it && r.it.cat !== '케이스').map(r => ({ it: r.it, v: scoreNum(r.it.rec) })).filter(x => x.v !== null);
     if (!rs.length) return null;
     const avg = averageScores(rows).rec;
     const n = k => rs.filter(x => x.v === k).length, n0 = n(0), n2 = n(2), n4 = n(4);
     const gpu = rs.find(x => x.it.cat === '그래픽카드');
     const chip = gpu ? String(spec(gpu.it, '칩셋') || gpu.it.name) : '';
     const hiGpu = /(^|\D)50(70|80|90)(\D|$)|RX\s*9070/i.test(chip);
-    const dl = rs.filter(x => x.it.cat === 'SSD' && /HMB|없음/i.test(spec(x.it, '디램 스펙')));
+    const noDram = it => /HMB|없음/i.test(spec(it, '디램 스펙')) || ((it.allSpecs || []).find(([k]) => k === '디램') || [])[1] === '미탑재';   // 12/25: 디램 스펙이 '불명'이어도 분류가 디램리스면 디램리스로
+    const dl = rs.filter(x => x.it.cat === 'SSD' && noDram(x.it));
     const dlWeak = hiGpu && dl.length > 0;
     const goOk = (avg >= 6 && n0 === 0 && n2 === 0 && n4 <= 2) || (avg >= 7 && n0 === 0);
     const tier = goOk && !dlWeak ? 'go' : (goOk || (avg >= 5 && n0 === 0 && n2 <= 1)) ? 'ok' : 'change';
@@ -1336,9 +1358,11 @@ const PCC = (() => {
     const R = [];
     const add = (level, title, detail) => R.push({ level, title, detail: detail || '' });
     const one = cat => (rows.find(r => r.it && r.it.cat === cat) || {}).it;
-    const cpu = one('CPU'), mb = one('메인보드'), gpu = one('그래픽카드'), psu = one('파워서플라이'), cs = one('케이스'), cool = one('CPU쿨러');
+    const cpu = one('CPU'), mb = one('메인보드'), gpu = (mainGpu(rows) || {}).it, psu = one('파워서플라이'), cs = one('케이스'), cool = one('CPU쿨러');
     const ramRows = rows.filter(r => r.it && r.it.cat === 'RAM'), ramRow = ramRows[0], ram = ramRow && ramRow.it;   // 1.1.30: 램이 여러 줄이면 개수는 합쳐서, 규격·속도는 줄마다
     const ssds = rows.filter(r => r.it && r.it.cat === 'SSD').map(r => r.it);
+    // 12/25: 그래픽카드 여러 장 — 주 카드부터 한 장씩 펼친 목록
+    const gpuRows = rows.filter(r => r.it && r.it.cat === '그래픽카드'), gpus = gpuRows.slice().sort((a, b) => (b.it === gpu) - (a.it === gpu)).flatMap(r => Array(r.count || 1).fill(r.it));
 
     // CPU ↔ 메인보드 소켓
     if (cpu && mb) {
@@ -1467,6 +1491,28 @@ const PCC = (() => {
         }
       }
     }
+    // 12/25: 보조 그래픽카드 길이 + 그래픽카드 2장 슬롯 (슬롯 한 칸 = 20.32mm)
+    if (cs && gpus.length > 1) {
+      const max = mm(spec(cs, '그래픽카드 최대 길이')) || mm(spec(cs, '그래픽카드'));
+      for (const g of new Set(gpus.filter(x => x !== gpu))) { const len = mm(spec(g, '가로 길이')); if (len && max && len > max) add('bad', '보조 그래픽카드가 케이스에 안 들어감', `${gpuTag(g)} ${len}mm, 케이스 최대 ${max}mm`); }
+    }
+    if (mb && gpus.length > 1) {
+      const slots = gpuSlots(mb);
+      if (slots.length && gpus.length > slots.length) add('bad', '그래픽카드를 꽂을 슬롯이 부족함', `그래픽카드 ${gpus.length}개, 메인보드에 그래픽카드를 꽂을 수 있는 슬롯 ${slots.length}개`);
+      else if (slots.length && gpus.length === 2) {
+        const bw = x => 2 ** x.gen * x.lanes, first = slots.reduce((a, x) => (bw(x) > bw(a) ? x : a)), U = 20.32;
+        const t1 = mm(spec(gpus[0], '두께')) || 0, t2 = mm(spec(gpus[1], '두께')) || 0;
+        const rest = slots.filter(x => x !== first), fit = rest.filter(x => !x.pos || !first.pos || (x.pos > first.pos ? (x.pos - first.pos) * U >= t1 : (first.pos - x.pos) * U >= t2));
+        const at = (fit.length ? fit : rest).reduce((a, x) => (bw(x) > bw(a) ? x : a)), where = at.pos ? `${at.pos}번 슬롯` : '두 번째 슬롯';
+        if (!fit.length) add('warn', '그래픽카드 2장의 간격이 부족함', `주 그래픽카드 두께 ${t1}mm가 ${where}을 가려, 보조 그래픽카드를 꽂으려면 라이저 케이블 등이 필요할 수 있습니다.`);
+        else {
+          const cn = cs && !/^\s*수직/.test(spec(cs, 'PCIe 슬롯')) ? Number((String(spec(cs, 'PCIe 슬롯')).match(/^\s*(\d+)/) || [])[1] || 0) : 0, use = Math.max(1, Math.ceil(t2 / U - 0.1));
+          if (cn && at.pos && at.pos + use - 1 > cn) add('warn', '보조 그래픽카드가 케이스 슬롯 범위를 벗어남', `${where}부터 ${use}칸을 차지하는데 케이스 PCIe 슬롯은 ${cn}칸입니다. 아래쪽 파워 덮개·하단 팬과 닿을 수 있어 확인해 주세요.`);
+          const x8 = /^지원/.test(spec(mb, 'x8/x8 지원')) && at.gen === first.gen && at.lanes >= 8;
+          add('note', '그래픽카드 2장 구성', x8 ? `이 메인보드는 x8/x8을 지원해 두 장이 PCIe ${at.gen}.0 x8씩 나눠 동작합니다. (보조: ${where})` : `보조 그래픽카드는 ${where}에서 PCIe ${at.gen}.0 x${at.lanes} 속도로 동작합니다.`);
+        }
+      }
+    }
     // 케이스 ↔ 쿨러 (케이스 동봉 수랭은 이미 장착돼 있어 장착 검사 생략)
     if (cool && cs && cool.bundleOf === cs.name) add('ok', `케이스 동봉 수랭 쿨러 (미리 장착, 라디 장착 검사 생략)`);
     else if (cool) {
@@ -1591,15 +1637,36 @@ const PCC = (() => {
       if (pw && pc.ready) {
         const [mn, rc, sw] = pc.tiers, t = psuTier(pc, pw), rate = Math.round(pc.load / pw * 100);
         // 그래픽카드 칩셋 공식 권장 파워(5080 850W 등) 이상이면 빨간 경고 대신 주의 (12/7: 270K Plus + 5080 + 850W가 741W×1.15=852W로 '부족'이던 문제)
-        const gr = gpuPsuRec(gpu);
+        const gr = gpus.length > 1 ? null : gpuPsuRec(gpu);   // 공식 권장 파워는 한 장 기준
         if (t === 'low' && gr && pw >= gr.w) add('warn', '파워 용량 여유가 적음', `예상 최대 소비 ${pc.load}W, 파워 ${pw}W (부하율 약 ${rate}%) → ${gr.maker} 공식 권장(${gr.chip} ${gr.w}W${gr.est ? ' 추정' : ''})은 충족하지만, CPU와 그래픽카드를 동시에 최대로 쓰면 여유가 적습니다. 권장 ${rc.w}W`);
         else if (t === 'low') add('bad', '파워 용량 부족', `예상 최대 소비 ${pc.load}W → 최소 ${mn.w}W 이상 필요 (파워 ${pw}W)`);
         else if (t === 'min') add('warn', '파워 용량 여유가 적음', `예상 최대 소비 ${pc.load}W, 파워 ${pw}W (부하율 약 ${rate}%) → 사용은 가능하지만 권장 ${rc.w}W보다 작습니다.`);
         else add('ok', `파워 용량 ${t === 'sweet' ? '충분 · 스윗스팟' : '충분'} (예상 ${pc.load}W / ${pw}W, 부하율 약 ${rate}%)`);
       }
     }
+    // 12/25: 그래픽카드 여러 장 — 전력 큰 카드부터 12V-2x6 케이블을 쓰고, 모자라면 8핀 변환 젠더로, 8핀은 모두 더해서 비교
+    if (psu && gpus.length > 1) {
+      const wOf = g => firstW(spec(g, '소비 전력(최대 제한 전력)')) || 0, p8 = psuPcie(spec(psu, 'PCIe 8핀 케이블')), h = String(spec(psu, '12V-2x6 케이블') || '');
+      const none = /없음|별매/.test(h), hw = Number((h.match(/(\d{3})\s*W/) || [])[1] || 0), cnt = none ? 0 : Number((h.match(/(\d+)\s*개/) || [])[1] || 0), known = none || cnt > 0;
+      let left = cnt, need = 0, needH = 0; const adapt = [], weakH = [], how = [];
+      for (const g of gpus.slice().sort((a, b) => wOf(b) - wOf(a))) {
+        const port = spec(g, '전원 포트'), w = wOf(g), n8 = Number((port.match(/8핀\s*(\d+)\s*개/) || [])[1] || 0), nh = /12V-2x6|12VHPWR/i.test(port) ? Number((port.match(/12V[^,]*?(\d+)\s*개/) || [])[1] || 1) : 0;
+        if (nh) {
+          needH += nh;
+          if (!known || left >= nh) { left -= nh; if (hw && hw * nh < w) weakH.push(`${gpuTag(g)} ${w}W`); how.push(`${gpuTag(g)}: 12V-2x6 ${nh}개`); }
+          else { const k = Math.max(2, Math.ceil(w / 150)); need += k; adapt.push(gpuTag(g)); how.push(`${gpuTag(g)}: 변환 젠더(8핀 ${k}개)`); }
+        } else if (n8) { need += n8; how.push(`${gpuTag(g)}: 8핀 ${n8}개`); }
+      }
+      const det = how.join(' / ') + ` · 파워 12V-2x6 ${known ? cnt + '개' : '정보 미상'}, 8핀 ${p8.known ? p8.n + '개' : '정보 미상'}`;
+      if (p8.known && need > p8.n) add('bad', `그래픽카드 ${gpus.length}장 전원 케이블 부족`, det);
+      else if (weakH.length) add('warn', '12V-2x6 케이블 용량이 그래픽카드보다 낮음', `케이블 ${hw}W, ${weakH.join(', ')} · ${det}`);
+      else if (adapt.length) add('warn', `12V-2x6 케이블이 모자라 ${adapt.join(', ')}은(는) 변환 젠더 사용`, det);
+      else if ((needH && !known) || (need && !p8.known)) add('note', '그래픽카드 전원 케이블 정보 미상', det);
+      else if (need && p8.n - p8.y < need) add('note', `그래픽카드 ${gpus.length}장 전원 연결 가능 (Y자 케이블 사용)`, det);
+      else add('ok', `그래픽카드 ${gpus.length}장 전원 연결 가능 (${how.join(' / ')})`);
+    }
     // 파워 케이블: 그래픽카드 전원
-    if (psu && gpu) {
+    else if (psu && gpu) {
       const port = spec(gpu, '전원 포트'), gw = firstW(spec(gpu, '소비 전력(최대 제한 전력)')) || 0;
       const p8 = psuPcie(spec(psu, 'PCIe 8핀 케이블')), h = spec(psu, '12V-2x6 케이블');
       const need8 = Number((port.match(/8핀\s*(\d+)\s*개/) || [])[1] || 0);
@@ -1696,7 +1763,7 @@ const PCC = (() => {
       if (mb) {
         const heads = n(spec(mb, '팬헤더 수')), argbH = n(spec(mb, 'ARGB 헤더 수'));
         // 데이지체인 팬은 한 묶음(줄)당 헤더 1개, 아니면 팬마다 1개(1.1.26: N개 일체형은 한 세트당 1개) + CPU 쿨러 1개 + 수랭 펌프 1개
-        //   1.1.25: 무선 팬(리안리 UNI FAN Wireless 등)은 무선 컨트롤러로 연결해 메인보드 헤더를 쓰지 않음
+        //   무선 팬(리안리 UNI FAN Wireless 등)도 일부러 똑같이 셈: 수신기가 메인보드 4핀 팬 헤더로 전원을 받는 것이 기본 (SATA 분배 케이블은 선택). 1.1.25에서 뺐다가 되돌림
         const need = fanRows.reduce((a, r) => a + (/데이지체인/.test(spec(r.it, '부가기능')) ? (r.count || 1) : fanBundles(r)), 0) + (cool ? 1 : 0) + (radFans ? 1 : 0);
         if (heads && need > heads) {
           if (fanHub) add('note', `팬 헤더 ${heads}개보다 연결할 팬이 많음 (팬 허브 사용)`, `${hubOpt ? '팬 컨트롤러(허브)' : '케이스 팬 허브'}로 연결하면 됩니다. 필요 헤더 약 ${need}개 (CPU 쿨러·펌프 포함)`);
@@ -1730,7 +1797,8 @@ const PCC = (() => {
           let rp = (rows.find(r => r.it === cool) || {}).pos || '';
           if (!rp) {   // 라디 위치를 안 골랐으면 비어 있는 라디 자리 중 상단 → 전면 → 측면 → 하단 순으로 단다고 봄
             rp = ['상단', '전면', '측면', '하단'].find(p => !used[p] && (t => t && !/^\s*x\s*$/i.test(t) && (!rad.size || radFits(t, rad.size)))(String(spec(cs, p + ' 라디') || ''))) || '';
-            if (rp) radNote = `라디에이터는 ${rp}으로 가정하였습니다.`;   // 상단·전면·측면·하단 모두 받침 ㄴ → '으로' else loose += rad.fans;
+            if (rp) radNote = `라디에이터는 ${rp}으로 가정하였습니다.`;   // 상단·전면·측면·하단 모두 받침 ㄴ → '으로'
+            else loose += rad.fans;   // 달 만한 라디 자리를 못 찾으면 '위치 미정' 팬으로 셈
           }
           if (rp) put(rp, rad.fanSize, rad.fans);
         }
@@ -1841,7 +1909,7 @@ const PCC = (() => {
     [/전원\s*포트|커넥터|8핀|12v/i, /전원 포트|8핀|12V-2x6|SATA 전원|MOLEX/], [/클럭/, /클럭/], [/캐시/, /캐시/], [/코어|스레드/, /코어/],
     [/(?<![가-힣])다이(?![가-힣])/, /^다이$/], [/보증|(?<![a-z])a\/?s(?![a-z])/i, /보증|AS 기간/], [/컨트롤러/, /컨트롤러/], [/낸드/, /낸드/], [/디램|dram/i, /디램/],
     [/읽기|쓰기|속도/, /읽기|쓰기/], [/tbw|내구/i, /TBW/], [/slc/i, /SLC/], [/모듈러/, /모듈러/], [/콘덴서|커패시터/, /콘덴서/],
-    [/oem/i, /OEM/], [/인증|80\s*plus|사이버네틱스|cybenetics/i, /80PLUS|Cybenetics/], [/케이블/, /케이블|커넥터/], [/라디|수랭/, /라디/],
+    [/oem/i, /OEM/], [/인증|80\s*plus|효율|사이[버베]네틱스|cybenetics/i, /80PLUS|Cybenetics|효율/], [/(?<!저)소음(?!\s*(?:적|낮|없|이 적|이 낮))|데시벨/, /소음/], [/케이블/, /케이블|커넥터/], [/라디|수랭/, /라디/],
     [/(?<![가-힣])팬(?:\s*구성|\s*개수)?(?![가-힣])/, /팬/], [/사이즈|크기/, /사이즈|가로 길이|세로 길이|^규격$/], [/보드\s*규격|지원\s*규격|(?<![가-힣])규격(?![가-힣])|폼\s*팩터|form\s*factor/i, /보드 규격|^규격$/], [/확장|베이|하드/, /^확장$/],
     [/호스/, /호스/], [/주의/, /주의사항/], [/소켓/, /소켓/], [/칩셋/, /칩셋/], [/(?<![가-힣\d-])세대(?![가-힣])/, /^세대$/], [/(?<![가-힣a-z-])타입(?![가-힣])/i, /^타입$/]
   ];
@@ -1867,7 +1935,7 @@ const PCC = (() => {
   }
 
   function askSpec(db, query, cat) {
-    let q = ' ' + String(query || '') + ' ';
+    let q = ' ' + String(query || '').replace(/80\s*플러스/g, '80PLUS') + ' ';
     // 호환 질문: 부품 두 개 이상
     if (COMPAT_Q.test(q)) {
       const body = q.replace(COMPAT_Q, ' ').replace(/(되나요|돼|되|해|할까|하나요|한가요|은지|는지|인지)\s*$/g, ' ').replace(ASK_FILLER, ' ');
@@ -1882,6 +1950,7 @@ const PCC = (() => {
     for (const [re, key, label] of ASK_EXTRA) if (re.test(q)) { extras.push([key, label]); q = q.replace(re, ' '); }
     if (!pats.length && !extras.length) return null;
     let rest = q.replace(ASK_FILLER, ' ').replace(/\s+/g, ' ').trim();
+    if (!rest && search(db, query, cat).length) return null;   // 12/25: '80PLUS'·'모듈러'처럼 항목 말만 적었는데 그 말이 든 제품이 있으면 일반 검색으로
     let found = findPart(db, rest, cat);
     if (!found) return { kind: 'spec', rest, part: null };
     // 질문 말이 사실 제품 이름의 일부였던 경우(예: "B850M MAX GAMING WIFI"의 WIFI)는 이름으로 되돌림
@@ -2222,7 +2291,7 @@ const PCC = (() => {
   }
   function deriveSsd(it) {
     const cls = sv(it, '분류');
-    if (cls) putAfter(it, '분류', [['인터페이스', (cls.match(/PCIe\s*[\d.]+/i) || [''])[0].replace(/\s+/, ' ')], ['낸드 종류', (cls.match(/TLC|QLC|MLC/i) || [''])[0].toUpperCase()], ['디램', /탑재/.test(cls) ? '탑재' : /리스/.test(cls) ? '리스' : '']]);
+    if (cls) putAfter(it, '분류', [['인터페이스', (cls.match(/PCIe\s*[\d.]+/i) || [''])[0].replace(/\s+/, ' ')], ['낸드 종류', (cls.match(/TLC|QLC|MLC/i) || [''])[0].toUpperCase()], ['디램', /탑재/.test(cls) ? '탑재' : /리스/.test(cls) ? '미탑재' : '']]);
     const cc = ssdCapClass(sv(it, '용량'));
     putAfter(it, '용량', [['용량 급', cc ? cc.c : '']]);
     const ctl = sv(it, '컨트롤러');
@@ -2673,6 +2742,7 @@ const PCC = (() => {
       // 1.2.2: AS 기간(길수록)·12V-2x6 케이블(출력 W 클수록)도 가장 좋은 값 초록
       const extra = { 'AS 기간': v => { const t = String(v || ''), y = t.match(/(\d+(?:\.\d+)?)\s*년/), m = t.match(/(\d+)\s*개월/); return y ? Number(y[1]) : m ? Number(m[1]) / 12 : null; },
         '모듈러 여부': v => { const t = String(v || ''); return /풀/.test(t) ? 2 : /세미/.test(t) ? 1 : /일체|일반|논모듈러/.test(t) ? 0 : null; },   // 일반(일체형) < 세미 < 풀
+        '80PLUS 인증': v => { const r = rankOf('80PLUS 등급', String(v || '').replace(/\s/g, '')); return r >= 0 ? r : null; },   // 12/25
         'MOLEX 커넥터': v => { const m = String(v || '').match(/(\d+)/); return m ? Number(m[1]) : /없음|X/i.test(String(v)) ? 0 : null; },   // 12/24: 커넥터 수는 많을수록
         'SATA 전원 커넥터': v => { const m = String(v || '').match(/(\d+)/); return m ? Number(m[1]) : null; },
         '12V-2x6 케이블': v => { const t = String(v || ''); if (/없음|별매/.test(t)) return 0; const w = t.match(/(\d+)\s*W/i); return w ? Number(w[1]) : null; } }[h];
@@ -2690,6 +2760,6 @@ const PCC = (() => {
     for (let i = 0; i < 5; i++) { s = A[n % 62] + s; n = Math.floor(n / 62); }
     return s + A[h2 % 62];
   }
-  return { explainItems, buildVerdict, VERDICT, REC_GUIDE, recGuideOf, fanCount, fanUnits, fanBundles, fanUni, fanSize, caseFanSlots, caseFanPlaces, fanPosSplit, radInfo, FAN_POS, compareRows, partId, specPairsFor, ramCapText, SPEC_KEYS, BIOS_MARK, SHEET_ID, SUMMARY_TAB, PARTS, GPU_CHIP_ORDER, gpuChipRank, pkgSticks, sticksFor, FIELD_META, rankOf, ramCapView, coolerSocketOk, m2Heatsinks, laneClass, chipRank, LANE_ORDER, askSpec, averageScores, checkBuild, psuCalc, caseKeepOf, psuTier, psuWatt, gpuPsuRec, PSU_W, mbForm, isPkg, ramPack, PKG_STICKS, cpuSocket, radFits, psuEps, psuPcie, fetchAll, buildDb, search, parseCsv, num, matchText, matchLine, parseLine, looksLikePart, wordsToText };
+  return { mainGpu, gpuSlots, gpuTag, explainItems, buildVerdict, VERDICT, REC_GUIDE, recGuideOf, fanCount, fanUnits, fanBundles, fanUni, fanSize, caseFanSlots, caseFanPlaces, fanPosSplit, radInfo, FAN_POS, compareRows, partId, specPairsFor, ramCapText, SPEC_KEYS, BIOS_MARK, SHEET_ID, SUMMARY_TAB, PARTS, GPU_CHIP_ORDER, gpuChipRank, pkgSticks, sticksFor, FIELD_META, rankOf, ramCapView, coolerSocketOk, m2Heatsinks, laneClass, chipRank, LANE_ORDER, askSpec, averageScores, checkBuild, psuCalc, caseKeepOf, psuTier, psuWatt, gpuPsuRec, PSU_W, mbForm, isPkg, ramPack, PKG_STICKS, cpuSocket, radFits, psuEps, psuPcie, fetchAll, buildDb, search, parseCsv, num, matchText, matchLine, parseLine, looksLikePart, wordsToText };
 })();
 
