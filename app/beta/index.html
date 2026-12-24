@@ -11,37 +11,155 @@
   .boot h1 { font-size: 20px; color: #375623; margin: 0 0 8px; }
   .boot a { color: #375623; }
   .boot .err { color: #b42318; white-space: pre-wrap; }
+  /* ===== 베타 전용: 실행 환경 바꾸기 (12/24) ===== */
+  #envbtn { position: fixed; left: 12px; bottom: 12px; z-index: 2147483647; border: 1px solid #c9d1d9; background: #fff; color: #375623; border-radius: 999px; padding: 6px 12px; font: 600 12px/1 inherit; cursor: pointer; box-shadow: 0 2px 8px rgba(0,0,0,.15); }
+  #envbar { position: fixed; left: 0; right: 0; top: 0; z-index: 2147483647; background: #24292f; color: #fff; font-size: 12px; display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; padding: 6px 10px; box-sizing: border-box; word-break: keep-all; }
+  #envbar[hidden] { display: none; }
+  #envbar .grp { display: flex; gap: 3px; align-items: center; flex-wrap: wrap; }
+  #envbar .lb { color: #8c959f; margin-right: 2px; }
+  #envbar button { border: 1px solid #57606a; background: #2d333b; color: #e6edf3; border-radius: 6px; padding: 4px 8px; font: 12px/1.2 inherit; cursor: pointer; }
+  #envbar button.on { background: #e2efda; color: #24292f; border-color: #e2efda; font-weight: 700; }
+  #envbar input { width: 52px; border: 1px solid #57606a; background: #2d333b; color: #fff; border-radius: 6px; padding: 3px 5px; font: 12px inherit; }
+  #envbar .sp { flex: 1; }
+  #envbar .info { color: #8c959f; }
+  body.envframe { background: #d0d7de; overflow: auto !important; }
+  #stage { position: fixed; left: 0; right: 0; bottom: 0; overflow: auto; display: flex; justify-content: center; align-items: flex-start; padding: 16px 8px 24px; box-sizing: border-box; }
+  #stage .dev { background: #fff; border: 10px solid #1f2328; border-radius: 22px; box-shadow: 0 10px 30px rgba(0,0,0,.3); overflow: hidden; flex: none; }
+  #stage .dev.pc { border-width: 1px; border-radius: 6px; }
+  #stage iframe { display: block; border: 0; background: #fff; }
+  #stage .cap { position: absolute; }
 </style>
 </head>
 <body>
 <div class="boot" id="boot">
   <h1>완본체 부품 계산기 · 웹 베타</h1>
   <p id="msg">불러오는 중…</p>
-  <p>설치 없이 쓰는 웹 버전입니다. 완본체 판매 페이지에서 바로 읽으려면 <a href="https://greasyfork.org/ko/scripts/607272" target="_blank" rel="noopener">스크립트 설치</a>를 이용하세요.<br>
-  웹 버전에서는 사양표 이미지를 붙여넣거나(Ctrl+V) 올리고, 글자로 된 사양은 그대로 붙여넣으면 됩니다. 저장한 견적은 이 브라우저에만 저장됩니다.</p>
+  <!-- 12/24: 안내 문구는 금방 지나가서 계산기 빈 화면·저장한 견적 탭으로 옮김 -->
 </div>
 <script>
-// 스크립트 파일(script/pc-parts-calculator.user.js)을 그대로 불러와 실행 → 스크립트를 고치면 웹 버전도 같이 바뀜
-(async () => {
-  const msg = document.getElementById('msg');
-  const fail = e => { msg.className = 'err'; msg.textContent = '불러오지 못했습니다. 새로고침해 주세요.\n' + (e && e.message || e); };
-  const load = src => new Promise((ok, no) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => no(new Error(src)); document.head.append(s); });
-  try {
-    let v = '';
-    try { v = (await (await fetch('../../script/latest.json?t=' + Date.now(), { cache: 'no-store' })).json()).version || ''; } catch (e) {}
-    const code = await fetch('../../script/beta/pc-parts-calculator.beta.user.js?t=' + Date.now(), { cache: 'no-store' }).then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); });
-    // OCR 엔진은 처음 이미지를 읽을 때 불러옴 (1.1.30~). 예전 스크립트면 미리 불러옴
-    const OCR_JS = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
-    window.__pccLoadOcr = () => (window.Tesseract ? Promise.resolve() : (window.__pccOcrP = window.__pccOcrP || load(OCR_JS).catch(e => { window.__pccOcrP = null; throw e; })));
-    if (!/__pccLoadOcr/.test(code)) await window.__pccLoadOcr().catch(() => null);
-    const ver = (code.match(/@version\s+(\S+)/) || [])[1] || v;
-    window.GM_info = { script: { name: '완본체 부품 계산기 (웹 베타)', version: ver }, scriptHandler: 'web' };
-    const s = document.createElement('script');
-    s.dataset.pccSiteRun = '1';
-    s.textContent = code + '\n//# sourceURL=pc-parts-calculator.user.js';
-    document.body.append(s);
-    msg.textContent = '버전 ' + ver + ' · 계산기 창을 닫았다면 오른쪽 아래 버튼으로 다시 열 수 있습니다.';
-  } catch (e) { fail(e); }
+// 스크립트 파일(script/beta/pc-parts-calculator.beta.user.js)을 그대로 불러와 실행 → 스크립트를 고치면 웹 베타도 같이 바뀜
+// 12/24 베타 전용: 실행 환경 바꾸기 — 실행 방식(웹 버전 / 스크립트(판매 페이지 위 패널)) × 화면(PC / 폰 / 폴드 접힘·펼침 / 태블릿 / 직접 입력) × 터치
+//   기본(웹 · PC 전체)이면 지금처럼 이 페이지에서 바로 실행. 다른 환경은 같은 페이지를 ?frame=… 으로 iframe 안에 띄움 (저장한 견적·설정은 같은 브라우저 저장소라 함께 씀)
+(() => {
+  // 화면 크기(CSS px) = 기기 해상도 ÷ 배율 2.625(삼성 기본 화면 크기 기준 추정). 실제 값은 기기에서 이 페이지를 열면 환경 바 오른쪽 '이 기기'에 표시됨
+  //   폴드8 울트라: 메인 2504×2256(10:9) · 커버 2520×1080 / 폴드8: 메인 2448×1848(4:3) · 커버 1972×1248 (나무위키)
+  const DEVS = { pc: ['PC 전체', 0, 0], phone: ['폰', 390, 844], u_c: ['폴드8U 접힘', 411, 960], u_o: ['폴드8U 펼침', 859, 954], f_c: ['폴드8 접힘', 475, 751], f_o: ['폴드8 펼침', 933, 704], tab: ['태블릿', 820, 1180], custom: ['직접', 0, 0] };
+  const q = new URLSearchParams(location.search);
+  const inFrame = q.get('frame') === '1';
+  const KEY = 'pcc_beta_env';
+  const getEnv = () => { const e = getEnv0(); if (!DEVS[e.dev]) e.dev = 'pc'; return e; };
+  const getEnv0 = () => { try { return Object.assign({ mode: 'web', dev: 'pc', touch: 'auto', w: 600, h: 900, rot: false }, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) { return { mode: 'web', dev: 'pc', touch: 'auto', w: 600, h: 900, rot: false }; } };
+  const setEnv = e => { try { localStorage.setItem(KEY, JSON.stringify(e)); } catch (x) {} };
+  const isDefault = e => e.mode === 'web' && e.dev === 'pc' && e.touch !== 'on';
+  const touchOn = e => e.touch === 'on' || (e.touch === 'auto' && e.dev !== 'pc');
+
+  // ---- 스크립트 불러와 실행 ----
+  async function run(mode, touch) {
+    const msg = document.getElementById('msg') || { set className(v) {}, set textContent(v) { if (v && /불러오지/.test(v)) console.error(v); } };   // 스크립트 모드는 안내 문단이 없음
+    const fail = e => { msg.className = 'err'; msg.textContent = '불러오지 못했습니다. 새로고침해 주세요.\n' + (e && e.message || e); };
+    const load = src => new Promise((ok, no) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => no(new Error(src)); document.head.append(s); });
+    try {
+      let v = '';
+      try { v = (await (await fetch('../../script/latest.json?t=' + Date.now(), { cache: 'no-store' })).json()).version || ''; } catch (e) {}
+      let code = await fetch('../../script/beta/pc-parts-calculator.beta.user.js?t=' + Date.now(), { cache: 'no-store' }).then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); });
+      // OCR 엔진은 처음 이미지를 읽을 때 불러옴 (1.1.30~). 예전 스크립트면 미리 불러옴
+      const OCR_JS = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
+      window.__pccLoadOcr = () => (window.Tesseract ? Promise.resolve() : (window.__pccOcrP = window.__pccOcrP || load(OCR_JS).catch(e => { window.__pccOcrP = null; throw e; })));
+      if (!/__pccLoadOcr/.test(code)) await window.__pccLoadOcr().catch(() => null);
+      const ver = (code.match(/@version\s+(\S+)/) || [])[1] || v;
+      // 터치 흉내: 스크립트의 '(pointer: coarse)' 판단(CSS·JS 모두)을 참으로 바꿔 실행
+      if (touch) code = code.replace(/\(pointer: coarse\)/g, '(min-width: 0px)');
+      const s = document.createElement('script');
+      if (mode === 'script') {
+        // 스크립트(탬퍼몽키 등)처럼: 웹 버전 표시를 지우고, GM 함수 없이 실행 → 스크립트가 localStorage·fetch로 대신함
+        document.documentElement.removeAttribute('data-pcc-site');
+        window.GM_info = { script: { name: '완본체 부품 계산기 (베타)', version: ver }, scriptHandler: 'beta-sim' };
+      } else {
+        window.GM_info = { script: { name: '완본체 부품 계산기 (웹 베타)', version: ver }, scriptHandler: 'web' };
+        s.dataset.pccSiteRun = '1';
+      }
+      s.textContent = code + '\n//# sourceURL=pc-parts-calculator.user.js';
+      document.body.append(s);
+      msg.textContent = '버전 ' + ver + ' · 계산기 창을 닫았다면 오른쪽 아래 버튼으로 다시 열 수 있습니다.';
+    } catch (e) { fail(e); }
+  }
+
+  // ---- 스크립트 모드용 가짜 판매 페이지 (사양 글 + 사양 이미지) ----
+  function mockShop() {
+    const SPEC = ['CPU : AMD 라이젠7-6세대 9800X3D (그래니트 릿지)', '그래픽카드 : ASUS PRIME 지포스 RTX 5080 EVO OC D7 16GB', 'RAM : CORSAIR DDR5-5600 CL40 VENGEANCE 16GB*2',
+      'SSD : 키오시아 EXCERIA PRO G2 M.2 NVMe 1TB', '메인보드 : GIGABYTE B850 AORUS ELITE X3D', '파워 : CORSAIR RMx Series RM850x ATX3.1', '쿨러 : 잘만 ALPHA3 SE A36', '케이스 : NZXT S5 RGB DELUXE'];
+    document.getElementById('boot').remove();
+    document.body.style.background = '#fff';
+    const c = document.createElement('canvas'); c.width = 900; c.height = 60 + SPEC.length * 44;
+    const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.fillStyle = '#111'; g.font = 'bold 26px sans-serif'; g.fillText('제품 사양', 24, 40);
+    g.font = '24px sans-serif'; SPEC.forEach((t, i) => g.fillText(t, 24, 90 + i * 44));
+    const wrap = document.createElement('div');
+    wrap.style.cssText = 'max-width:960px;margin:0 auto;padding:16px;font-size:14px;line-height:1.6;word-break:keep-all';
+    wrap.innerHTML = '<div style="background:#f6f8fa;border:1px dashed #8c959f;border-radius:8px;padding:8px 12px;color:#57606a;font-size:12px;margin-bottom:12px">베타 시험용 가짜 판매 페이지입니다 (스크립트 모드). 오른쪽 아래 버튼이나 단축키로 계산기를 여세요.</div>' +
+      '<h2 style="margin:0 0 6px">[테스트몰] 9800X3D · RTX 5080 게이밍 완본체</h2><div style="font-size:22px;font-weight:700;color:#cf222e;margin-bottom:12px">5,990,000원</div>' +
+      '<h3>사양 (글자)</h3><pre style="white-space:pre-wrap;background:#f6f8fa;padding:10px;border-radius:6px">' + SPEC.join('\n') + '</pre><h3>사양 (이미지)</h3>';
+    const img = new Image(); img.src = c.toDataURL('image/png'); img.alt = '사양 이미지'; img.style.cssText = 'max-width:100%;border:1px solid #d0d7de';
+    wrap.append(img, Object.assign(document.createElement('div'), { style: 'height:1200px' }));
+    document.body.append(wrap);
+  }
+
+  if (inFrame) {
+    const mode = q.get('mode') === 'script' ? 'script' : 'web', touch = q.get('touch') === '1';
+    if (mode === 'script') mockShop();
+    run(mode, touch);
+    return;
+  }
+
+  const env = getEnv();
+  // ---- 환경 바 ----
+  const bar = document.createElement('div'); bar.id = 'envbar'; bar.hidden = true;
+  const btn = document.createElement('button'); btn.id = 'envbtn'; btn.textContent = '환경: ' + (env.mode === 'script' ? '스크립트' : '웹') + ' · ' + DEVS[env.dev][0];
+  btn.title = '베타 전용: 스크립트·모바일·폴드 등 실행 환경 바꾸기';
+  const mk = (t, on, fn, title) => { const b = document.createElement('button'); b.textContent = t; if (on) b.className = 'on'; if (title) b.title = title; b.onclick = fn; return b; };
+  const apply = e => { setEnv(e); location.reload(); };
+  function drawBar() {
+    const e = getEnv(); bar.replaceChildren();
+    const g1 = document.createElement('div'); g1.className = 'grp'; g1.append(Object.assign(document.createElement('span'), { className: 'lb', textContent: '실행' }),
+      mk('웹 버전', e.mode === 'web', () => apply({ ...e, mode: 'web' })), mk('스크립트', e.mode === 'script', () => apply({ ...e, mode: 'script' }), '판매 페이지 위에 뜨는 유저스크립트 패널처럼 (가짜 판매 페이지)'));
+    const g2 = document.createElement('div'); g2.className = 'grp'; g2.append(Object.assign(document.createElement('span'), { className: 'lb', textContent: '화면' }));
+    Object.entries(DEVS).forEach(([k, [t, w, h]]) => g2.append(mk(t + (w ? ` ${w}` : ''), e.dev === k, () => apply({ ...e, dev: k }), w ? `${w} × ${h}` : '')));
+    if (e.dev === 'custom') {
+      const iw = Object.assign(document.createElement('input'), { type: 'number', value: e.w, title: '가로' }), ih = Object.assign(document.createElement('input'), { type: 'number', value: e.h, title: '세로' });
+      g2.append(iw, '×', ih, mk('적용', false, () => apply({ ...e, w: +iw.value || 600, h: +ih.value || 900 })));
+    }
+    if (e.dev !== 'pc') g2.append(mk('↻ 회전', e.rot, () => apply({ ...e, rot: !e.rot })));
+    const g3 = document.createElement('div'); g3.className = 'grp'; g3.append(Object.assign(document.createElement('span'), { className: 'lb', textContent: '터치' }),
+      ...[['auto', '자동'], ['on', '켬'], ['off', '끔']].map(([k, t]) => mk(t, e.touch === k, () => apply({ ...e, touch: k }), k === 'auto' ? 'PC 전체가 아니면 터치로' : '')));
+    const info = Object.assign(document.createElement('span'), { className: 'info' });
+    const me = Object.assign(document.createElement('span'), { className: 'info', textContent: `이 기기: ${innerWidth}×${innerHeight} (배율 ${Math.round(devicePixelRatio * 100) / 100})`, title: '지금 이 브라우저 창의 CSS 크기 — 실제 폰·폴드에서 열어 보고 프리셋과 비교' });
+    if (!isDefault(e)) { const [w, h] = size(e); info.textContent = (w ? `${w}×${h}` : '창 전체') + (touchOn(e) ? ' · 터치' : '') + ' · 견적·설정은 웹 버전과 같은 저장소'; }
+    bar.append(g1, g2, g3, info, Object.assign(document.createElement('span'), { className: 'sp' }), me,
+      mk('기본으로', false, () => apply({ mode: 'web', dev: 'pc', touch: 'auto', w: e.w, h: e.h, rot: false }), '웹 · PC 전체'),
+      ...(isDefault(e) ? [mk('닫기', false, () => { bar.hidden = true; btn.hidden = false; })] : [mk('다시 불러오기', false, () => { const f = document.querySelector('#stage iframe'); if (f) f.contentWindow.location.reload(); })]));
+  }
+  function size(e) {
+    let [, w, h] = DEVS[e.dev]; if (e.dev === 'custom') { w = e.w; h = e.h; }
+    return e.rot && w ? [h, w] : [w, h];
+  }
+  btn.onclick = () => { drawBar(); bar.hidden = false; btn.hidden = true; };
+  document.body.append(bar, btn);
+
+  // 기본 환경: 계산기 창(z-index 최대)이 나중에 붙어 환경 버튼을 덮으므로, 창이 생기면 버튼·바를 그 뒤로 다시 붙임
+  if (isDefault(env)) { run('web', false); const t = setInterval(() => { if (document.getElementById('pcc-host')) { clearInterval(t); document.body.append(bar, btn); } }, 300); setTimeout(() => clearInterval(t), 20000); return; }
+
+  // ---- 기본이 아닌 환경: 위에 환경 바, 아래에 기기 크기 iframe ----
+  document.getElementById('boot').remove();
+  document.body.classList.add('envframe');
+  drawBar(); bar.hidden = false; btn.hidden = true;
+  const [w, h] = size(env);
+  const stage = document.createElement('div'); stage.id = 'stage';
+  const dev = document.createElement('div'); dev.className = 'dev' + (w ? '' : ' pc');
+  const f = document.createElement('iframe');
+  f.src = location.pathname + '?frame=1&mode=' + env.mode + (touchOn(env) ? '&touch=1' : '') + '&t=' + Date.now();
+  const fit = () => { stage.style.top = bar.offsetHeight + 'px'; if (!w) { f.style.width = (innerWidth - 18) + 'px'; f.style.height = (innerHeight - bar.offsetHeight - 42) + 'px'; } };
+  if (w) { f.style.width = w + 'px'; f.style.height = h + 'px'; }
+  dev.append(f); stage.append(dev); document.body.append(stage);
+  fit(); addEventListener('resize', fit);
 })();
 </script>
 </body>

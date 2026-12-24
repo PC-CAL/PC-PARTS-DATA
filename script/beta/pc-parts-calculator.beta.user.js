@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기 (베타)
 // @namespace    https://github.com/PC-CAL/PC-PARTS-DATA/beta
-// @version      1.3.0.0
+// @version      1.3.0.1
 // @updateURL    https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @downloadURL  https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
@@ -5929,7 +5929,7 @@ const PCC = (() => {
     if (!state.pick.length) delBtn.disabled = true;
     controls.replaceChildren(el('div', { class: 'btnrow', style: 'align-items:center' }, cmpBtn, delBtn,
       el('span', { class: 'hint', text: state.pick.length > 4 ? '비교는 4개까지입니다. 삭제는 고른 만큼 한 번에 지울 수 있습니다.' : '2~4개를 골라 비교합니다. 가격은 지금 데이터로 다시 계산합니다.' })));
-    if (!list.length) { body.append(el('div', { class: 'msg', text: '저장한 견적이 없습니다.\n계산기 탭에서 부품을 찾은 뒤 "견적 저장"을 누르면 여기에 모입니다.' })); return; }
+    if (!list.length) { body.append(el('div', { class: 'msg', text: '저장한 견적이 없습니다.\n계산기 탭에서 부품을 찾은 뒤 "견적 저장"을 누르면 여기에 모입니다.' + (__pccSiteRun ? '\n저장한 견적은 이 브라우저에만 저장됩니다.' : '') })); return; }
     list.forEach(s => {
       const st = buildStats(s.build);
       const chk = el('input', { type: 'checkbox' }); chk.checked = state.pick.includes(s.id);
@@ -6244,6 +6244,10 @@ const PCC = (() => {
 
     if (!build.rows.length && !build.misses.length) {
       body.append(el('div', { class: 'msg', text: '사양을 붙여넣고 "부품 찾기"를 누르면 견적표가 만들어집니다. 잘못 찾은 부품은 줄마다 다른 후보로 바꿀 수 있습니다.' }));
+      // 12/24: 웹 버전 로딩 화면에 있던 안내(금방 지나가 못 읽던 것)를 빈 계산기 안내로 옮김
+      if (__pccSiteRun) body.append(el('div', { class: 'msg', style: 'padding-top:0' },
+        el('div', { text: '사양표 이미지는 붙여넣거나(Ctrl+V) "이미지 파일"로 올리고, 글자로 된 사양은 그대로 붙여넣으면 됩니다.' }),
+        el('div', {}, '완본체 판매 페이지에서 바로 읽으려면 ', el('a', { href: UPDATE_URL, target: '_blank', rel: 'noopener', style: 'color:#375623;font-weight:600', text: '스크립트 설치' }), '를 이용하세요.')));
       return;
     }
     build.rows.forEach((row, idx) => body.append(renderPart(row, idx)));
