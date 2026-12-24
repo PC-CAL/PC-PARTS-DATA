@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기 (베타)
 // @namespace    https://github.com/PC-CAL/PC-PARTS-DATA/beta
-// @version      1.3.0.11
+// @version      1.3.0.12
 // @updateURL    https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @downloadURL  https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
@@ -3654,6 +3654,9 @@ const PCC = (() => {
       .part .top > .tag { grid-column: 2; grid-row: 1; justify-self: start; }
       .part .top .x { grid-column: 3; grid-row: 1; justify-self: end; }
       .part .top select.cand { grid-column: 1 / -1; grid-row: 2; }
+      /* 12/24: 부품 하나 = 상자 하나 (두 줄 배치로 길어진 부품끼리 확실히 구분) */
+      .part, .miss { margin: 6px 6px 0; border: 1px solid #dfe3e8; border-radius: var(--r-md); }
+      .part + :not(.part):not(.miss), .miss + :not(.part):not(.miss) { margin-top: 6px; }
     }
     /* 휴대폰 (좁은 화면·터치) */
     @media (max-width: 600px), (pointer: coarse) {
