@@ -67,8 +67,27 @@ jobs:
     env:
       TZ: Asia/Seoul
       ATTEMPT: ${{ github.event.inputs.attempt || '1' }}-${{ matrix.slot }}
+      TS_KEY: ${{ secrets.TS_AUTHKEY }}
+      TS_EXIT: ${{ vars.TS_EXIT_NODE }}
     steps:
       - uses: actions/checkout@v4
+
+      # 12/24: 다나와가 클라우드(Azure·AWS) 주소를 막아서 — 1번 러너만 집 태블릿(Tailscale 출구 노드)을 거쳐 접속
+      #   TS_AUTHKEY 시크릿 + TS_EXIT_NODE 변수가 있을 때만. 없거나 연결이 안 되면 지금처럼 클라우드 주소로 시도
+      - name: 집 출구(Tailscale) 연결
+        if: matrix.slot == 1 && env.TS_KEY != '' && env.TS_EXIT != ''
+        continue-on-error: true
+        uses: tailscale/github-action@v3
+        with:
+          authkey: ${{ secrets.TS_AUTHKEY }}
+          args: --exit-node=${{ vars.TS_EXIT_NODE }}
+
+      - name: 출구 확인
+        if: matrix.slot == 1 && env.TS_KEY != '' && env.TS_EXIT != ''
+        continue-on-error: true
+        run: |
+          tailscale status 2>/dev/null | head -5 || true
+          echo "바깥에서 보이는 주소: $(curl -s --max-time 15 https://api.ipify.org || echo 확인 실패)"
 
       - uses: actions/setup-python@v5
         with:
