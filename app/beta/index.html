@@ -163,7 +163,19 @@
   const dev = document.createElement('div'); dev.className = 'dev' + (w ? '' : ' pc');
   const f = document.createElement('iframe');
   f.src = location.pathname + '?frame=1&mode=' + env.mode + (touchOn(env) ? '&touch=1' : '') + (env.spanel === 'side' ? '&spanel=side' : '') + '&t=' + Date.now();
-  const fit = () => { stage.style.top = bar.offsetHeight + 'px'; if (!w) { f.style.width = (innerWidth - 18) + 'px'; f.style.height = (innerHeight - bar.offsetHeight - 42) + 'px'; } };
+  // 12/24: 기기 틀이 창보다 크면(실제 폰·폴드에서 열 때 등) 창에 맞게 줄여 보여 줌 — 안 그러면 오른쪽 아래 계산기 버튼이 화면 밖으로 나감
+  const fit = () => {
+    stage.style.top = bar.offsetHeight + 'px';
+    if (!w) { f.style.width = (innerWidth - 18) + 'px'; f.style.height = (innerHeight - bar.offsetHeight - 42) + 'px'; return; }
+    const availW = innerWidth - 16, availH = innerHeight - bar.offsetHeight - 24, bw = w + 20, bh = h + 20;
+    const k = Math.min(1, availW / bw, availH / bh);
+    dev.style.transform = k < 1 ? `scale(${k})` : ''; dev.style.transformOrigin = 'top center';
+    dev.style.marginBottom = k < 1 ? `${-(bh * (1 - k))}px` : '';
+    stage.style.overflow = k < 1 ? 'hidden' : 'auto';
+    stage.style.paddingTop = k < 1 ? '8px' : '';
+    info2.textContent = k < 1 ? ` · ${Math.round(k * 100)}%로 줄여 표시` : '';
+  };
+  const info2 = document.createElement('span'); info2.className = 'info'; (bar.querySelector('.info') || bar).append(info2);
   if (w) { f.style.width = w + 'px'; f.style.height = h + 'px'; }
   dev.append(f); stage.append(dev); document.body.append(stage);
   fit(); addEventListener('resize', fit);
