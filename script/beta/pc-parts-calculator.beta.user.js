@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기 (베타)
 // @namespace    https://github.com/PC-CAL/PC-PARTS-DATA/beta
-// @version      1.3.0.8
+// @version      1.3.0.9
 // @updateURL    https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @downloadURL  https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
@@ -3634,6 +3634,13 @@ const PCC = (() => {
     .expgrid .tblmenu .tmft { grid-column: 1 / -1; margin: 0; }
     .seg.sm button { padding: 3px 12px; font-size: var(--fs-sm); }
     .expgrid .expkey { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }   /* 이미지·링크 공유는 둘째 줄 2칸 */
+    /* 12/24 비교 추가 모드 */
+    .cmpbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0 0 8px; padding: 6px 8px 6px 12px; background: #eef6ea; border: 1px solid #b7cfa6; border-radius: var(--r-md); font-size: var(--fs-md); }
+    .cmpbar .cmpt { flex: 1 1 auto; min-width: 0; font-weight: 600; color: #2d5016; }
+    .cmpbar .cmpn { flex: none; margin-left: auto; }
+    .catgrid .chip.lock { opacity: .4; cursor: not-allowed; }
+    .item .qadd.cmpadd { color: #375623; border-color: #8fb07a; font-weight: 600; } .qadd.cmpadd.done, .btn.cmpadd.done { background: #375623; border-color: #375623; color: #fff; }
+    .cmpfind { flex: none; }
     /* 휴대폰 (좁은 화면·터치) */
     @media (max-width: 600px), (pointer: coarse) {
       .panel, .panel.wide { left: 0; width: auto; max-width: none; height: 100dvh; box-shadow: none; font-size: 14px; }
@@ -3922,7 +3929,53 @@ const PCC = (() => {
     return it.cat !== '케이스' && (it.perf || it.rec) ? el('span', { class: 'scorebox' },
       el('span', { class: 'sc ' + lv(it.perf), text: '성능 ' + (it.perf || '-') }), el('span', { class: 'sc ' + lv(it.rec), text: '추천 ' + (it.rec || '-') })) : null;
   };
+  // ----- 12/24 비교 추가 모드: 부품 비교 탭 '+ 비교할 부품 찾기' → 부품 검색 탭을 비교 담기 전용으로 -----
+  //   일반 검색 상태(검색어·분류·조건·정렬·가격)는 들어갈 때 따로 보관하고 나올 때 되돌림
+  //   분류: 비교에 담긴 부품이 있으면 마지막에 담은 부품의 분류로 고정, 비어 있으면 '전체' → 첫 부품을 담는 순간 그 분류로 고정
+  const CMP_SNAP = ['query', 'cat', 'filters', 'fEdit', 'fPop', 'fQ', 'sort', 'minPrice', 'maxPrice', 'onlyPriced', 'side', 'selected'];
+  const cmpLockCat = () => { const l = loadPartCmp().map(k => byKey.get(k)).filter(Boolean); return l.length ? l[l.length - 1].cat : null; };
+  function enterCmpMode() {
+    const snap = {}; CMP_SNAP.forEach(k => { snap[k] = state[k]; });
+    state.cmpMode = { snap, free: false };
+    Object.assign(state, { query: '', cat: cmpLockCat() || '전체', filters: [], fEdit: null, fPop: false, fQ: '', sort: 'auto', minPrice: '', maxPrice: '', side: null, selected: null, mode: 'search' });
+    if (searchInput) searchInput.value = '';
+    render();
+  }
+  function exitCmpMode() {
+    if (!state.cmpMode) return;
+    const snap = state.cmpMode.snap; state.cmpMode = null;
+    Object.assign(state, snap);
+    if (searchInput) searchInput.value = state.query || '';
+  }
+  // 담기·빼기 뒤 화면 갱신: 목록을 다시 그리지 않고 버튼·배너 숫자만 바꿈 (스크롤 위치 유지). 첫 부품이면 분류 고정을 위해 다시 그림
+  function cmpToggle(it) {
+    const before = loadPartCmp(), had = before.includes(keyOf(it));
+    togglePartCmp(it);
+    const after = loadPartCmp(), dropped = before.filter(k => !after.includes(k) && k !== keyOf(it)).map(k => byKey.get(k)).filter(Boolean);
+    showToast(had ? '비교표에서 뺐습니다.' : dropped.length ? `비교표는 최대 ${PCMP_MAX}개라 먼저 담은 ${dropped[0].name}을(를) 뺐습니다.` : `비교표에 담았습니다 (${after.length}개)`, dropped.length ? 2600 : 1500);
+    if (state.cmpMode && !state.cmpMode.free && !had && before.length === 0 && state.cat !== it.cat) { state.cat = it.cat; state.filters = []; state.fEdit = null; state.fPop = false; render(); return; }
+    refreshCmpUI();
+  }
+  function cmpBtn(it, big) {
+    const on = inPartCmp(it);
+    return el('button', { class: (big ? 'btn ghost' : 'qadd') + ' cmpadd' + (on ? ' done' : ''), 'data-ck': keyOf(it), title: on ? '비교표에 담겨 있습니다. 누르면 뺍니다.' : '비교표에 담기',
+      text: on ? '담김 ✓' : (big ? '+ 비교에 담기' : '+ 비교'), onclick: e => { e.stopPropagation(); cmpToggle(it); } });
+  }
+  function refreshCmpUI() {
+    const l = loadPartCmp();
+    root.querySelectorAll('.cmpadd[data-ck]').forEach(b => { const on = l.includes(b.dataset.ck), big = b.classList.contains('btn');
+      b.classList.toggle('done', on); b.textContent = on ? '담김 ✓' : (big ? '+ 비교에 담기' : '+ 비교'); b.title = on ? '비교표에 담겨 있습니다. 누르면 뺍니다.' : '비교표에 담기'; });
+    const n = root.querySelector('.cmpbar .cmpn'); if (n) n.textContent = `비교표 보기 (현재 ${l.length}개)`;
+  }
+  function cmpBar() {
+    const lock = !state.cmpMode.free && state.cat !== '전체' ? state.cat : '';
+    return el('div', { class: 'cmpbar' },
+      el('span', { class: 'cmpt', text: `비교표에 추가할 ${lock || '부품'} 선택 중` }),
+      lock ? el('button', { class: 'linkbtn cmpfree', title: '분류 고정을 풀고 다른 분류도 비교표에 담기', text: '다른 분류', onclick: () => { state.cmpMode.free = true; render(); } }) : null,
+      el('button', { class: 'btn sm cmpn', text: `비교표 보기 (현재 ${loadPartCmp().length}개)`, onclick: () => { exitCmpMode(); state.mode = 'parts'; render(); } }));
+  }
   function quickAdd(it) {
+    if (state.cmpMode) return cmpBtn(it);
     return el('button', { class: 'qadd', title: '견적에 담기 / 비교에 담기 고르기', onclick: e => {
       e.stopPropagation();
       const host = e.currentTarget.parentNode, old = root.querySelector('.qmenu');
@@ -5131,7 +5184,7 @@ const PCC = (() => {
     else if (t.dataset.act === 'settings') openSettings();
     else if (t.dataset.act === 'sheet') window.open('https://docs.google.com/spreadsheets/d/' + PCC.SHEET_ID + '/copy', '_blank', 'noopener');   // 사본 만들기 화면으로 (편집 권한 요청 방지)
     else if (t.dataset.act === 'back') { state.selected = null; render(); }
-    else if (t.dataset.mode) { state.mode = t.dataset.mode; state.selected = null; state.specView = false; state.buildSide = null; render(); }
+    else if (t.dataset.mode) { if (state.cmpMode && t.dataset.mode !== 'search') exitCmpMode(); state.mode = t.dataset.mode; state.selected = null; state.specView = false; state.buildSide = null; render(); }
     else if (t.dataset.cat) { if (state.cat !== t.dataset.cat) { state.filters = []; state.fEdit = null; state.fPop = false; } state.cat = t.dataset.cat; state.selected = null; render(); }
     else if (t.dataset.idx !== undefined) {
       const it = currentResults[Number(t.dataset.idx)];
@@ -5279,7 +5332,10 @@ const PCC = (() => {
     clr.hidden = !searchInput.value;
     if (!searchInput._clr) { searchInput._clr = true; searchInput.addEventListener('input', () => { const b = root.querySelector('.sclear'); if (b) b.hidden = !searchInput.value; }); }
     const sbox = el('div', { class: 'sbox' }, el('span', { class: 'sicon', text: '⌕' }), searchInput, clr);
-    const chips = el('div', { class: 'chips catgrid' }, CATS.map(c => el('button', { class: 'chip' + (c === state.cat ? ' on' : ''), 'data-cat': c, text: c })));
+    const lockCat = state.cmpMode && !state.cmpMode.free && state.cat !== '전체' ? state.cat : null;   // 12/24 비교 추가 모드: 고정된 분류 말고는 잠금
+    const chips = el('div', { class: 'chips catgrid' + (lockCat ? ' locked' : '') }, CATS.map(c => lockCat && c !== lockCat
+      ? el('button', { class: 'chip lock', disabled: true, title: `비교표에 ${lockCat}를 담는 중이라 다른 분류는 잠겨 있습니다`, text: c })
+      : el('button', { class: 'chip' + (c === state.cat ? ' on' : ''), 'data-cat': c, text: c })));
     // 정렬·가격 조건 (추천 목록)
     const sortSel = el('select', { class: 'sortsel' }, [['auto', String(state.query || '').trim() ? '관련순' : '기본 (추천 점수순)'],   // 12/24: 검색어 없을 때 목록 머리말(추천 점수순)과 맞춤
        ['rec', '추천 점수순'], ['perf', '성능 점수순'], ['price', '낮은 가격순']]
@@ -5294,7 +5350,7 @@ const PCC = (() => {
     onlyChk.addEventListener('change', () => { state.onlyPriced = onlyChk.checked; renderSearchResults(); });
     // 1.1.31: 필터는 왼쪽, 정렬은 오른쪽 끝
     const opts = el('div', { class: 'sopts' }, el('div', { class: 'sleft' }, maxIn, el('label', { class: 'hint' }, onlyChk, '판매 중인 제품만')), sortSel);
-    controls.replaceChildren(sbox, chips, opts, state.cat !== '전체' ? renderFilters() : '');
+    controls.replaceChildren(state.cmpMode ? cmpBar() : '', sbox, chips, opts, state.cat !== '전체' ? renderFilters() : '');
     renderSearchResults();
     // 1.2.0: 검색창 커서는 탭에 처음 들어올 때만 (분류·필터·정렬을 바꿀 때마다 커서를 주면 휴대폰 키보드가 매번 올라옴), 터치 화면은 처음에도 안 줌
     if (!searchShown) { searchShown = true; let touch = false; try { touch = matchMedia('(pointer: coarse)').matches; } catch (e) { } if (!touch) setTimeout(() => searchInput.focus(), 0); }
@@ -5889,7 +5945,8 @@ const PCC = (() => {
     state.pcmpDiff = state.pcmpDiff || false;
     const chk = el('input', { type: 'checkbox', style: 'accent-color:#375623;width:15px;height:15px;margin:0' }); chk.checked = state.pcmpDiff;
     chk.addEventListener('change', () => { state.pcmpDiff = chk.checked; render(); });
-    controls.replaceChildren(partPicker(items), el('div', { class: 'btnrow aic' },
+    controls.replaceChildren(el('div', { class: 'btnrow aic' }, el('button', { class: 'btn cmpfind', text: '+ 비교할 부품 찾기', title: '부품 검색 탭에서 비교표에 담을 부품 고르기', onclick: enterCmpMode })),   // 12/24: 검색 줄 대신 부품 검색 탭의 비교 추가 모드로
+      el('div', { class: 'btnrow aic' },
       items.length ? el('button', { class: 'btn ghost sm', text: '모두 빼기', onclick: () => { GM_setValue(PCMP_KEY, []); render(); } }) : null,
       items.length > 1 ? el('button', { class: 'btn sm', text: '비교표 복사', onclick: () => { const ts = [...body.querySelectorAll('table.cmp')]; const cl = ts.map(t => { const c = t.cloneNode(true); c.querySelectorAll('button').forEach(b => b.remove()); return c; });   // 1.1.30: '견적에 담기' 버튼 글자 빼기
         copyText(cl.map(t => [...t.rows].map(r => [...r.cells].map(c => c.textContent.trim()).join('\t')).join('\n')).join('\n\n'), cl.map(t => t.outerHTML).join('<br>')); showToast('비교표를 복사했습니다.', 1800); } }) : null,
@@ -5899,7 +5956,7 @@ const PCC = (() => {
       items.length > 1 ? el('label', { class: 'difflbl' }, chk, '다른 항목만') : null,   // 1.1.31: 일반 글자색
       el('span', { class: 'hint', text: '초록색: 등급·점수·가격이 가장 좋은 값 · 노란 표시: 제품마다 다른 항목 (가점·감점·이슈는 다른 항목만)' })));
     if (items.length < 2) {
-      body.append(el('div', { class: 'msg', text: (items.length ? `지금 ${items.length}개를 담았습니다. ` : '') + '위 검색창에서 부품을 찾아 "비교에 담기"를 누르세요. 2개 이상 담으면 스펙을 나란히 비교합니다. (최대 ' + PCMP_MAX + '개)' }));
+      body.append(el('div', { class: 'msg', text: (items.length ? `지금 ${items.length}개를 담았습니다. ` : '') + '"+ 비교할 부품 찾기"를 눌러 부품을 고르세요. 부품 검색 탭 목록의 "담기 ▾"나 부품 상세에서도 담을 수 있습니다.\n2개 이상 담으면 스펙을 나란히 비교합니다. (최대 ' + PCMP_MAX + '개)' }));
       if (items.length) body.append(el('div', { class: 'cmpwrap' }, partCmpTable(items, false)));
       return;
     }
@@ -6826,7 +6883,7 @@ const PCC = (() => {
       el('div', {}, el('span', { class: 'cat', text: it.cat })), el('h2', { text: it.name }));
     const mainBtns = el('div', { class: 'btnrow dmain' },
       el('button', { class: 'btn', text: '견적에 담기', onclick: () => addToBuild(it) }),
-      el('button', { class: 'btn ghost', text: inPartCmp(it) ? '비교에서 빼기' : '비교에 담기', onclick: e => { togglePartCmp(it); e.target.textContent = inPartCmp(it) ? '비교에서 빼기' : '비교에 담기'; showToast(inPartCmp(it) ? `부품 비교에 담았습니다 (${loadPartCmp().length}개)` : '부품 비교에서 뺐습니다.', 1500); } }));
+      state.cmpMode ? cmpBtn(it, true) : el('button', { class: 'btn ghost', text: inPartCmp(it) ? '비교에서 빼기' : '비교에 담기', onclick: e => { togglePartCmp(it); e.target.textContent = inPartCmp(it) ? '비교에서 빼기' : '비교에 담기'; showToast(inPartCmp(it) ? `부품 비교에 담았습니다 (${loadPartCmp().length}개)` : '부품 비교에서 뺐습니다.', 1500); } }));
     const onePrice = it.cat !== 'RAM' && it.prices.length === 1;
     // 1.1.31: '다나와 최저가'를 누르면 다나와로 (링크가 없으면 다나와 검색)
     const dnUrl = /^https:\/\//.test(it.link) ? it.link : 'https://search.danawa.com/dsearch.php?query=' + encodeURIComponent(it.name);
