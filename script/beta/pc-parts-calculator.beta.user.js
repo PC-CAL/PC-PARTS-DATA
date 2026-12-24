@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기 (베타)
 // @namespace    https://github.com/PC-CAL/PC-PARTS-DATA/beta
-// @version      1.4.0.1
+// @version      1.4.0.2
 // @updateURL    https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @downloadURL  https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
@@ -3599,6 +3599,7 @@ const PCC = (() => {
     /* 12/24: 호환성 항목 등급별 바탕 통일 — 참고=연파랑+파란 i, 주의=연노랑+!, 문제=연빨강+✗ (전역 .note 스타일이 섞이지 않게 다시 정의) */
     .compat .ci.note, .compat .ci.warn, .compat .ci.bad { border-radius: var(--r-sm); padding: 6px 10px 6px 8px; margin: 4px 0; white-space: normal; line-height: normal; }
     .compat .ci.note { background: #f1f8ff; border: 1px solid #c8e1ff; } .compat .ci.warn { background: #fff8e6; border: 1px solid #f2d48a; } .compat .ci.bad { background: #fff5f4; border: 1px solid #f2b8b5; }
+    .verdict .vi { display: flex; gap: 5px; } .verdict .vi::before { content: '·'; flex: none; } .verdict .vi span { min-width: 0; } .verdict .vi .vb { display: inline-block; }
     .verdict .vtx { margin-top: 2px; font-size: var(--fs-md); }
     .vguide .vrow { display: grid; grid-template-columns: 92px 1fr; gap: 8px; padding: 3px 6px; border-left: 3px solid transparent; border-radius: var(--r-xs); } .vguide .vrow b { width: auto; text-align: left; font-weight: 600; }
     .vguide .vrow.cur { font-weight: 400; } .vguide .vrow.cur b { font-weight: 800; }
@@ -4568,7 +4569,7 @@ const PCC = (() => {
     const avg = PCC.averageScores(checkRows());
     let verdict = PCC.buildVerdict(checkRows());   // 1.2.0: 구성 안내
     { const lack = lackCats(); if (verdict && lack.length) verdict = { tier: 'hold', title: '판정 보류', text: `빠진 부품: ${lack.join(', ')}`, zero: verdict.zero, weak: [], notes: [] }; }   // 1.2.2: 빠진 부품이 있으면 내보내기·이미지·공유도 '판정 보류'
-    const issues = PCC.checkBuild(checkRows(), { psu: build.psu }).filter(x => x.level !== 'ok').map(x => ({ ...x, detail: String(x.detail || '').replace(/\s*\n\s*/g, ' ') }));   // 내보내기·이미지는 한 줄로
+    const issues = PCC.checkBuild(checkRows(), { psu: build.psu }).filter(x => x.level !== 'ok').map(x => ({ ...x, detail: String(x.detail || '').replace(/\s*\n\s*/g, ' '), dl: String(x.detail || '').split(/\s*\n\s*/).filter(Boolean) }));   // 내보내기·이미지는 한 줄로
     return { rows, parts, asm, total, sale, disc, real, diff, rate, date, avg, verdict, issues, version: db.rules.version.replace(/^.*?:\s*/, ''), missing: rows.filter(r => r.price == null).length };
   }
   const priceText = p => p == null ? '판매 정보 없음' : won(p);
@@ -4587,20 +4588,24 @@ const PCC = (() => {
     return out;
   };
   // 1.2.0: 구성 안내 글줄 (텍스트·표·마크다운·이미지 공용)
+  //   12/25: '아쉬운 점'·'참고'가 2개 이상이면 한 항목에 한 줄 ('· 항목'), 같은 문구가 겹치면(램 2종 등) '× 2'로 합침
+  const verdictItems = a => { const m = new Map(); a.forEach(t => m.set(t, (m.get(t) || 0) + 1)); return [...m].map(([t, n]) => t + (n > 1 ? ` × ${n}` : '')); };
+  const verdictGroup = (label, a) => { const l = verdictItems(a); return !l.length ? [] : l.length === 1 ? [`${label}: ${l[0]}`] : [`${label}:`, ...l.map(t => '· ' + t)]; };
   const verdictLines = v => [`구성 안내: ${v.title} · ${v.text}`, ...(v.zero.length ? [`⚠ 0점 부품: ${v.zero.join(', ')} — 교체 권장`] : []),
-    ...(v.weak.length ? ['아쉬운 점: ' + v.weak.join(', ')] : []), ...(v.notes.length ? ['참고: ' + v.notes.join(', ')] : [])];
-  const issueLines = (d, withEval) => {
+    ...verdictGroup('아쉬운 점', v.weak), ...verdictGroup('참고', v.notes)];
+  const issueLines = (d, withEval, multi) => {   // multi: 이미지용 — 설명이 2줄 이상이면 '· 설명'을 따로 한 줄씩
     const line = x => {
       const mk = x.level === 'bad' ? '✗' : x.level === 'note' ? 'ℹ' : '⚠';
       // 12/24: 제목 끝 괄호의 위치가 설명 앞에 또 나오면 합침 ('360mm 수랭: … 확인 필요 (상단)' + '상단: 두께 1mm 초과…' → '360mm 수랭 (상단): 두께 1mm 초과…')
       const m = String(x.title).match(/^(.+?):\s.*\(([^()]+)\)$/);
       if (m && x.detail && x.detail.startsWith(m[2] + ': ') && !/[·,]/.test(m[2])) return `${mk} ${m[1]} (${m[2]}): ${x.detail.slice(m[2].length + 2)}`;
+      if (multi && x.dl && x.dl.length > 1) return [`${mk} ${x.title}`, ...x.dl.map(t => '· ' + t)];
       return `${mk} ${x.title}` + (x.detail ? ` - ${x.detail}` : '');
     };
     // 12/24: 가감점을 같이 내보내면 C타입 속도 안내는 케이스 가점 꼬리말로만 (가감점을 끄면 참고에 남김 → 어느 쪽이든 한 번)
     const list = d.issues.filter(x => !(withEval && /^케이스 전면 C타입 \d+Gbps → /.test(x.title)));
     const bad = list.filter(x => x.level !== 'note'), notes = list.filter(x => x.level === 'note');
-    return [...(bad.length ? ['호환성 확인 필요:', ...bad.map(line)] : []), ...(notes.length ? ['참고:', ...notes.map(line)] : [])];
+    return [...(bad.length ? ['호환성 확인 필요:', ...bad.flatMap(line)] : []), ...(notes.length ? ['참고:', ...notes.flatMap(line)] : [])];
   };
   const footer = d => `다나와 최저가 기준 (${d.date || '날짜 정보 없음'}, ${d.version}) · ` + (d.asm ? '조립비는 컴퓨존 기준' : '조립비 미포함');
 
@@ -4626,7 +4631,7 @@ const PCC = (() => {
     const body = d.rows.map(r => `| ${r.cat} | ${esc(r.name)} | ${priceText(r.price)} |` +
       (withEval ? ` ${hasScore(r) ? scoreText(r) : '-'} | ${esc(r.plus) || '-'} | ${esc(r.minus) || '-'} | ${esc(r.issue) || '-'} |` : '')).join('\n');
     const iss = issueLines(d, withEval);
-    return [head, body, '', ...summaryLines(d, withEval).map(l => '**' + l.replace(/: /, ':** ')), ...(iss.length ? ['', ...iss.map(l => /:$/.test(l) ? '**' + l + '**' : '- ' + l)] : []), '', '_' + footer(d) + '_'].join('\n');
+    return [head, body, '', ...summaryLines(d, withEval).map(l => /^· /.test(l) ? '- ' + l.slice(2) : /:$/.test(l) ? '**' + l + '**' : '**' + l.replace(/: /, ':** ')), ...(iss.length ? ['', ...iss.map(l => /:$/.test(l) ? '**' + l + '**' : '- ' + l)] : []), '', '_' + footer(d) + '_'].join('\n');
   }
   function toHtml(d, withEval) {
     const e = s => String(s || '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -4636,7 +4641,8 @@ const PCC = (() => {
     const heads = withEval ? ['부품', '제품명', '가격', '성능/추천', '가점 요소', '감점 요소', '이슈'] : ['부품', '제품명', '가격'];
     const rows = d.rows.map(r => `<tr><td ${td}>${e(r.cat)}</td><td ${td}>${e(r.name)}</td><td ${td} align="right">${e(priceText(r.price))}</td>` +
       (withEval ? `<td ${td} align="center">${e(hasScore(r) ? scoreText(r) : '-')}</td>` + EVAL.map(([k, , , c]) => `<td ${tdS(c)}>${e(r[k]) || '-'}</td>`).join('') : '') + '</tr>').join('');
-    const sums = summaryLines(d, withEval).map(l => `<tr><td ${td} colspan="${heads.length}"><b>${e(l)}</b></td></tr>`).join('');
+    const sums = summaryLines(d, withEval).reduce((a, l) => { if (/^· /.test(l) && a.length) a[a.length - 1] += '\n' + l; else a.push(l); return a; }, [])   // '· 항목'은 제목과 한 칸에
+      .map(l => `<tr><td ${td} colspan="${heads.length}"><b>${e(l).replace(/\n/g, '<br>')}</b></td></tr>`).join('');
     const iss = issueLines(d, withEval);
     const issHtml = iss.length ? `<p style="font-size:13px;color:#9a6700">${iss.map(l => /:$/.test(l) ? `<b>${e(l)}</b>` : e(l)).join('<br>')}</p>` : '';
     return `<table style="border-collapse:collapse"><tr>${heads.map(h => `<th ${th}>${h}</th>`).join('')}</tr>${rows}${sums}</table>${issHtml}<p style="font-size:12px;color:#666">${e(footer(d))}</p>`;
@@ -4706,14 +4712,14 @@ const PCC = (() => {
       for (const w of String(t).split(' ')) { const tryL = line ? line + ' ' + w : w; if (tmp.measureText(tryL).width / S > width && line) { out.push(line); line = w; } else line = tryL; }
       if (line) out.push(line); return out;
     };
-    const vbox = showAvg && d.verdict ? [{ t: `${d.verdict.title}`, sub: d.verdict.text, head: true }, ...verdictLines(d.verdict).slice(1).flatMap(l => wrapW(l, W - pad * 2 - 28, 12.5).map(t => ({ t, z: /^⚠/.test(l) })))] : [];
+    const vbox = showAvg && d.verdict ? [{ t: `${d.verdict.title}`, sub: d.verdict.text, head: true }, ...verdictLines(d.verdict).slice(1).flatMap(l => { const it = /^· /.test(l); return wrapW(it ? l.slice(2) : l, W - pad * 2 - 28 - (it ? 10 : 0), 12.5).map((t, i) => ({ t, z: /^⚠/.test(l), it, dot: it && !i })); })] : [];
     const vH = vbox.length ? 14 + 26 + (vbox.length - 1) * 18 + 12 : 0;
     const guideOn = withEval && GM_getValue('pcc_export_guide', false);
     // 기준표는 2열×3행(왼쪽 10·8·6 / 오른쪽 4·2·0), 긴 문구는 그 칸 안에서 줄바꿈
     const gcw = (W - pad * 2) / 2, G = PCC.REC_GUIDE;
     const gRows = [0, 1, 2].map(r => { const L = wrapW(G[r][1], gcw - 52, 12.5), R = wrapW(G[r + 3][1], gcw - 52, 12.5); return { L, R, h: Math.max(L.length, R.length) * 18 + 4 }; });
     const gH = guideOn ? 30 + gRows.reduce((a, r) => a + r.h, 0) + 10 : 0;
-    const iss = issueLines(d, withEval).flatMap(l => /:$/.test(l) ? [{ t: l.slice(0, -1), head: true }] : wrap(l, W - pad * 2 - 24, 12.5).map((t, i) => ({ t, first: i === 0 })));   // 1.1.30: '호환성 확인 필요'·'참고' 제목을 그대로 (참고만 있을 때 제목이 틀리던 것)
+    const iss = issueLines(d, withEval, true).flatMap(l => /:$/.test(l) ? [{ t: l.slice(0, -1), head: true }] : /^· /.test(l) ? wrap(l.slice(2), W - pad * 2 - 34, 12.5).map((t, i) => ({ t, sub: true, dot: i === 0 })) : wrap(l, W - pad * 2 - 24, 12.5).map((t, i) => ({ t, first: i === 0 })));   // 1.1.30: '호환성 확인 필요'·'참고' 제목을 그대로 (참고만 있을 때 제목이 틀리던 것)
     const H = pad + 44 + 18 + items.reduce((s, x) => s + x.h, 0) + 16 + (showAvg ? 92 : 0) + vH + gH + sums.length * 26 + 16 + (iss.length ? iss.reduce((s, x) => s + (x.head ? 30 : 18), 0) + 10 : 0) + 30 + pad;
     const c = document.createElement('canvas'); c.width = W * S; c.height = H * S;
     const g = c.getContext('2d');
@@ -4765,7 +4771,7 @@ const PCC = (() => {
       T(vbox[0].t, pad + 14, y + 26, { s: 15, w: 'bold', c: col[2] });
       g.font = font('bold', 15); const tw0 = g.measureText(vbox[0].t).width / S;
       T(vbox[0].sub, pad + 14 + tw0 + 10, y + 26, { s: 13, c: '#3d444d' });
-      vbox.slice(1).forEach((x, i) => T(x.t, pad + 14, y + 26 + 20 + i * 18, { s: 12.5, c: x.z ? '#cf222e' : '#3d444d', w: x.z ? 'bold' : '' }));
+      vbox.slice(1).forEach((x, i) => { if (x.dot) T('·', pad + 14, y + 26 + 20 + i * 18, { s: 12.5, c: '#3d444d' }); T(x.t, pad + 14 + (x.it ? 10 : 0), y + 26 + 20 + i * 18, { s: 12.5, c: x.z ? '#cf222e' : '#3d444d', w: x.z ? 'bold' : '' }); });
       y += vH;
     }
     if (guideOn) {   // 1.2.0: 추천 점수 기준표
@@ -4793,7 +4799,8 @@ const PCC = (() => {
     if (iss.length) {
       iss.forEach(x => {
         if (x.head) { T(x.t, pad, y + 18, { s: 14, w: 'bold', c: x.t === '참고' ? '#57606a' : '#9a6700' }); y += 30; return; }
-        T(x.t, pad + (x.first ? 0 : 16), y + 14, { s: 12.5, c: x.t.startsWith('✗') ? '#cf222e' : '#3d444d' }); y += 18;
+        if (x.dot) T('·', pad + 16, y + 14, { s: 12.5, c: '#3d444d' });
+        T(x.t, pad + (x.sub ? 26 : x.first ? 0 : 16), y + 14, { s: 12.5, c: x.t.startsWith('✗') ? '#cf222e' : '#3d444d' }); y += 18;
       });
       y += 10;
     }
@@ -6867,8 +6874,8 @@ const PCC = (() => {
         (lack.includes('그래픽카드') ? ' · 반본체(그래픽카드 따로 구매)면 그래픽카드를 담아 확인해 보세요' : '') +
         (lack.includes('CPU쿨러') ? ' · CPU 기본 쿨러를 쓰는 구성이면 쿨러는 없어도 됩니다' : '') }) : null,
       v.zero.length ? el('div', { class: 'vl vz' }, el('i', { class: 'wi' }, '!'), `0점 부품: ${v.zero.join(', ')} — 교체 권장`) : null,
-      !hold && v.weak.length ? el('div', { class: 'vl', text: '아쉬운 점: ' + v.weak.join(', ') }) : null,
-      !hold && v.notes.length ? el('div', { class: 'vl', text: '참고: ' + v.notes.join(', ') }) : null,
+      ...(hold ? [] : [['아쉬운 점', v.weak], ['참고', v.notes]].map(([k, a]) => { const l = verdictItems(a);
+        return !l.length ? null : l.length === 1 ? el('div', { class: 'vl', text: `${k}: ${l[0]}` }) : el('div', { class: 'vl' }, el('div', { text: k + ':' }), ...l.map(t => { const k = t.indexOf(' — '); return el('div', { class: 'vi' }, k < 0 ? el('span', { text: t }) : el('span', {}, t.slice(0, k + 3), el('span', { class: 'vb', text: t.slice(k + 3) }))); })); })),
       // 1.2.2: 호환성 문제·주의가 있으면 판정 아래에 같이 알림 (판정은 추천 점수 기준이라 따로 봐야 함)
       (() => { const st = { bad: checks.filter(x => x.level === 'bad').length, warn: checks.filter(x => x.level === 'warn').length }; return st.bad || st.warn ? el('div', { class: 'vl ' + (st.bad ? 'vz' : 'vw') }, el('i', { class: 'wi' }, '!'), `호환성 ${st.bad ? `문제 ${st.bad}건` : ''}${st.bad && st.warn ? ', ' : ''}${st.warn ? `주의 ${st.warn}건` : ''} — 아래 호환성 검사를 꼭 확인` ) : null; })()) : null;
     return el('div', { class: 'sum scores', title: '시트 계산기와 같이 케이스를 뺀 부품의 평균 (10점 만점)' },
