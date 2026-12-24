@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기 (베타)
 // @namespace    https://github.com/PC-CAL/PC-PARTS-DATA/beta
-// @version      1.3.0.3
+// @version      1.3.0.4
 // @updateURL    https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @downloadURL  https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
@@ -3209,42 +3209,43 @@ const PCC = (() => {
     .layout-split { display: block; } .side[hidden] { display: none; }
     /* 12/24: 넓은 화면 2단 배치는 900px부터 (폴드8 펼침 933 등). 위쪽 머리(제목·탭 한 줄)는 탭 글자가 잘리지 않게 1080px부터 */
     @media (min-width: 850px) {
-      .panel.web, .panel.web.wide { inset: 0; width: 100vw; height: 100vh; right: 0; background: #f3f4f6; box-shadow: none; }
-      .panel.web .notice, .panel.web .controls, .panel.web .body { width: 100%; max-width: 960px; margin: 0 auto; box-sizing: border-box; background: #fff; }
-      .panel.web[data-view=build] .notice, .panel.web[data-view=build] .controls, .panel.web[data-view=build] .body { max-width: 1280px; }
-      .panel.web[data-view=parts] .controls, .panel.web[data-view=parts] .body, .panel.web[data-view=saved] .controls, .panel.web[data-view=saved] .body { max-width: 1400px; }
-      .panel.web .body.splitbody { background: transparent; padding: 0; }
-      .panel.web .body.splitbody .layout-split { margin: 16px 0; }
-      .panel.web .layout-split { display: grid; grid-template-columns: minmax(0, 1.4fr) 380px; gap: 24px; align-items: start; }
-      .panel.web .lcol, .panel.web .rcol { background: #fff; border: 1px solid #e5e7eb; border-radius: 10px; overflow: hidden; }
-      .panel.web .lcol .controls { max-width: none; }
+      .panel:is(.web,.split2), .panel:is(.web,.split2).wide { inset: 0; width: 100vw; height: 100vh; right: 0; background: #f3f4f6; box-shadow: none; }
+      .panel.split2, .panel.split2.wide { left: 0; width: auto; }   /* 1.3.0.4: 스크립트 전체화면은 스크롤바 폭만큼 왼쪽이 잘리지 않게 */
+      .panel:is(.web,.split2) .notice, .panel:is(.web,.split2) .controls, .panel:is(.web,.split2) .body { width: 100%; max-width: 960px; margin: 0 auto; box-sizing: border-box; background: #fff; }
+      .panel:is(.web,.split2)[data-view=build] .notice, .panel:is(.web,.split2)[data-view=build] .controls, .panel:is(.web,.split2)[data-view=build] .body { max-width: 1280px; }
+      .panel:is(.web,.split2)[data-view=parts] .controls, .panel:is(.web,.split2)[data-view=parts] .body, .panel:is(.web,.split2)[data-view=saved] .controls, .panel:is(.web,.split2)[data-view=saved] .body { max-width: 1400px; }
+      .panel:is(.web,.split2) .body.splitbody { background: transparent; padding: 0; }
+      .panel:is(.web,.split2) .body.splitbody .layout-split { margin: 16px 0; }
+      .panel:is(.web,.split2) .layout-split { display: grid; grid-template-columns: minmax(0, 1.4fr) 380px; gap: 24px; align-items: start; }
+      .panel:is(.web,.split2) .lcol, .panel:is(.web,.split2) .rcol { background: #fff; border: 1px solid #e5e7eb; border-radius: 10px; overflow: hidden; }
+      .panel:is(.web,.split2) .lcol .controls { max-width: none; }
       /* 부품 검색: 목록은 왼쪽, 상세는 오른쪽 고정 칸 */
-      .panel.web.sideon .notice, .panel.web.sideon .controls, .panel.web.sideon .body { max-width: none; width: calc(min(1280px, 100vw - 32px) - 404px); margin-left: max(16px, calc((100vw - 1280px) / 2)); margin-right: auto; }
-      .panel.web .side { position: absolute; right: max(16px, calc((100vw - 1280px) / 2)); bottom: 16px; width: 380px; overflow-y: auto; background: #fff; border: 1px solid #e5e7eb; border-radius: 10px; }
-      .panel.web .side .back { display: none; } .panel.web .side .detail > .dtop { justify-content: space-between !important; margin-bottom: 4px; }
-      .panel.web .item.cur { background: #eef6ea; box-shadow: inset 3px 0 0 #375623; }
-      .panel.web .part.cur { background: #eef6ea; box-shadow: inset 3px 0 0 #375623; } .panel.web .bside { padding: 12px 14px; }
-      .panel.web table.cmp th:first-child { width: 110px; }
-      .panel.web .lcol .popts { display: flex; flex-direction: column; align-items: stretch; gap: 8px; }
-      .panel.web .lcol .popts label:has(input:not([type=checkbox])) { display: grid; grid-template-columns: 1fr 72px 84px; align-items: center; gap: 8px; }
-      .panel.web .lcol .popts label input:not([type=checkbox]) { width: 72px; box-sizing: border-box; }
-      .panel.web .rcol { position: sticky; top: 16px; max-height: calc(100vh - 110px); overflow-y: auto; }
-      .panel.web .rcol.cards { background: none; border: none; border-radius: 0; display: flex; flex-direction: column; gap: 12px; padding-bottom: 2px; }
-      .panel.web .rcol.cards > * { background: #fff; border: 1px solid #e5e7eb !important; border-radius: 10px; margin: 0 !important; flex: none; }
-      .panel.web .rcol.cards > .sum { padding: 12px 14px !important; }
+      .panel:is(.web,.split2).sideon .notice, .panel:is(.web,.split2).sideon .controls, .panel:is(.web,.split2).sideon .body { max-width: none; width: calc(min(1280px, 100vw - 32px) - 404px); margin-left: max(16px, calc((100vw - 1280px) / 2)); margin-right: auto; }
+      .panel:is(.web,.split2) .side { position: absolute; right: max(16px, calc((100vw - 1280px) / 2)); bottom: 16px; width: 380px; overflow-y: auto; background: #fff; border: 1px solid #e5e7eb; border-radius: 10px; }
+      .panel:is(.web,.split2) .side .back { display: none; } .panel:is(.web,.split2) .side .detail > .dtop { justify-content: space-between !important; margin-bottom: 4px; }
+      .panel:is(.web,.split2) .item.cur { background: #eef6ea; box-shadow: inset 3px 0 0 #375623; }
+      .panel:is(.web,.split2) .part.cur { background: #eef6ea; box-shadow: inset 3px 0 0 #375623; } .panel:is(.web,.split2) .bside { padding: 12px 14px; }
+      .panel:is(.web,.split2) table.cmp th:first-child { width: 110px; }
+      .panel:is(.web,.split2) .lcol .popts { display: flex; flex-direction: column; align-items: stretch; gap: 8px; }
+      .panel:is(.web,.split2) .lcol .popts label:has(input:not([type=checkbox])) { display: grid; grid-template-columns: 1fr 72px 84px; align-items: center; gap: 8px; }
+      .panel:is(.web,.split2) .lcol .popts label input:not([type=checkbox]) { width: 72px; box-sizing: border-box; }
+      .panel:is(.web,.split2) .rcol { position: sticky; top: 16px; max-height: calc(100vh - 110px); overflow-y: auto; }
+      .panel:is(.web,.split2) .rcol.cards { background: none; border: none; border-radius: 0; display: flex; flex-direction: column; gap: 12px; padding-bottom: 2px; }
+      .panel:is(.web,.split2) .rcol.cards > * { background: #fff; border: 1px solid #e5e7eb !important; border-radius: 10px; margin: 0 !important; flex: none; }
+      .panel:is(.web,.split2) .rcol.cards > .sum { padding: 12px 14px !important; }
     }
-    @media (min-width: 850px) and (max-width: 1079px) { .panel.web .layout-split { grid-template-columns: minmax(0, 1fr) 340px; gap: 16px; } .panel.web.sideon .notice, .panel.web.sideon .controls, .panel.web.sideon .body { width: calc(100vw - 32px - 364px); } .panel.web .side { width: 340px; } }
+    @media (min-width: 850px) and (max-width: 1079px) { .panel:is(.web,.split2) .layout-split { grid-template-columns: minmax(0, 1fr) 340px; gap: 16px; } .panel:is(.web,.split2).sideon .notice, .panel:is(.web,.split2).sideon .controls, .panel:is(.web,.split2).sideon .body { width: calc(100vw - 32px - 364px); } .panel:is(.web,.split2) .side { width: 340px; } }
     @media (min-width: 1080px) {
-      .panel.web header { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "t tabs b" "m tabs b"; column-gap: 24px; align-items: center;
+      .panel:is(.web,.split2) header { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "t tabs b" "m tabs b"; column-gap: 24px; align-items: center;
         min-height: 60px; box-sizing: border-box; padding: 6px max(16px, calc((100vw - 1280px) / 2)) 0; }
-      .panel.web header .row { display: contents; }
-      .panel.web header h1 { grid-area: t; flex: none; align-self: end; margin-top: 2px; }
-      .panel.web header .meta { grid-area: m; margin: 2px 0 6px; align-self: start; }
-      .panel.web header .hbtns { grid-area: b; margin: 0; }
-      .panel.web header { padding-bottom: 6px; }
-      .panel.web header .tabs { grid-area: tabs; align-self: center; margin: 0; justify-self: center; width: 100%; max-width: 680px; gap: 4px; background: rgba(0,0,0,.18); padding: 4px; border-radius: 999px; box-sizing: border-box; }
-      .panel.web header .tabs button { border-radius: 999px; background: transparent; padding: 7px 10px; }
-      .panel.web header .tabs button:hover { background: rgba(255,255,255,.12); } .panel.web header .tabs button.on { background: #fff; color: #375623; }
+      .panel:is(.web,.split2) header .row { display: contents; }
+      .panel:is(.web,.split2) header h1 { grid-area: t; flex: none; align-self: end; margin-top: 2px; }
+      .panel:is(.web,.split2) header .meta { grid-area: m; margin: 2px 0 6px; align-self: start; }
+      .panel:is(.web,.split2) header .hbtns { grid-area: b; margin: 0; }
+      .panel:is(.web,.split2) header { padding-bottom: 6px; }
+      .panel:is(.web,.split2) header .tabs { grid-area: tabs; align-self: center; margin: 0; justify-self: center; width: 100%; max-width: 680px; gap: 4px; background: rgba(0,0,0,.18); padding: 4px; border-radius: 999px; box-sizing: border-box; }
+      .panel:is(.web,.split2) header .tabs button { border-radius: 999px; background: transparent; padding: 7px 10px; }
+      .panel:is(.web,.split2) header .tabs button:hover { background: rgba(255,255,255,.12); } .panel:is(.web,.split2) header .tabs button.on { background: #fff; color: #375623; }
     }
     .panel, .notes, .detail { word-break: keep-all; overflow-wrap: break-word; }   /* 1.1.31: 한글 단어 중간에서 줄바꿈하지 않게 */
     input:focus, textarea:focus, select:focus { outline: 2px solid #375623; outline-offset: -1px; border-color: #375623; }
@@ -3427,7 +3428,7 @@ const PCC = (() => {
     .sum .line.off .asm { color: #8c959f; } .sum .line.off .wonbox input, .sum .wonbox.off input { color: #8c959f; background: #f6f8fa; }
     .suggest { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 6px 0 2px; padding: 6px 8px; border-radius: 6px; background: #ddf4ff; border: 1px solid #54aeff; font-size: 12.5px; color: #0a3069; }
     .expgrid .btn.key { background: #eef6ea; border-width: 2px; padding: 10px 6px; }
-    .reportln { display: flex; justify-content: flex-end; padding: 4px 2px 0; } .panel.web .rcol.cards > .reportln { background: none; border: none !important; padding: 0 2px; }
+    .reportln { display: flex; justify-content: flex-end; padding: 4px 2px 0; } .panel:is(.web,.split2) .rcol.cards > .reportln { background: none; border: none !important; padding: 0 2px; }
     .verdict .vl.vw { color: #9a6700; font-weight: 600; }
     .pline1 .pl { display: flex; flex-direction: column; gap: 2px; } .pline1 .plv { display: flex; flex-wrap: wrap; gap: 2px 12px; } .pline1 .plv > span { white-space: nowrap; }
     textarea { padding-bottom: 10px; }
@@ -3472,7 +3473,7 @@ const PCC = (() => {
     .actrow { gap: 10px 18px; padding: 4px 0; } .actrow .seg.vseg button { padding: 7px 18px; font-size: 13px; }
     .actrow .chk, .actrow .linkbtn { font-size: 13px; } .actrow .chk input { width: 16px; height: 16px; }
     .actrow .savegrp .btn.sm { padding: 7px 22px; font-size: 13px; font-weight: 600; }
-    @media (min-width: 700px) { .actrow { justify-content: space-between; } .actrow .savegrp { margin-left: 0; } .panel.web .actrow .seg.vseg { min-width: 260px; } .panel.web .actrow .seg.vseg button { flex: 1; } .panel.web .actrow .savegrp .btn.sm:not(.ghost) { min-width: 130px; } }
+    @media (min-width: 700px) { .actrow { justify-content: space-between; } .actrow .savegrp { margin-left: 0; } .panel:is(.web,.split2) .actrow .seg.vseg { min-width: 260px; } .panel:is(.web,.split2) .actrow .seg.vseg button { flex: 1; } .panel:is(.web,.split2) .actrow .savegrp .btn.sm:not(.ghost) { min-width: 130px; } }
     .expgrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; } .expgrid .btn { padding: 11px 6px; font-size: 14px; font-weight: 600; }
     .recguide div { display: flex; gap: 8px; padding: 2px 0; } .recguide b { flex: none; width: 34px; text-align: right; } .recguide .cur { background: #f6f8fa; font-weight: 600; border-radius: 4px; }
     .recguide .z { color: #cf222e; }
@@ -3572,7 +3573,7 @@ const PCC = (() => {
     .onlytouch { display: none; }
     /* 휴대폰 (좁은 화면·터치) */
     @media (max-width: 600px), (pointer: coarse) {
-      .panel, .panel.wide { width: 100vw; height: 100dvh; box-shadow: none; font-size: 14px; }
+      .panel, .panel.wide { left: 0; width: auto; max-width: none; height: 100dvh; box-shadow: none; font-size: 14px; }
       .fab { right: 12px; bottom: 12px; height: 40px; padding: 0 14px; }
       .onlytouch { display: inline; } .onlymouse { display: none; }
       .btn, button.chip, header button { min-height: 34px; }
@@ -3606,6 +3607,8 @@ const PCC = (() => {
     panel.classList.add('sidepanel');
     root.append(Object.assign(document.createElement('style'), { textContent: '@media (min-width: 850px) { .panel.sidepanel, .panel.sidepanel.wide { width: ' + (window.__pccBetaPanel === 'half' ? 'max(400px, 50vw)' : '560px') + ' !important; right: 0 !important; box-shadow: -8px 0 24px rgba(0,0,0,.2) !important; } }' }));   // el()은 아직 정의 전
   }
+  // 1.3.0.4: 휴대폰·태블릿(터치)에서 스크립트 패널은 화면 전체 — 850px 이상(폴드 펼침 등)이면 웹 버전처럼 좌우 2단
+  if (!__pccSiteRun && !panel.classList.contains('sidepanel') && window.matchMedia && window.matchMedia('(pointer: coarse)').matches) panel.classList.add('split2');
   const el = (tag, props = {}, ...kids) => {
     const n = document.createElement(tag);
     for (const [k, v] of Object.entries(props)) {
@@ -5141,7 +5144,7 @@ const PCC = (() => {
 
   // 1.1.31: 웹 버전 넓은 화면(1080px~) — 계산기 탭을 좌우 2단으로
   //   왼쪽: 입력 영역 + 담은 부품(찾지 못함 포함) / 오른쪽(고정): 점수·파워·호환성·합계·내보내기
-  const WIDE_MQ = __pccSiteRun && window.matchMedia ? window.matchMedia('(min-width: 850px)') : null;
+  const WIDE_MQ = (__pccSiteRun || panel.classList.contains('split2')) && window.matchMedia ? window.matchMedia('(min-width: 850px)') : null;   // 1.3.0.4: 스크립트 터치 전체화면(split2)도
   if (WIDE_MQ) { const f = () => { if (!panel.hidden) render(); }; WIDE_MQ.addEventListener ? WIDE_MQ.addEventListener('change', f) : WIDE_MQ.addListener(f); }
   const isWide = () => !!(WIDE_MQ && WIDE_MQ.matches);
   // 부품 검색 탭: 오른쪽 고정 칸에 고른 부품 상세 (목록은 그대로 두고 오른쪽만 바꿈)
@@ -5179,7 +5182,7 @@ const PCC = (() => {
   // 1.2.2: 계산기에 이미 담긴 부품의 상세에서는 '견적에 담기' 버튼을 뺌
   function noAddBtn(det) { det.querySelectorAll('.dmain button').forEach(b => { if (b.textContent === '견적에 담기') b.remove(); }); return det; }
   function splitBuild() {
-    if (!WIDE_MQ || !WIDE_MQ.matches || !build.rows.length) return;
+    if (!isWide() || !build.rows.length) return;
     const kids = [...body.children], left = kids.filter(n => n.classList.contains('part') || n.classList.contains('miss') || n.classList.contains('lackcats') || n.classList.contains('err'));
     let right = kids.filter(n => !left.includes(n));
     // 1.2.2: 상세를 누른 부품이 있으면 오른쪽 칸을 그 부품 상세로 바꿈 (× 닫으면 점수·합계로 돌아감)
