@@ -211,10 +211,10 @@
       catsE.forEach(function (cat) {
         var cells = ests.map(function (x) { return x.rows.filter(function (r) { return r.it.cat === cat; }); });
         if (cells.every(function (c) { return !c.length; })) return;
-        var keys = cells.map(function (c) { return c.map(function (r) { return r.it.name + '|' + r.opt + '|' + r.count; }).join(','); });
-        var differ = new Set(keys).size > 1;
-        hE += '<tr class="' + (differ ? 'drow' : '') + '"><th>' + esc(cat) + '</th>' + cells.map(function (rs) {
-          return '<td>' + (rs.length ? rs.map(function (r) {
+        var keys = cells.map(function (c) { return c.map(function (r) { return r.it.name + '|' + r.opt + '|' + r.count; }).sort().join(','); });
+        var differ = new Set(keys).size > 1, uq = keys.filter(function (k, i) { return k && keys.indexOf(k) === i; }), TN = ['#fff8e1', '#e6f1fc', '#f1e9fb', '#fdeadf'];   // 같은 부품은 같은 배경색 (1.4.1)
+        hE += '<tr class="' + (differ ? 'drow' : '') + '"><th>' + esc(cat) + '</th>' + cells.map(function (rs, ci) {
+          return '<td' + (differ && keys[ci] ? ' style="background:' + (TN[uq.indexOf(keys[ci])] || '') + '"' : '') + '>' + (rs.length ? rs.map(function (r) {
             var nm = r.it.name + (r.opt && cat !== 'SSD' && r.it.name.indexOf(r.opt) < 0 ? ' ' + r.opt : '') + (r.count > 1 ? ' × ' + r.count : '');
             return '<div><b>' + esc(nm) + '</b><br><span class="same">' + won(r.price) + (cat !== '케이스' && (r.it.perf || r.it.rec) ? ' · 성능 ' + esc(r.it.perf || '-') + ' · 추천 ' + esc(r.it.rec || '-') : '') + '</span></div>';
           }).join('') : '<span class="same">없음</span>') + '</td>';
@@ -235,7 +235,7 @@
       sumE('평균 성능', ests.map(function (x) { return x.avg.perf == null ? null : Number(x.avg.perf); }), 'max', String);
       sumE('평균 추천', ests.map(function (x) { return x.avg.rec == null ? null : Number(x.avg.rec); }), 'max', String);
       hE += '<tr><th>호환성</th>' + ests.map(function (x) { return '<td>' + (x.checks.length ? x.checks.map(function (c) { return '<div class="' + (c.level === 'bad' ? 'up' : 'same') + '">' + (c.level === 'bad' ? '✗ ' : '! ') + esc(c.title) + '</div>'; }).join('') : '<span class="dn">이상 없음</span>') + '</td>'; }).join('') + '</tr></table>';
-      box.innerHTML = hE + '<div class="meta">초록: 가장 좋은 값 · 굵게 표시된 분류: 견적마다 다른 부품 · 다나와 가격 갱신 ' + esc(dateE) + (lost ? ' · 지금 목록에 없는 부품 ' + lost + '개 제외' : '') + '</div>';
+      box.innerHTML = hE + '<div class="meta">같은 배경색: 같은 부품 · 초록: 가장 좋은 값 · 다나와 가격 갱신 ' + esc(dateE) + (lost ? ' · 지금 목록에 없는 부품 ' + lost + '개 제외' : '') + '</div>';
       return;
     } catch (e) { return fail('견적 비교를 불러오지 못했습니다. 링크가 잘렸는지 확인해 주세요.<br><span style="font-size:12px">' + esc(e && e.message || e) + '</span>'); }
   }
@@ -304,10 +304,14 @@
     }
     var avg = PCC.averageScores(rows);
     if (avg.perf != null) html += '<div class="tot"><span>평균 성능 ' + pill(avg.perf) + '</span><span>평균 추천 ' + pill(avg.rec) + '</span></div>';
+    var vdList = function (k, a) {   // 1.4.1: 2개 이상이면 한 항목에 한 줄, 같은 문구는 '× 2'
+      var l = a.filter(function (t, i) { return a.indexOf(t) === i; }).map(function (t) { var n = a.filter(function (x) { return x === t; }).length; return esc(t) + (n > 1 ? ' × ' + n : ''); });
+      return !l.length ? '' : l.length === 1 ? '<div>' + k + ': ' + l[0] + '</div>' : '<div>' + k + ':</div>' + l.map(function (t) { return '<div style="padding-left:12px;text-indent:-9px">· ' + t + '</div>'; }).join('');
+    };
     var vd = PCC.buildVerdict ? PCC.buildVerdict(rows) : null;   // 1.2.0: 구성 안내
     if (vd) html += '<div class="vd ' + vd.tier + '"><b class="vt">' + esc(vd.title) + '</b>' + esc(vd.text) + '<a href="#recg" class="rgl">기준 보기</a>' +
       (vd.zero.length ? '<div class="z">⚠ 0점 부품: ' + esc(vd.zero.join(', ')) + ' — 교체 권장</div>' : '') +
-      (vd.weak.length ? '<div>아쉬운 점: ' + esc(vd.weak.join(', ')) + '</div>' : '') + (vd.notes.length ? '<div>참고: ' + esc(vd.notes.join(', ')) + '</div>' : '') + '</div>';
+      vdList('아쉬운 점', vd.weak) + vdList('참고', vd.notes) + '</div>';
     if (avg.rec != null) html += guideHtml();
     var left = res ? Math.max(0, Math.round(res.left / 60000)) : null;
     html += '<div class="meta">공유 당시 가격 기준: ' + esc(d.date || '-') + ' · 만든 시각 ' + new Date(d.ts).toLocaleString('ko-KR') + (left == null ? ' · 이 링크는 만료되지 않습니다' : ' · 링크 남은 시간 ' + Math.floor(left / 60) + '시간 ' + (left % 60) + '분') + '</div>';

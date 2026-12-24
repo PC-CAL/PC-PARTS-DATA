@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기 (베타)
 // @namespace    https://github.com/PC-CAL/PC-PARTS-DATA/beta
-// @version      1.4.0.2
+// @version      1.4.1.0
 // @updateURL    https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @downloadURL  https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
@@ -3037,6 +3037,8 @@ const PCC = (() => {
   const NOTES_SHEET_URL = 'https://docs.google.com/spreadsheets/d/' + PCC.SHEET_ID + '/htmlview?gid=1908038046';   // 보기 전용 (편집 권한 요청 버튼 안 뜸)
   // 스크립트 패치노트: 1.0 배포부터 기록 (판올림할 때 맨 위에 ['버전', '추가|수정|삭제', '내용'] 추가)
   const SCRIPT_NOTES = [
+    ['1.4.1', '변경', "견적 비교: 같은 부품은 같은 배경색, 다르면 다른 색으로 (모두 같으면 흰색) — 화면·이미지·표 복사·링크 공유 모두"],
+    ['1.4.1', '변경', "구성 판정의 '아쉬운 점'·'참고'를 한 항목에 한 줄씩 (같은 문구가 겹치면 '× 2'로 합침), 견적 이미지의 '빈 팬 자리' 참고도 위치별로 한 줄씩"],
     ['1.4.0', '추가', "서로 다른 그래픽카드 2장(예: RTX 5080 + RTX 5060 Ti): 담을 때 [바꾸기]·[추가]를 고르고, 가격·소비 전력은 합쳐 계산, 평균 점수·판정은 성능이 높은 쪽(주)으로. 슬롯 수·카드 간격·케이스 길이·전원 케이블도 검사"],
     ['1.4.0', '추가', "파워 계산: '자세히 찾기'와 빠진 CPU·그래픽카드 '없음' 칩으로 부품 검색에서 골라 담으면 바로 돌아옴, '권장 ○○W 이상 파워 찾기'"],
     ['1.4.0', '추가', "이슈에도 쉬운 설명 (가점·감점처럼 눌러서 보기)"],
