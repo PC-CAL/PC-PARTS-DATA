@@ -80,21 +80,17 @@ jobs:
         uses: tailscale/github-action@v3
         with:
           authkey: ${{ secrets.TS_AUTHKEY }}
-          args: --exit-node=${{ vars.TS_EXIT_NODE || 'tab-s8-ultra' }}
 
+      # 공개 저장소라 실행 기록이 누구에게나 보임 → 집 주소·기기 목록은 찍지 않고 '됐다/안 됐다'만
       - name: 출구 확인
         if: matrix.slot == 1 && env.TS_KEY != '' && env.TS_EXIT != ''
         continue-on-error: true
         run: |
-          tailscale status 2>/dev/null | head -5 || true
-          echo "바깥에서 보이는 주소: $(curl -s --max-time 15 https://api.ipify.org || echo 확인 실패)"
-
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-
-      - name: 패키지 설치
-        run: pip install -U selenium pytz
+          before=$(curl -s --max-time 15 https://api.ipify.org || true)
+          if sudo tailscale set --exit-node="$TS_EXIT" >/tmp/ts.log 2>&1; then echo "출구 노드 설정됨"; else echo "출구 노드 설정 실패: $(grep -oiE 'not found|no such|offline|not .*exit node|invalid[^,]*|logged out|needs login' /tmp/ts.log | head -1)"; fi
+          sleep 3
+          after=$(curl -s --max-time 15 https://api.ipify.org || true)
+          if [ -n "$after" ] && [ "$after" != "$before" ]; then echo "집 출구로 접속 중 (주소는 기록하지 않음)"; else echo "집 출구 아님 → 클라우드 주소로 시도"; fi
 
       # 첫 페이지만 열어 차단 확인 (수 초). 통과하면 잠금을 잡은 러너 하나만 크롤링
       - name: 차단 확인 + 잠금
