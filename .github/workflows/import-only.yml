@@ -1,0 +1,35 @@
+# 크롤링 없이 '시트 가져오기 + data.json 업로드'만 실행
+# 다나와가 GitHub 러너를 막았을 때: PC에서 크롤링한 CSV를 csv 브랜치에 올린 뒤 이 워크플로를 직접 실행
+name: 시트 가져오기만
+
+on:
+  workflow_dispatch:
+    inputs:
+      note:
+        description: '가져오기 기록에 남길 메모'
+        required: false
+        default: 'PC에서 직접 크롤링'
+
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    env:
+      TZ: Asia/Seoul
+    steps:
+      - name: 시트 가져오기 + data.json 업로드
+        env:
+          WEBAPP_URL: ${{ secrets.WEBAPP_URL }}
+          WEBAPP_KEY: ${{ secrets.WEBAPP_KEY }}
+          NOTE: ${{ github.event.inputs.note }}
+        run: |
+          if [ -z "$WEBAPP_URL" ] || [ -z "$WEBAPP_KEY" ]; then echo "WEBAPP_URL / WEBAPP_KEY 시크릿이 없어 건너뜀"; exit 1; fi
+          note="$(date '+%m/%d %H:%M') ${NOTE}"
+          call() { curl -sSL --max-time 600 -G "$WEBAPP_URL" \
+                --data-urlencode "key=$WEBAPP_KEY" --data-urlencode "action=import" \
+                --data-urlencode "source=github" --data-urlencode "note=$1" || true; }
+          check() { echo "$1" | python3 -c "import json,sys; r=json.load(sys.stdin); [print(x) for x in r.get('logs',[])]; [print('오류:',x) for x in r.get('errors',[])]; print(r.get('error','')); sys.exit(0 if r.get('ok') else 1)"; }
+          res=$(call "$note")
+          if ! check "$res"; then
+            echo "60초 뒤 한 번 더 시도합니다"; sleep 60
+            res=$(call "$note (재시도)"); check "$res"
+          fi
