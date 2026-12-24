@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기 (베타)
 // @namespace    https://github.com/PC-CAL/PC-PARTS-DATA/beta
-// @version      1.3.0.18
+// @version      1.3.0.19
 // @updateURL    https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @downloadURL  https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
@@ -2388,7 +2388,7 @@ const PCC = (() => {
   }
   function deriveSsd(it) {
     const cls = sv(it, '분류');
-    if (cls) putAfter(it, '분류', [['인터페이스', (cls.match(/PCIe\s*[\d.]+/i) || [''])[0].replace(/\s+/, ' ')], ['낸드 종류', (cls.match(/TLC|QLC|MLC/i) || [''])[0].toUpperCase()], ['디램', /탑재/.test(cls) ? '탑재' : /리스/.test(cls) ? '리스' : '']]);
+    if (cls) putAfter(it, '분류', [['인터페이스', (cls.match(/PCIe\s*[\d.]+/i) || [''])[0].replace(/\s+/, ' ')], ['낸드 종류', (cls.match(/TLC|QLC|MLC/i) || [''])[0].toUpperCase()], ['디램', /탑재/.test(cls) ? '탑재' : /리스/.test(cls) ? '미탑재' : '']]);
     const cc = ssdCapClass(sv(it, '용량'));
     putAfter(it, '용량', [['용량 급', cc ? cc.c : '']]);
     const ctl = sv(it, '컨트롤러');
@@ -3457,7 +3457,7 @@ const PCC = (() => {
     table.cmp tr:not(.drow) td:not(.best):not(.plist) { color: #6b7280; }   /* 1.2.2: 같은 값 줄은 회색으로 낮춤 */
     table.cmp .replink { color: #375623; font-weight: 600; } table.cmp .clab { color: #6b7280; font-weight: 400; }
     table.cmp tr:first-child th:has(.btn) { padding-bottom: 40px; padding-right: 26px; } table.cmp tr:first-child th .x { position: absolute; top: 6px; right: 6px; }
-    table.cmp td.iss-none { color: #8c959f; font-weight: 400 !important; } table.cmp td.iss-yes { color: #cf222e; } table.cmp td.diff:not(.best) { background: #fff8e1; } table.cmp tr:first-child th .btn { position: absolute; left: 8px; bottom: 8px; margin: 0 !important; }   /* 견적에 담기 버튼 높이 맞춤 */ table.cmp tr:first-child th a { color: #1a7f37; font-weight: 700; } table.cmp th .x { border: none; background: none; color: #8c959f; cursor: pointer; padding: 0 2px; } .cmpwrap + .cmpwrap { margin-top: 14px; }
+    table.cmp td.iss-none { color: #8c959f; font-weight: 400 !important; } table.cmp td.iss-yes { color: #cf222e; } table.cmp td.diff:not(.best) { background: #fff8e1; } table.cmp tr:first-child th .mvrow { position: absolute; left: 8px; right: 8px; bottom: 8px; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; } .mvrow .mvb { margin-left: auto; display: inline-flex; gap: 3px; } .mvrow .mvb .btn { padding: 2px 6px; font-size: 10px; min-height: 26px; } .mvrow .mvb .btn:disabled { opacity: .3; cursor: default; } @media (max-width: 1000px) { table.cmp tr:first-child:has(th:nth-child(6)) th:has(.btn) { padding-bottom: 72px; } }   /* 견적에 담기 버튼 높이 맞춤 */ table.cmp tr:first-child th a { color: #1a7f37; font-weight: 700; } table.cmp th .x { border: none; background: none; color: #8c959f; cursor: pointer; padding: 0 2px; } .cmpwrap + .cmpwrap { margin-top: 14px; }
     .answer { padding: 12px; background: #f6f8fa; border-bottom: 1px solid #e5e7eb; }
     .answer .ans-part { display: flex; gap: 6px; align-items: center; margin-bottom: 6px; } .answer .ans-part .info { font-size: var(--fs-md); font-weight: 700; text-align: left; }
     .answer table { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); } .answer th { text-align: left; color: #57606a; font-weight: 600; padding: 3px 8px 3px 0; width: 34%; vertical-align: top; }
@@ -5567,6 +5567,7 @@ const PCC = (() => {
         el('div', { class: 'msg pt0', text: '두 제품을 "랑/와/,"로 이어 "호환"을 붙이면 호환성을 검사합니다.\n예) 9800X3D랑 B850M 박격포 호환 · RTX 5080 NOCTUA, 1stPlayer SP5 들어가?' }));
       return;
     }
+    if (renderDramSearch(cat)) return;
     if (renderPlusSearch(cat)) return;
     const ans = PCC.askSpec(db, state.query, cat);
     if (ans) {
@@ -5592,6 +5593,16 @@ const PCC = (() => {
   const PLUS_CAT = { 'ssd': 'SSD', 'cpu': 'CPU', '램': 'RAM', 'ram': 'RAM', '메모리': 'RAM', '메인보드': '메인보드', '보드': '메인보드', '그래픽카드': '그래픽카드', '글카': '그래픽카드', 'vga': '그래픽카드',
     '파워': '파워서플라이', '파워서플라이': '파워서플라이', '케이스': '케이스', '쿨러': 'CPU쿨러', 'cpu쿨러': 'CPU쿨러', '시스템팬': '시스템팬', '팬': '시스템팬' };
   const PLUS_ALIAS = { '캐싱': 'SLC 캐싱', '캐시': 'SLC 캐싱', 'slc': 'SLC 캐싱' };
+  // 12/25: '디램리스'·'디램 미탑재'·'디램 없는 SSD' / '디램 탑재'·'디램 있는 SSD' → 그 SSD 목록 (다른 단어가 있으면 그 이름 안에서)
+  function renderDramSearch(cat) {
+    if (cat && cat !== 'SSD') return false;
+    const m = state.query.match(/(?:디램|dram)[\s-]*(리스|less|미탑재|없는|없음|탑재|있는|있음)/i); if (!m) return false;
+    const want = /^(탑재|있)/.test(m[1]) ? '탑재' : '미탑재', rest = state.query.replace(m[0], ' ').replace(/(?<![a-z])ssd(?![a-z])|에스에스디|제품|추천/gi, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
+    const items = (rest ? PCC.search(db, rest, 'SSD') : db.items.filter(it => it.cat === 'SSD')).filter(it => String(specAll(it, '디램') || '') === want);
+    if (!items.length) return false;
+    body.append(el('div', { class: 'msg', style: 'padding-bottom:0', text: `${rest ? `'${rest}' 중 ` : ''}디램 ${want} SSD` }));
+    renderRanking(items, 'SSD'); return true;
+  }
   function renderPlusSearch(cat) {
     const m = state.query.match(/^(.+?)\s*\+\s*([^+]+?)\s*$/); if (!m) return false;
     const left = m[1].trim().toLowerCase(), term = m[2].trim().toLowerCase().replace(/\s+/g, ' ');
@@ -6093,12 +6104,20 @@ const PCC = (() => {
     if (label === '콘덴서' && /\d차\s*:/.test(t)) return t.split(/,\s*(?=\d차\s*:)/).map(part => { const m = part.match(/^(\d차\s*:)\s*(.*)$/); return el('div', {}, m ? el('span', { class: 'clab', text: m[1] + ' ' }) : '', m ? m[2] : part); });
     return [slotLines(label, t)];
   }
+  // 12/25: 비교표 좌우 순서 바꾸기 (이름 아래 ◀ ▶) — 복사·이미지·링크도 이 순서대로
+  const moveBtns = (i, n, go) => n < 2 ? null : el('span', { class: 'mvb' },
+    el('button', { class: 'btn ghost sm', title: '왼쪽으로 옮기기', 'aria-label': '왼쪽으로 옮기기', disabled: i === 0 ? '' : null, text: '◀', onclick: () => go(i - 1) }),
+    el('button', { class: 'btn ghost sm', title: '오른쪽으로 옮기기', 'aria-label': '오른쪽으로 옮기기', disabled: i === n - 1 ? '' : null, text: '▶', onclick: () => go(i + 1) }));
+  function swapPartCmp(a, b) {
+    const l = loadPartCmp(), x = l.indexOf(keyOf(a)), y = l.indexOf(keyOf(b)); if (x < 0 || y < 0) return;
+    [l[x], l[y]] = [l[y], l[x]]; GM_setValue(PCMP_KEY, l); render();
+  }
   function partCmpTable(items, onlyDiff) {
     const t = el('table', { class: 'cmp' });
-    t.append(el('tr', {}, el('th', { text: items[0].cat }), ...items.map(it => el('th', {},
+    t.append(el('tr', {}, el('th', { text: items[0].cat }), ...items.map((it, i) => el('th', {},
       el('a', { href: '#', text: it.name, onclick: e => { e.preventDefault(); state.selected = it; render(); } }), ' ',
       el('button', { class: 'x', text: '×', title: '비교에서 빼기', onclick: () => { togglePartCmp(it); render(); } }),
-      el('div', {}, el('button', { class: 'btn ghost sm mt4', text: '견적에 담기', onclick: () => addQuiet(it) }))))));
+      el('div', { class: 'mvrow' }, el('button', { class: 'btn ghost sm', text: '견적에 담기', onclick: () => addQuiet(it) }), moveBtns(i, items.length, to => swapPartCmp(it, items[to])))))));
     for (const r of PCC.compareRows(items, onlyDiff))   // 비교표 내용은 core.js 공용 (공유 페이지와 같음)
       t.append(el('tr', { class: r.differ ? 'drow' : '' }, r.label === '추천 점수' ? el('th', {}, r.label + ' ', recInfoBtn(new Set(items.map(it => PCC.recGuideOf(it.rec))))) : el('th', { text: r.label }), ...r.txt.map((v, i) => r.parts ? el('td', { class: ['plist', r.label === '가점 요소' ? 'pl-plus' : 'pl-minus', r.parts[i].length ? '' : 'iss-none'].filter(Boolean).join(' ') }, ...(r.parts[i].length ? r.parts[i].flatMap((x, j) => [j ? ', ' : '', el('span', { class: x.u ? 'uq' : 'cm', text: x.t })]) : ['없음'])) : el('td', { class: [r.best.has(i) ? 'best' : ''].filter(Boolean).join(' '), style: slotStyle(r.label) }, ...cmpCell(r.label, v)))));   // 1.1.31: 이슈 '없음'은 옅게, 있으면 빨강
     return t;
@@ -6251,7 +6270,7 @@ const PCC = (() => {
 
   function renderSaved() {
     const list = loadSaved();
-    if (state.compare) { renderCompare(list.filter(s => state.compare.includes(s.id))); return; }
+    if (state.compare) { renderCompare(state.compare.map(id => list.find(s => s.id === id)).filter(Boolean)); return; }
     state.pick = (state.pick || []).filter(id => list.some(s => s.id === id));
     const cmpBtn = el('button', { class: 'btn sm', text: `선택한 견적 비교 (${state.pick.length})`,
       onclick: () => { if (state.pick.length >= 2) { state.compare = state.pick.slice(0, 4); render(); } } });
@@ -6265,7 +6284,7 @@ const PCC = (() => {
     } });
     if (!state.pick.length) delBtn.disabled = true;
     controls.replaceChildren(el('div', { class: 'btnrow aic' }, cmpBtn, delBtn,
-      el('span', { class: 'hint', text: state.pick.length > 4 ? '비교는 4개까지입니다. 삭제는 고른 만큼 한 번에 지울 수 있습니다.' : '2~4개를 골라 비교합니다. 가격은 지금 데이터로 다시 계산합니다.' })));
+      el('span', { class: 'hint', text: state.pick.length > 4 ? '비교는 4개까지입니다. 삭제는 고른 만큼 한 번에 지울 수 있습니다.' : '2~4개를 골라 비교합니다. 먼저 체크한 견적이 왼쪽에 나옵니다. 가격은 지금 데이터로 다시 계산합니다.' })));
     if (!list.length) { body.append(el('div', { class: 'msg', text: '저장한 견적이 없습니다.\n계산기 탭에서 부품을 찾은 뒤 "견적 저장"을 누르면 여기에 모입니다.' + (__pccSiteRun ? '\n저장한 견적은 이 브라우저에만 저장됩니다.' : '') })); return; }
     list.forEach(s => {
       const st = buildStats(s.build);
@@ -6315,7 +6334,7 @@ const PCC = (() => {
       el('button', { class: 'btn ghost sm', text: '링크로 공유', title: '견적 비교표·상세 스펙 비교를 만료 없는 링크로', onclick: () => estShareMenu(items, stats, 'link') }),
       el('span', { class: 'hint', text: '초록색: 가장 좋은 값 · 굵은 글씨: 견적마다 다른 부품' })));
     const t = el('table', { class: 'cmp' });
-    t.append(el('tr', {}, el('th', { text: '' }), ...items.map(s => el('th', { text: s.name }))));
+    t.append(el('tr', {}, el('th', { text: '' }), ...items.map((s, i) => el('th', {}, s.name, el('div', { class: 'mvrow' }, moveBtns(i, items.length, to => { const ids = items.map(x => x.id); [ids[i], ids[to]] = [ids[to], ids[i]]; state.compare = ids; render(); }))))));
     // 부품 줄
     for (const cat of CAT_ORDER) {
       const cells = stats.map(st => st.rows.filter(r => r.cat === cat));
