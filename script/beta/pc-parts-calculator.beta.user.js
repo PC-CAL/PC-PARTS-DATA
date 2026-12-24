@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기 (베타)
 // @namespace    https://github.com/PC-CAL/PC-PARTS-DATA/beta
-// @version      1.3.0.6
+// @version      1.3.0.7
 // @updateURL    https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @downloadURL  https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
@@ -3630,6 +3630,10 @@ const PCC = (() => {
     .expgrid .tblmenu { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; padding: 8px; background: #f6f8fa; border: 1px solid #e5e7eb; border-radius: var(--r-md); }
     .expgrid .tblmenu .btn { font-size: var(--fs-md); font-weight: 600; padding: 7px 4px; }
     .expgrid .btn.on { background: #eef6ea; }
+    .expgrid .btn.key.on { background: #d7ebcb; }
+    .expgrid .tblmenu .tmhd { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; }
+    .expgrid .tblmenu .tmft { grid-column: 1 / -1; margin: 0; }
+    .seg.sm button { padding: 3px 12px; font-size: var(--fs-sm); }
     .expgrid .expkey { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }   /* 이미지·링크 공유는 둘째 줄 2칸 */
     /* 휴대폰 (좁은 화면·터치) */
     @media (max-width: 600px), (pointer: coarse) {
@@ -6364,18 +6368,35 @@ const PCC = (() => {
     body.append(el('div', { class: 'sum', style: 'border-top:none;padding-top:0' },
       // 1.2.2: 버튼 글자를 줄이고('~로 복사' 뺌) 크게, 3칸 격자로
       el('div', { class: 'sec mt4', text: '내보내기' }),
-      el('div', { class: 'hint', style: 'margin:-2px 0 6px', text: '텍스트·마크다운은 누르면 바로 복사되고, 표는 견적·상세 스펙 중 골라 복사합니다.' }),
-      // 12/24: '상세 스펙' 버튼을 '표 ▾'로 합침 — 누르면 바로 아래 [견적 표 | 상세 스펙 표 | 둘 다] (이미지·링크 공유와 같은 고르기 방식)
-      el('div', { class: 'expgrid' },
-        el('button', { class: 'btn ghost' + (state.tblMenu ? ' on' : ''), title: '표로 복사 — 견적 표 / 상세 스펙 표 / 둘 다', onclick: () => { state.tblMenu = !state.tblMenu; render(); } }, '표', el('span', { class: 'caret', text: state.tblMenu ? '▴' : '▾' })),
-        el('button', { class: 'btn ghost', text: '텍스트', title: '텍스트로 복사', onclick: act('plain') }),
-        el('button', { class: 'btn ghost', text: '마크다운', title: '마크다운으로 복사', onclick: act('md') }),
-        state.tblMenu ? el('div', { class: 'tblmenu' },
-          el('button', { class: 'btn ghost sm', text: '견적 표', title: '견적 표로 복사 — 커뮤니티 글쓰기 편집기에 표로 붙여넣기', onclick: act('html') }),
-          el('button', { class: 'btn ghost sm', text: '상세 스펙 표', title: '견적 부품의 시트 스펙 전체를 표로 복사', onclick: act('htmlspec') }),
-          el('button', { class: 'btn ghost sm', text: '둘 다', title: '견적 표 아래에 상세 스펙 표를 이어서 복사', onclick: act('htmlboth') })) : null,
-        el('div', { class: 'expkey' }, el('button', { class: 'btn ghost key', text: '이미지', title: '견적·상세 스펙 이미지 저장/복사', onclick: () => openImageMenu('est', scoreChk.checked, true) }),
-        el('button', { class: 'btn ghost key', text: '링크 공유', title: '만료 없는 견적 링크', onclick: () => openImageMenu('est', scoreChk.checked, true, 'link') }))),
+      el('div', { class: 'hint', style: 'margin:-2px 0 6px', text: '텍스트·마크다운은 누르면 바로 복사되고, 표·이미지·링크는 견적·상세 스펙 중 골라 만듭니다.' }),
+      // 12/24: 표·이미지·링크 공유를 같은 방식으로 — 누르면 그 줄 바로 아래 [견적 | 상세 스펙 | 둘 다] (창을 띄우지 않음, 다시 누르면 접힘)
+      (() => {
+        const em = state.expMenu || null;
+        const tog = k => () => { state.expMenu = em === k ? null : k; render(); };
+        const mbtn = (k, label, title, cls) => el('button', { class: 'btn ghost' + (cls ? ' ' + cls : '') + (em === k ? ' on' : ''), title, onclick: tog(k) }, label, el('span', { class: 'caret', text: em === k ? '▴' : '▾' }));
+        const three = (f, labels) => ['est', 'spec', 'both'].map((w, n) => el('button', { class: 'btn ghost sm', text: labels[n], onclick: () => f(w) }));
+        const canCopy = !!(window.ClipboardItem && navigator.clipboard && navigator.clipboard.write) && !isTouch;
+        let menu = null;
+        if (em === 'tbl') menu = el('div', { class: 'tblmenu' }, three(w => exportAction(w === 'est' ? 'html' : w === 'spec' ? 'htmlspec' : 'htmlboth', scoreChk.checked), ['견적 표', '상세 스펙 표', '둘 다']));
+        if (em === 'img') {
+          const how = canCopy && GM_getValue('pcc_img_how', 'save') === 'copy' ? 'copy' : 'save';
+          const hs = (v, t) => el('button', { class: how === v ? 'on' : '', text: t, onclick: () => { GM_setValue('pcc_img_how', v); render(); } });
+          menu = el('div', { class: 'tblmenu' },
+            canCopy ? el('div', { class: 'tmhd' }, el('span', { class: 'hint', text: '이미지를' }), el('div', { class: 'seg sm' }, hs('save', '저장'), hs('copy', '복사'))) : null,
+            three(w => imageOut(w, how, scoreChk.checked, true), ['견적', '상세 스펙', '둘 다']),
+            el('div', { class: 'hint tmft', text: how === 'copy' ? "'둘 다'는 한 장으로 이어 붙여 복사합니다." : "'둘 다'는 두 장으로 저장합니다." }));
+        }
+        if (em === 'link') menu = el('div', { class: 'tblmenu' },
+          three(w => shareLink(false, w, true), ['견적', '상세 스펙', '둘 다']),
+          el('div', { class: 'hint tmft', text: '링크를 열면 보여줄 내용을 고르세요. 만료 없는 링크를 만들어 복사합니다.' }));
+        return el('div', { class: 'expgrid' },
+          mbtn('tbl', '표', '표로 복사 — 견적 표 / 상세 스펙 표 / 둘 다'),
+          el('button', { class: 'btn ghost', text: '텍스트', title: '텍스트로 복사', onclick: act('plain') }),
+          el('button', { class: 'btn ghost', text: '마크다운', title: '마크다운으로 복사', onclick: act('md') }),
+          em === 'tbl' ? menu : null,
+          el('div', { class: 'expkey' }, mbtn('img', '이미지', canCopy ? '견적·상세 스펙 이미지 저장/복사' : '견적·상세 스펙 이미지 저장', 'key'), mbtn('link', '링크 공유', '만료 없는 견적 링크', 'key')),
+          em === 'img' || em === 'link' ? menu : null);
+      })(),
       // 12/24: 내보내기 옵션을 줄마다 — '점수·가감점·이슈 포함' 아래에 하위 옵션 두 개를 └ 들여쓰기로. 상위를 끄면 하위는 흐리게·비활성(체크 상태는 기억)
       (() => {
         const sub = (key, def, text, title) => { const g = el('input', { type: 'checkbox' }); const v = GM_getValue(key, def); g.checked = def ? v !== false : !!v; g.addEventListener('change', () => GM_setValue(key, g.checked));
