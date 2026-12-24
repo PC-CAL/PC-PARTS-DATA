@@ -298,7 +298,7 @@
     if (d.sale && d.sale.s) {
       var real = Math.max(0, d.sale.s - (d.sale.d || 0)), base = tThen, gap = base - real;
       html += '<div class="tot"><span>완본체 판매가 <b>' + won(d.sale.s) + '</b>' + (d.sale.d ? ' · 할인·적립 ' + won(d.sale.d) + ' · 체감가 <b>' + won(real) + '</b>' : '') + '</span>' +
-        '<span>' + (d.asm ? '부품+조립비' : '부품 합계') + '(공유 당시)보다 ' + (gap >= 0 ? '<span class="dn">' + won(gap) + ' 저렴</span>' : '<span class="up">' + won(-gap) + ' 비쌈</span>') +
+        '<span>' + (d.asm ? '총합' : '부품 합계') + '(공유 당시)보다 ' + (gap >= 0 ? '<span class="dn">' + won(gap) + ' 저렴</span>' : '<span class="up">' + won(-gap) + ' 비쌈</span>') +
         (base ? ' (' + Math.abs(gap / base * 100).toFixed(1) + '%)' : '') + '</span></div>';
     }
     var avg = PCC.averageScores(rows);
