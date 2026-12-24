@@ -107,7 +107,7 @@
 
   if (inFrame) {
     const mode = q.get('mode') === 'script' ? 'script' : 'web', touch = q.get('touch') === '1';
-    window.__pccBetaPanel = q.get('spanel') === 'side' ? 'side' : 'full';   // 스크립트 패널: 넓은 터치 화면에서 전체 / 오른쪽 560
+    window.__pccBetaPanel = ['side', 'half'].includes(q.get('spanel')) ? q.get('spanel') : 'full';   // 스크립트 패널: 넓은 터치 화면에서 전체 / 오른쪽 560
     if (mode === 'script') mockShop();
     run(mode, touch);
     return;
@@ -136,7 +136,8 @@
     const g4 = document.createElement('div'); g4.className = 'grp';
     if (e.mode === 'script') g4.append(Object.assign(document.createElement('span'), { className: 'lb', textContent: '스크립트 패널' }),
       mk('화면 전체', e.spanel !== 'side', () => apply({ ...e, spanel: 'full' }), '지금 동작: 터치 화면이면 패널이 화면 전체'),
-      mk('오른쪽 560', e.spanel === 'side', () => apply({ ...e, spanel: 'side' }), '시험: 850px 이상 터치 화면에서 패널을 오른쪽 560px로 (판매 페이지가 왼쪽에 보임)'));
+      mk('오른쪽 560', e.spanel === 'side', () => apply({ ...e, spanel: 'side' }), '시험: 850px 이상 터치 화면에서 패널을 오른쪽 560px로 (판매 페이지가 왼쪽에 보임)'),
+      mk('오른쪽 절반', e.spanel === 'half', () => apply({ ...e, spanel: 'half' }), '시험: 850px 이상 터치 화면에서 패널을 화면 절반(최소 400px)으로'));
     const info = Object.assign(document.createElement('span'), { className: 'info' });
     const me = Object.assign(document.createElement('span'), { className: 'info', textContent: `이 기기: ${innerWidth}×${innerHeight} (배율 ${Math.round(devicePixelRatio * 100) / 100})`, title: '지금 이 브라우저 창의 CSS 크기 — 실제 폰·폴드에서 열어 보고 프리셋과 비교' });
     if (!isDefault(e)) { const [w, h] = size(e); info.textContent = (w ? `${w}×${h}` : '창 전체') + (touchOn(e) ? ' · 터치' : '') + ' · 견적·설정은 웹 버전과 같은 저장소'; }
@@ -162,7 +163,7 @@
   const stage = document.createElement('div'); stage.id = 'stage';
   const dev = document.createElement('div'); dev.className = 'dev' + (w ? '' : ' pc');
   const f = document.createElement('iframe');
-  f.src = location.pathname + '?frame=1&mode=' + env.mode + (touchOn(env) ? '&touch=1' : '') + (env.spanel === 'side' ? '&spanel=side' : '') + '&t=' + Date.now();
+  f.src = location.pathname + '?frame=1&mode=' + env.mode + (touchOn(env) ? '&touch=1' : '') + (['side', 'half'].includes(env.spanel) ? '&spanel=' + env.spanel : '') + '&t=' + Date.now();
   // 12/24: 기기 틀이 창보다 크면(실제 폰·폴드에서 열 때 등) 창에 맞게 줄여 보여 줌 — 안 그러면 오른쪽 아래 계산기 버튼이 화면 밖으로 나감
   const fit = () => {
     stage.style.top = bar.offsetHeight + 'px';

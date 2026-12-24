@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기 (베타)
 // @namespace    https://github.com/PC-CAL/PC-PARTS-DATA/beta
-// @version      1.3.0.2
+// @version      1.3.0.3
 // @updateURL    https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @downloadURL  https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
@@ -3602,9 +3602,9 @@ const PCC = (() => {
   const $ = s => root.querySelector(s);
   const panel = $('.panel'), body = $('.body'), meta = $('.meta'), controls = $('.controls'), fab = $('.fab'), noticeBox = $('.notice');
   // 12/24 베타 시험: 웹 베타 '환경 > 스크립트 패널: 오른쪽 560'이면 넓은 터치 화면(850px 이상)에서도 스크립트 패널을 오른쪽 560px로 (판매 페이지가 왼쪽에 보임)
-  if (!__pccSiteRun && window.__pccBetaPanel === 'side') {
+  if (!__pccSiteRun && (window.__pccBetaPanel === 'side' || window.__pccBetaPanel === 'half')) {   // half: 화면 절반(최소 400px)
     panel.classList.add('sidepanel');
-    root.append(Object.assign(document.createElement('style'), { textContent: '@media (min-width: 850px) { .panel.sidepanel, .panel.sidepanel.wide { width: 560px !important; right: 0 !important; box-shadow: -8px 0 24px rgba(0,0,0,.2) !important; } }' }));   // el()은 아직 정의 전
+    root.append(Object.assign(document.createElement('style'), { textContent: '@media (min-width: 850px) { .panel.sidepanel, .panel.sidepanel.wide { width: ' + (window.__pccBetaPanel === 'half' ? 'max(400px, 50vw)' : '560px') + ' !important; right: 0 !important; box-shadow: -8px 0 24px rgba(0,0,0,.2) !important; } }' }));   // el()은 아직 정의 전
   }
   const el = (tag, props = {}, ...kids) => {
     const n = document.createElement(tag);
