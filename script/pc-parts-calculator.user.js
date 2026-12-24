@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기
 // @namespace    https://docs.google.com/spreadsheets/d/1BzS5KSx11k-oaLxc37x33lahjWviZfCqObnbBw54D0I
-// @version      1.3.0
+// @version      1.4.0
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
 // @license      MIT
 // @match        *://*/*
@@ -355,7 +355,7 @@ const PCC = (() => {
     // 1.2.0: '감점 설명' 탭 → (분류|구분|문구) 설명 지도. 제품명이 적힌 줄이 우선, 빈칸이면 그 분류 전체
     const explain = new Map();
     if (raw['감점 설명']) for (const r of parseCsv(raw['감점 설명']).slice(2)) {
-      const cat = norm(r[0]), term = norm(r[1]), text = norm(r[2]), only = norm(r[3]), kind = norm(r[4]) === '가점' ? '가점' : '감점';
+      const cat = norm(r[0]), term = norm(r[1]), text = norm(r[2]), only = norm(r[3]), kind = norm(r[4]) === '가점' ? '가점' : norm(r[4]) === '이슈' ? '이슈' : '감점';   // 12/24: '이슈' 구분 추가
       if (!cat || !term || !text) continue;
       explain.set(cat + '|' + kind + '|' + term + (only ? '|' + only : ''), text);
     }
@@ -487,7 +487,7 @@ const PCC = (() => {
   function search(db, query, cat) {
     const toks = String(query || '').toLowerCase().replace(/[\[\](){}]/g, ' ').split(/\s+/).filter(Boolean);
     if (!toks.length) return [];
-    const alt = t => [t, t.replace('bios', '바이오스'), t.replace('바이오스', 'bios')];   // 1.1.30: BIOS ↔ 바이오스 (시트는 '바이오스'로 통일)
+    const alt = t => [t, t.replace('bios', '바이오스'), t.replace('바이오스', 'bios'), t.replace('80플러스', '80plus')];   // 1.1.30: BIOS ↔ 바이오스 (시트는 '바이오스'로 통일)
     const by = ts => db.items.filter(it => (!cat || it.cat === cat) && ts.every(t => alt(t).some(a => it.search.includes(a))));
     let r = by(toks);
     if (r.length) return r;
@@ -538,7 +538,9 @@ const PCC = (() => {
 
   const VENDORS = /(?<![가-힣A-Za-z])(피씨디렉트|제이씨현|대원씨티에스|이엠텍|인텍앤컴퍼니|아이보라|코잇|디앤디컴|에즈윈|웨이코스|STCOM|서린|파인인포|아스크텍|도우정보|명인일렉트로닉스)(?![가-힣A-Za-z])/gi;
   function parseLine(line) {
-    const rawLine = norm(line);
+    // 12/25: '1테라'·'2T' → TB, '500기가' → GB, 붙여 쓴 삼성 SSD('990PRO') → '990 PRO'
+    const rawLine = norm(line).replace(/(?<![\d.])([1248])\s*테라(?:\s*바이트)?/g, '$1TB').replace(/(?<![\d.a-z])([1248])T(?![a-z0-9가-힣])/gi, '$1TB')
+      .replace(/(?<![\d.])(8|16|24|32|48|64|96|128|250|256|500|512)\s*기가(?!\s*바이트)/g, '$1GB').replace(/(?<![a-z0-9])(8[67]0|9[6789]0|9100)(pro|evo)(?![a-z])/gi, '$1 $2');
     let cat = '', hinted = false;
     const lab = rawLine.match(LABEL);
     if (lab) {   // "파워 : …"처럼 앞에 부품 종류가 적혀 있으면 그걸 우선
@@ -839,6 +841,7 @@ const PCC = (() => {
       const cats = ws.map(w => HEADWORD[w]); if (cats.some(x => !x)) return '';
       return cats.includes('CPU쿨러') ? 'CPU쿨러' : cats[cats.length - 1];
     };
+    const FAN_WORD = /^(\d+(mm|개|ea|x|rpm|핀|pin)?|x[1-9]|led|pwm|fans?|cooling|쿨링|쿨링팬|시스템팬|팬|기본|기본팬|전면|후면|상단|하단|측면|포함|장착|usb|case|케이스|리버스|reverse|무선|wireless)$/i;   // 모델명이 아닌 팬 설명 단어
     // 부품이 아닌 칸 제목: 그 아래 줄은 다음 제목까지 건너뜀
     const SKIPHEAD = /^(fan|팬|시스템\s*팬|o\/s|os|운영체제(\s*\[os\])?|service|서비스|a\/s|배송|기타|무선랜|사운드)$/i;
     const same = (a, b) => a && b && a.cands[0] && b.cands[0] && a.cands[0].it === b.cands[0].it;
@@ -851,7 +854,13 @@ const PCC = (() => {
       if (SKIPHEAD.test(squash(lines[i]).replace(/\s*\[[^\]]*\]$/, ''))) { pending = ''; skipping = true; continue; }
       if (skipping) continue;
       if (/^-{3,}$/.test(lines[i])) { section++; pending = ''; skipping = false; continue; }   // 두 번째 읽기 결과 구분선
-      if (/^\s*(fan|팬|o\/s|os|service|서비스|a\/s)\s*[:：]/i.test(lines[i])) continue;           // "FAN : …" 처럼 부품이 아닌 줄
+      if (/^\s*(o\/s|os|service|서비스|a\/s)\s*[:：]/i.test(lines[i])) continue;           // "OS : …" 처럼 부품이 아닌 줄
+      if (/^\s*(fan|팬)\s*[:：]/i.test(lines[i])) {
+        // 12/25: 'FAN : 기본 쿨링팬 3개'·'FAN : 120mm ARGB x4'는 케이스 기본 팬 설명이라 건너뛰고, 제조사와 모델명이 적힌 시스템팬만 담음
+        const l = lines[i].replace(/^\s*(fan|팬)\s*[:：]\s*/i, '시스템팬 : '), m = matchLine(db, l), it = m && m.cands.length && m.cands[0].it;
+        if (it && it.cat === '시스템팬' && brandIn(it, l) && tokenize(parseLine(l).text).some(t => t.length >= 2 && !FAN_WORD.test(t) && !BRANDS.has(t) && !GENERIC.has(t) && !(it.brandKeys || []).includes(t) && (hasTok(it, t) || (toEnglish(t) && hasTok(it, toEnglish(t)))))) { m.orig = lines[i]; m.section = section; out.push(m); pending = ''; }
+        continue;
+      }
       if (STOP.test(squash(lines[i])) || SERVICE.test(lines[i])) { pending = ''; continue; }
       const pendingWas = pending;
       let cur = pending ? `${pending} : ${lines[i]}` : lines[i];
@@ -1057,23 +1066,24 @@ const PCC = (() => {
     if (opt.caseKeep != null && opt.caseKeepFor === cs.name) return Math.max(0, Math.min(all, Math.round(Number(opt.caseKeep) || 0)));
     return opt.noCaseFans ? 0 : all;
   }
+  // 짧은 그래픽카드 이름 (RTX 5060 Ti)
+  const gpuTag = it => ((it.name.match(/(RTX|GTX|RX|ARC)\s*[A-Z]?\d{3,4}(\s*(Ti|XTX|XT|SUPER|GRE)\b)*/i) || [])[0] || it.name).trim();
   function psuCalc(rows, opt) {
     opt = opt || {};
     const one = cat => rows.find(r => r.it && r.it.cat === cat);
-    const cpuR = one('CPU'), gpuR = one('그래픽카드'), mbR = one('메인보드'), coolR = one('CPU쿨러'), caseR = one('케이스'), ramR = one('RAM');
+    const cpuR = one('CPU'), gpuRs = rows.filter(r => r.it && r.it.cat === '그래픽카드'), gpuR = mainGpu(rows), gpuN = gpuRs.reduce((a, r) => a + (r.count || 1), 0), mbR = one('메인보드'), coolR = one('CPU쿨러'), caseR = one('케이스'), ramRs = rows.filter(r => r.it && r.it.cat === 'RAM');
     const parts = [];   // [이름, W, 설명]
     if (cpuR) { const w = firstW(spec(cpuR.it, '소비 전력 / 권장 전원부')); if (w) parts.push(['CPU', w, '최대 소비 전력']); }
-    if (gpuR) {
+    for (const gpuR of gpuRs) {
       const t = spec(gpuR.it, '소비 전력(최대 제한 전력)'), base = firstW(t), mx = Number((String(t).match(/\((\d+)\s*W\)/i) || [])[1]) || null;
       const useMax = !!(opt.gpuMax && mx), w = useMax ? mx : base;
       const n = gpuR.count || 1;   // 듀얼 그래픽카드면 합산
-      if (w) parts.push(['그래픽카드', w * n, (useMax ? '최대 제한 전력' : '기본 전력') + (n > 1 ? ` ${w}W × ${n}개` : '')]);
+      if (w) parts.push([gpuRs.length > 1 ? `그래픽카드 (${gpuR === mainGpu(rows) ? '주' : '보조'})` : '그래픽카드', w * n, (gpuRs.length > 1 ? gpuTag(gpuR.it) + ' · ' : '') + (useMax ? '최대 제한 전력' : '기본 전력') + (n > 1 ? ` ${w}W × ${n}개` : '')]);
     }
     if (mbR) { const c = spec(mbR.it, '칩셋') || mbR.it.name; const hi = /\b[XZ]\d{3}/i.test(c); parts.push(['메인보드', hi ? PSU_W.mbHigh : PSU_W.mbLow, hi ? 'X·Z 칩셋' : 'B·A·H 칩셋']); }
-    if (ramR) {
-      const sticks = (ramR.count || 1) * (isPkg(ramR.it) ? sticksFor(ramR.it, ramR.opt) : 1);
-      const rgb = /\/\s*있음/.test(spec(ramR.it, '방열판과 RGB 유무')), per = rgb ? PSU_W.ramRgb : PSU_W.ram;
-      parts.push(['램', sticks * per, `${sticks}장 × ${per}W${rgb ? ' (RGB)' : ''}`]);
+    if (ramRs.length) {   // 12/25: 램이 여러 줄이면 모두 더함
+      const L = ramRs.map(r => { const rgb = /\/\s*있음/.test(spec(r.it, '방열판과 RGB 유무')); return { n: (r.count || 1) * (isPkg(r.it) ? sticksFor(r.it, r.opt) : 1), rgb, per: rgb ? PSU_W.ramRgb : PSU_W.ram }; });
+      parts.push(['램', L.reduce((a, x) => a + x.n * x.per, 0), L.map(x => `${x.n}장 × ${x.per}W${x.rgb ? ' (RGB)' : ''}`).join(' + ')]);
     }
     const ssds = rows.filter(r => r.it && r.it.cat === 'SSD');
     if (ssds.length) {
@@ -1105,7 +1115,7 @@ const PCC = (() => {
     const size = w => PSU_SIZES.find(x => x >= w) || Math.ceil(w / 100) * 100;
     const tiers = PSU_TIERS.map(([key, label, pct]) => ({ key, label, pct, need: Math.round(load * (1 + pct / 100)), w: size(load * (1 + pct / 100)) }));
     // 권장: 그래픽카드 칩셋 제조사 공식 권장 파워를 우선 (단, '사용 가능'보다 작으면 사용 가능 용량으로)
-    const vr = gpuR && (gpuR.count || 1) === 1 ? gpuPsuRec(gpuR.it) : null;   // 제조사 권장 파워는 1개 기준이라 듀얼이면 쓰지 않음
+    const vr = gpuR && gpuN === 1 ? gpuPsuRec(gpuR.it) : null;   // 제조사 권장 파워는 1개 기준이라 듀얼이면 쓰지 않음
     if (vr) {
       const w = Math.max(vr.w, tiers[0].w);
       Object.assign(tiers[1], { w, need: w, vendor: vr, raised: w > vr.w });
@@ -1154,21 +1164,32 @@ const PCC = (() => {
     return pw >= sw.need ? 'sweet' : pw >= rc.need ? 'rec' : pw >= mn.need ? 'min' : 'low';
   }
 
+  // 12/25: 서로 다른 그래픽카드 2종 — 성능 점수가 높은 쪽이 '주', 나머지는 '보조' (점수·판정은 주만, 가격·전력·호환 검사는 모두)
+  function mainGpu(rows) {
+    return rows.filter(r => r.it && r.it.cat === '그래픽카드').reduce((a, r) => (!a || (scoreNum(r.it.perf) ?? -1) > (scoreNum(a.it.perf) ?? -1) ? r : a), null);
+  }
+  const noSubGpu = rows => { const g = mainGpu(rows); return rows.filter(r => !r.it || r.it.cat !== '그래픽카드' || r === g); };
+  // 그래픽카드를 꽂을 수 있는 슬롯: x16 모양 + 우측이 뚫린 짧은 슬롯. '4.0 x16(@4) [7]' → { gen: 4, lanes: 4, pos: 7 }
+  function gpuSlots(mb) {
+    return [...String(mb ? spec(mb, 'PCIe 슬롯') : '').matchAll(/(\d)\.0\s*x(\d+)((?:\([^)]*\))*)\s*(?:\[(\d+)\])?/g)]
+      .filter(m => m[2] === '16' || /뚫/.test(m[3])).map(m => ({ gen: Number(m[1]), lanes: Number((m[3].match(/@(\d+)/) || [])[1] || m[2]), pos: Number(m[4]) || 0 }));
+  }
   function averageScores(rows) {
     // 시트 계산기와 같이 케이스는 빼고(점수 없음) 나머지 부품의 평균
-    const rs = rows.filter(r => r.it && r.it.cat !== '케이스');
+    const rs = noSubGpu(rows).filter(r => r.it && r.it.cat !== '케이스');
     const avg = key => { const v = rs.map(r => scoreNum(r.it[key])).filter(x => x !== null); return v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length * 100) / 100 : null; };
     return { perf: avg('perf'), rec: avg('rec'), n: rs.length };
   }
 
   // 1.2.0: 가점·감점 항목 설명 — [{t: 문구, d: 설명}] (설명이 없거나 문구와 같으면 d는 빈칸)
   function explainItems(db, it, kind) {
-    const v = String((kind === '가점' ? it.plus : it.minus) || '');
+    const v = String((kind === '가점' ? it.plus : kind === '이슈' ? it.issue : it.minus) || '');   // 12/24: '이슈'도 — 따로 쓴 설명이 없으면 같은 문구의 감점 설명을 씀
     if (!v || /^\s*(없음|-)\s*$/.test(v)) return [];
     const ex = (db && db.explain) || new Map();
     return v.split(',').map(t => t.trim()).filter(t => t && !/^(없음|-)$/.test(t)).map(t => {
       const t0 = t.replace(/\s*\(\d{3}mm\)/, '');   // 1.2.2: 'E-ATX(277mm) 보드로…' 설명이 없으면 'E-ATX 보드로…' 설명
-      const d = ex.get(it.cat + '|' + kind + '|' + t + '|' + it.name) || ex.get(it.cat + '|' + kind + '|' + t) || ex.get(it.cat + '|' + kind + '|' + t0) || '';
+      const look = k => ex.get(it.cat + '|' + k + '|' + t + '|' + it.name) || ex.get(it.cat + '|' + k + '|' + t) || ex.get(it.cat + '|' + k + '|' + t0) || '';
+      const d = look(kind) || (kind === '이슈' ? look('감점') : '');
       return { t, d: d && d !== t ? d : '' };
     });
   }
@@ -1183,14 +1204,15 @@ const PCC = (() => {
   };
   const CAT_SHORT = { 'RAM': '램', '파워서플라이': '파워', 'CPU쿨러': '쿨러' };
   function buildVerdict(rows) {
-    const rs = rows.filter(r => r.it && r.it.cat !== '케이스').map(r => ({ it: r.it, v: scoreNum(r.it.rec) })).filter(x => x.v !== null);
+    const rs = noSubGpu(rows).filter(r => r.it && r.it.cat !== '케이스').map(r => ({ it: r.it, v: scoreNum(r.it.rec) })).filter(x => x.v !== null);
     if (!rs.length) return null;
     const avg = averageScores(rows).rec;
     const n = k => rs.filter(x => x.v === k).length, n0 = n(0), n2 = n(2), n4 = n(4);
     const gpu = rs.find(x => x.it.cat === '그래픽카드');
     const chip = gpu ? String(spec(gpu.it, '칩셋') || gpu.it.name) : '';
     const hiGpu = /(^|\D)50(70|80|90)(\D|$)|RX\s*9070/i.test(chip);
-    const dl = rs.filter(x => x.it.cat === 'SSD' && /HMB|없음/i.test(spec(x.it, '디램 스펙')));
+    const noDram = it => /HMB|없음/i.test(spec(it, '디램 스펙')) || ((it.allSpecs || []).find(([k]) => k === '디램') || [])[1] === '미탑재';   // 12/25: 디램 스펙이 '불명'이어도 분류가 디램리스면 디램리스로
+    const dl = rs.filter(x => x.it.cat === 'SSD' && noDram(x.it));
     const dlWeak = hiGpu && dl.length > 0;
     const goOk = (avg >= 6 && n0 === 0 && n2 === 0 && n4 <= 2) || (avg >= 7 && n0 === 0);
     const tier = goOk && !dlWeak ? 'go' : (goOk || (avg >= 5 && n0 === 0 && n2 <= 1)) ? 'ok' : 'change';
@@ -1440,9 +1462,11 @@ const PCC = (() => {
     const R = [];
     const add = (level, title, detail) => R.push({ level, title, detail: detail || '' });
     const one = cat => (rows.find(r => r.it && r.it.cat === cat) || {}).it;
-    const cpu = one('CPU'), mb = one('메인보드'), gpu = one('그래픽카드'), psu = one('파워서플라이'), cs = one('케이스'), cool = one('CPU쿨러');
+    const cpu = one('CPU'), mb = one('메인보드'), gpu = (mainGpu(rows) || {}).it, psu = one('파워서플라이'), cs = one('케이스'), cool = one('CPU쿨러');
     const ramRows = rows.filter(r => r.it && r.it.cat === 'RAM'), ramRow = ramRows[0], ram = ramRow && ramRow.it;   // 1.1.30: 램이 여러 줄이면 개수는 합쳐서, 규격·속도는 줄마다
     const ssds = rows.filter(r => r.it && r.it.cat === 'SSD').map(r => r.it);
+    // 12/25: 그래픽카드 여러 장 — 주 카드부터 한 장씩 펼친 목록
+    const gpuRows = rows.filter(r => r.it && r.it.cat === '그래픽카드'), gpus = gpuRows.slice().sort((a, b) => (b.it === gpu) - (a.it === gpu)).flatMap(r => Array(r.count || 1).fill(r.it));
 
     // CPU ↔ 메인보드 소켓
     if (cpu && mb) {
@@ -1571,6 +1595,28 @@ const PCC = (() => {
         }
       }
     }
+    // 12/25: 보조 그래픽카드 길이 + 그래픽카드 2장 슬롯 (슬롯 한 칸 = 20.32mm)
+    if (cs && gpus.length > 1) {
+      const max = mm(spec(cs, '그래픽카드 최대 길이')) || mm(spec(cs, '그래픽카드'));
+      for (const g of new Set(gpus.filter(x => x !== gpu))) { const len = mm(spec(g, '가로 길이')); if (len && max && len > max) add('bad', '보조 그래픽카드가 케이스에 안 들어감', `${gpuTag(g)} ${len}mm, 케이스 최대 ${max}mm`); }
+    }
+    if (mb && gpus.length > 1) {
+      const slots = gpuSlots(mb);
+      if (slots.length && gpus.length > slots.length) add('bad', '그래픽카드를 꽂을 슬롯이 부족함', `그래픽카드 ${gpus.length}개, 메인보드에 그래픽카드를 꽂을 수 있는 슬롯 ${slots.length}개`);
+      else if (slots.length && gpus.length === 2) {
+        const bw = x => 2 ** x.gen * x.lanes, first = slots.reduce((a, x) => (bw(x) > bw(a) ? x : a)), U = 20.32;
+        const t1 = mm(spec(gpus[0], '두께')) || 0, t2 = mm(spec(gpus[1], '두께')) || 0;
+        const rest = slots.filter(x => x !== first), fit = rest.filter(x => !x.pos || !first.pos || (x.pos > first.pos ? (x.pos - first.pos) * U >= t1 : (first.pos - x.pos) * U >= t2));
+        const at = (fit.length ? fit : rest).reduce((a, x) => (bw(x) > bw(a) ? x : a)), where = at.pos ? `${at.pos}번 슬롯` : '두 번째 슬롯';
+        if (!fit.length) add('warn', '그래픽카드 2장의 간격이 부족함', `주 그래픽카드 두께 ${t1}mm가 ${where}을 가려, 보조 그래픽카드를 꽂으려면 라이저 케이블 등이 필요할 수 있습니다.`);
+        else {
+          const cn = cs && !/^\s*수직/.test(spec(cs, 'PCIe 슬롯')) ? Number((String(spec(cs, 'PCIe 슬롯')).match(/^\s*(\d+)/) || [])[1] || 0) : 0, use = Math.max(1, Math.ceil(t2 / U - 0.1));
+          if (cn && at.pos && at.pos + use - 1 > cn) add('warn', '보조 그래픽카드가 케이스 슬롯 범위를 벗어남', `${where}부터 ${use}칸을 차지하는데 케이스 PCIe 슬롯은 ${cn}칸입니다. 아래쪽 파워 덮개·하단 팬과 닿을 수 있어 확인해 주세요.`);
+          const x8 = /^지원/.test(spec(mb, 'x8/x8 지원')) && at.gen === first.gen && at.lanes >= 8;
+          add('note', '그래픽카드 2장 구성', x8 ? `이 메인보드는 x8/x8을 지원해 두 장이 PCIe ${at.gen}.0 x8씩 나눠 동작합니다. (보조: ${where})` : `보조 그래픽카드는 ${where}에서 PCIe ${at.gen}.0 x${at.lanes} 속도로 동작합니다.`);
+        }
+      }
+    }
     // 케이스 ↔ 쿨러 (케이스 동봉 수랭은 이미 장착돼 있어 장착 검사 생략)
     if (cool && cs && cool.bundleOf === cs.name) add('ok', `케이스 동봉 수랭 쿨러 (미리 장착, 라디 장착 검사 생략)`);
     else if (cool) {
@@ -1695,15 +1741,36 @@ const PCC = (() => {
       if (pw && pc.ready) {
         const [mn, rc, sw] = pc.tiers, t = psuTier(pc, pw), rate = Math.round(pc.load / pw * 100);
         // 그래픽카드 칩셋 공식 권장 파워(5080 850W 등) 이상이면 빨간 경고 대신 주의 (12/7: 270K Plus + 5080 + 850W가 741W×1.15=852W로 '부족'이던 문제)
-        const gr = gpuPsuRec(gpu);
+        const gr = gpus.length > 1 ? null : gpuPsuRec(gpu);   // 공식 권장 파워는 한 장 기준
         if (t === 'low' && gr && pw >= gr.w) add('warn', '파워 용량 여유가 적음', `예상 최대 소비 ${pc.load}W, 파워 ${pw}W (부하율 약 ${rate}%) → ${gr.maker} 공식 권장(${gr.chip} ${gr.w}W${gr.est ? ' 추정' : ''})은 충족하지만, CPU와 그래픽카드를 동시에 최대로 쓰면 여유가 적습니다. 권장 ${rc.w}W`);
         else if (t === 'low') add('bad', '파워 용량 부족', `예상 최대 소비 ${pc.load}W → 최소 ${mn.w}W 이상 필요 (파워 ${pw}W)`);
         else if (t === 'min') add('warn', '파워 용량 여유가 적음', `예상 최대 소비 ${pc.load}W, 파워 ${pw}W (부하율 약 ${rate}%) → 사용은 가능하지만 권장 ${rc.w}W보다 작습니다.`);
         else add('ok', `파워 용량 ${t === 'sweet' ? '충분 · 스윗스팟' : '충분'} (예상 ${pc.load}W / ${pw}W, 부하율 약 ${rate}%)`);
       }
     }
+    // 12/25: 그래픽카드 여러 장 — 전력 큰 카드부터 12V-2x6 케이블을 쓰고, 모자라면 8핀 변환 젠더로, 8핀은 모두 더해서 비교
+    if (psu && gpus.length > 1) {
+      const wOf = g => firstW(spec(g, '소비 전력(최대 제한 전력)')) || 0, p8 = psuPcie(spec(psu, 'PCIe 8핀 케이블')), h = String(spec(psu, '12V-2x6 케이블') || '');
+      const none = /없음|별매/.test(h), hw = Number((h.match(/(\d{3})\s*W/) || [])[1] || 0), cnt = none ? 0 : Number((h.match(/(\d+)\s*개/) || [])[1] || 0), known = none || cnt > 0;
+      let left = cnt, need = 0, needH = 0; const adapt = [], weakH = [], how = [];
+      for (const g of gpus.slice().sort((a, b) => wOf(b) - wOf(a))) {
+        const port = spec(g, '전원 포트'), w = wOf(g), n8 = Number((port.match(/8핀\s*(\d+)\s*개/) || [])[1] || 0), nh = /12V-2x6|12VHPWR/i.test(port) ? Number((port.match(/12V[^,]*?(\d+)\s*개/) || [])[1] || 1) : 0;
+        if (nh) {
+          needH += nh;
+          if (!known || left >= nh) { left -= nh; if (hw && hw * nh < w) weakH.push(`${gpuTag(g)} ${w}W`); how.push(`${gpuTag(g)}: 12V-2x6 ${nh}개`); }
+          else { const k = Math.max(2, Math.ceil(w / 150)); need += k; adapt.push(gpuTag(g)); how.push(`${gpuTag(g)}: 변환 젠더(8핀 ${k}개)`); }
+        } else if (n8) { need += n8; how.push(`${gpuTag(g)}: 8핀 ${n8}개`); }
+      }
+      const det = how.join(' / ') + ` · 파워 12V-2x6 ${known ? cnt + '개' : '정보 미상'}, 8핀 ${p8.known ? p8.n + '개' : '정보 미상'}`;
+      if (p8.known && need > p8.n) add('bad', `그래픽카드 ${gpus.length}장 전원 케이블 부족`, det);
+      else if (weakH.length) add('warn', '12V-2x6 케이블 용량이 그래픽카드보다 낮음', `케이블 ${hw}W, ${weakH.join(', ')} · ${det}`);
+      else if (adapt.length) add('warn', `12V-2x6 케이블이 모자라 ${adapt.join(', ')}은(는) 변환 젠더 사용`, det);
+      else if ((needH && !known) || (need && !p8.known)) add('note', '그래픽카드 전원 케이블 정보 미상', det);
+      else if (need && p8.n - p8.y < need) add('note', `그래픽카드 ${gpus.length}장 전원 연결 가능 (Y자 케이블 사용)`, det);
+      else add('ok', `그래픽카드 ${gpus.length}장 전원 연결 가능 (${how.join(' / ')})`);
+    }
     // 파워 케이블: 그래픽카드 전원
-    if (psu && gpu) {
+    else if (psu && gpu) {
       const port = spec(gpu, '전원 포트'), gw = firstW(spec(gpu, '소비 전력(최대 제한 전력)')) || 0;
       const p8 = psuPcie(spec(psu, 'PCIe 8핀 케이블')), h = spec(psu, '12V-2x6 케이블');
       const need8 = Number((port.match(/8핀\s*(\d+)\s*개/) || [])[1] || 0);
@@ -1800,7 +1867,7 @@ const PCC = (() => {
       if (mb) {
         const heads = n(spec(mb, '팬헤더 수')), argbH = n(spec(mb, 'ARGB 헤더 수'));
         // 데이지체인 팬은 한 묶음(줄)당 헤더 1개, 아니면 팬마다 1개(1.1.26: N개 일체형은 한 세트당 1개) + CPU 쿨러 1개 + 수랭 펌프 1개
-        //   1.1.25: 무선 팬(리안리 UNI FAN Wireless 등)은 무선 컨트롤러로 연결해 메인보드 헤더를 쓰지 않음
+        //   무선 팬(리안리 UNI FAN Wireless 등)도 일부러 똑같이 셈: 수신기가 메인보드 4핀 팬 헤더로 전원을 받는 것이 기본 (SATA 분배 케이블은 선택). 1.1.25에서 뺐다가 되돌림
         const need = fanRows.reduce((a, r) => a + (/데이지체인/.test(spec(r.it, '부가기능')) ? (r.count || 1) : fanBundles(r)), 0) + (cool ? 1 : 0) + (radFans ? 1 : 0);
         if (heads && need > heads) {
           if (fanHub) add('note', `팬 헤더 ${heads}개보다 연결할 팬이 많음 (팬 허브 사용)`, `${hubOpt ? '팬 컨트롤러(허브)' : '케이스 팬 허브'}로 연결하면 됩니다. 필요 헤더 약 ${need}개 (CPU 쿨러·펌프 포함)`);
@@ -1834,7 +1901,8 @@ const PCC = (() => {
           let rp = (rows.find(r => r.it === cool) || {}).pos || '';
           if (!rp) {   // 라디 위치를 안 골랐으면 비어 있는 라디 자리 중 상단 → 전면 → 측면 → 하단 순으로 단다고 봄
             rp = ['상단', '전면', '측면', '하단'].find(p => !used[p] && (t => t && !/^\s*x\s*$/i.test(t) && (!rad.size || radFits(t, rad.size)))(String(spec(cs, p + ' 라디') || ''))) || '';
-            if (rp) radNote = `라디에이터는 ${rp}으로 가정하였습니다.`;   // 상단·전면·측면·하단 모두 받침 ㄴ → '으로' else loose += rad.fans;
+            if (rp) radNote = `라디에이터는 ${rp}으로 가정하였습니다.`;   // 상단·전면·측면·하단 모두 받침 ㄴ → '으로'
+            else loose += rad.fans;   // 달 만한 라디 자리를 못 찾으면 '위치 미정' 팬으로 셈
           }
           if (rp) put(rp, rad.fanSize, rad.fans);
         }
@@ -1945,7 +2013,7 @@ const PCC = (() => {
     [/전원\s*포트|커넥터|8핀|12v/i, /전원 포트|8핀|12V-2x6|SATA 전원|MOLEX/], [/클럭/, /클럭/], [/캐시/, /캐시/], [/코어|스레드/, /코어/],
     [/(?<![가-힣])다이(?![가-힣])/, /^다이$/], [/보증|(?<![a-z])a\/?s(?![a-z])/i, /보증|AS 기간/], [/컨트롤러/, /컨트롤러/], [/낸드/, /낸드/], [/디램|dram/i, /디램/],
     [/읽기|쓰기|속도/, /읽기|쓰기/], [/tbw|내구/i, /TBW/], [/slc/i, /SLC/], [/모듈러/, /모듈러/], [/콘덴서|커패시터/, /콘덴서/],
-    [/oem/i, /OEM/], [/인증|80\s*plus|사이버네틱스|cybenetics/i, /80PLUS|Cybenetics/], [/케이블/, /케이블|커넥터/], [/라디|수랭/, /라디/],
+    [/oem/i, /OEM/], [/인증|80\s*plus|효율|사이[버베]네틱스|cybenetics/i, /80PLUS|Cybenetics|효율/], [/(?<!저)소음(?!\s*(?:적|낮|없|이 적|이 낮))|데시벨/, /소음/], [/케이블/, /케이블|커넥터/], [/라디|수랭/, /라디/],
     [/(?<![가-힣])팬(?:\s*구성|\s*개수)?(?![가-힣])/, /팬/], [/사이즈|크기/, /사이즈|가로 길이|세로 길이|^규격$/], [/보드\s*규격|지원\s*규격|(?<![가-힣])규격(?![가-힣])|폼\s*팩터|form\s*factor/i, /보드 규격|^규격$/], [/확장|베이|하드/, /^확장$/],
     [/호스/, /호스/], [/주의/, /주의사항/], [/소켓/, /소켓/], [/칩셋/, /칩셋/], [/(?<![가-힣\d-])세대(?![가-힣])/, /^세대$/], [/(?<![가-힣a-z-])타입(?![가-힣])/i, /^타입$/]
   ];
@@ -1971,7 +2039,7 @@ const PCC = (() => {
   }
 
   function askSpec(db, query, cat) {
-    let q = ' ' + String(query || '') + ' ';
+    let q = ' ' + String(query || '').replace(/80\s*플러스/g, '80PLUS') + ' ';
     // 호환 질문: 부품 두 개 이상
     if (COMPAT_Q.test(q)) {
       const body = q.replace(COMPAT_Q, ' ').replace(/(되나요|돼|되|해|할까|하나요|한가요|은지|는지|인지)\s*$/g, ' ').replace(ASK_FILLER, ' ');
@@ -1986,6 +2054,7 @@ const PCC = (() => {
     for (const [re, key, label] of ASK_EXTRA) if (re.test(q)) { extras.push([key, label]); q = q.replace(re, ' '); }
     if (!pats.length && !extras.length) return null;
     let rest = q.replace(ASK_FILLER, ' ').replace(/\s+/g, ' ').trim();
+    if (!rest && search(db, query, cat).length) return null;   // 12/25: '80PLUS'·'모듈러'처럼 항목 말만 적었는데 그 말이 든 제품이 있으면 일반 검색으로
     let found = findPart(db, rest, cat);
     if (!found) return { kind: 'spec', rest, part: null };
     // 질문 말이 사실 제품 이름의 일부였던 경우(예: "B850M MAX GAMING WIFI"의 WIFI)는 이름으로 되돌림
@@ -2326,7 +2395,7 @@ const PCC = (() => {
   }
   function deriveSsd(it) {
     const cls = sv(it, '분류');
-    if (cls) putAfter(it, '분류', [['인터페이스', (cls.match(/PCIe\s*[\d.]+/i) || [''])[0].replace(/\s+/, ' ')], ['낸드 종류', (cls.match(/TLC|QLC|MLC/i) || [''])[0].toUpperCase()], ['디램', /탑재/.test(cls) ? '탑재' : /리스/.test(cls) ? '리스' : '']]);
+    if (cls) putAfter(it, '분류', [['인터페이스', (cls.match(/PCIe\s*[\d.]+/i) || [''])[0].replace(/\s+/, ' ')], ['낸드 종류', (cls.match(/TLC|QLC|MLC/i) || [''])[0].toUpperCase()], ['디램', /탑재/.test(cls) ? '탑재' : /리스/.test(cls) ? '미탑재' : '']]);
     const cc = ssdCapClass(sv(it, '용량'));
     putAfter(it, '용량', [['용량 급', cc ? cc.c : '']]);
     const ctl = sv(it, '컨트롤러');
@@ -2777,6 +2846,7 @@ const PCC = (() => {
       // 1.2.2: AS 기간(길수록)·12V-2x6 케이블(출력 W 클수록)도 가장 좋은 값 초록
       const extra = { 'AS 기간': v => { const t = String(v || ''), y = t.match(/(\d+(?:\.\d+)?)\s*년/), m = t.match(/(\d+)\s*개월/); return y ? Number(y[1]) : m ? Number(m[1]) / 12 : null; },
         '모듈러 여부': v => { const t = String(v || ''); return /풀/.test(t) ? 2 : /세미/.test(t) ? 1 : /일체|일반|논모듈러/.test(t) ? 0 : null; },   // 일반(일체형) < 세미 < 풀
+        '80PLUS 인증': v => { const r = rankOf('80PLUS 등급', String(v || '').replace(/\s/g, '')); return r >= 0 ? r : null; },   // 12/25
         'MOLEX 커넥터': v => { const m = String(v || '').match(/(\d+)/); return m ? Number(m[1]) : /없음|X/i.test(String(v)) ? 0 : null; },   // 12/24: 커넥터 수는 많을수록
         'SATA 전원 커넥터': v => { const m = String(v || '').match(/(\d+)/); return m ? Number(m[1]) : null; },
         '12V-2x6 케이블': v => { const t = String(v || ''); if (/없음|별매/.test(t)) return 0; const w = t.match(/(\d+)\s*W/i); return w ? Number(w[1]) : null; } }[h];
@@ -2794,7 +2864,7 @@ const PCC = (() => {
     for (let i = 0; i < 5; i++) { s = A[n % 62] + s; n = Math.floor(n / 62); }
     return s + A[h2 % 62];
   }
-  return { explainItems, buildVerdict, VERDICT, REC_GUIDE, recGuideOf, fanCount, fanUnits, fanBundles, fanUni, fanSize, caseFanSlots, caseFanPlaces, fanPosSplit, radInfo, FAN_POS, compareRows, partId, specPairsFor, ramCapText, SPEC_KEYS, BIOS_MARK, SHEET_ID, SUMMARY_TAB, PARTS, GPU_CHIP_ORDER, gpuChipRank, pkgSticks, sticksFor, FIELD_META, rankOf, ramCapView, coolerSocketOk, m2Heatsinks, laneClass, chipRank, LANE_ORDER, askSpec, averageScores, checkBuild, psuCalc, caseKeepOf, psuTier, psuWatt, gpuPsuRec, PSU_W, mbForm, isPkg, ramPack, PKG_STICKS, cpuSocket, radFits, psuEps, psuPcie, fetchAll, buildDb, search, parseCsv, num, matchText, matchLine, parseLine, looksLikePart, wordsToText };
+  return { mainGpu, gpuSlots, gpuTag, explainItems, buildVerdict, VERDICT, REC_GUIDE, recGuideOf, fanCount, fanUnits, fanBundles, fanUni, fanSize, caseFanSlots, caseFanPlaces, fanPosSplit, radInfo, FAN_POS, compareRows, partId, specPairsFor, ramCapText, SPEC_KEYS, BIOS_MARK, SHEET_ID, SUMMARY_TAB, PARTS, GPU_CHIP_ORDER, gpuChipRank, pkgSticks, sticksFor, FIELD_META, rankOf, ramCapView, coolerSocketOk, m2Heatsinks, laneClass, chipRank, LANE_ORDER, askSpec, averageScores, checkBuild, psuCalc, caseKeepOf, psuTier, psuWatt, gpuPsuRec, PSU_W, mbForm, isPkg, ramPack, PKG_STICKS, cpuSocket, radFits, psuEps, psuPcie, fetchAll, buildDb, search, parseCsv, num, matchText, matchLine, parseLine, looksLikePart, wordsToText };
 })();
 
 // ===== 화면 =====
@@ -2964,6 +3034,19 @@ const PCC = (() => {
   const NOTES_SHEET_URL = 'https://docs.google.com/spreadsheets/d/' + PCC.SHEET_ID + '/htmlview?gid=1908038046';   // 보기 전용 (편집 권한 요청 버튼 안 뜸)
   // 스크립트 패치노트: 1.0 배포부터 기록 (판올림할 때 맨 위에 ['버전', '추가|수정|삭제', '내용'] 추가)
   const SCRIPT_NOTES = [
+    ['1.4.0', '추가', "서로 다른 그래픽카드 2장(예: RTX 5080 + RTX 5060 Ti): 담을 때 [바꾸기]·[추가]를 고르고, 가격·소비 전력은 합쳐 계산, 평균 점수·판정은 성능이 높은 쪽(주)으로. 슬롯 수·카드 간격·케이스 길이·전원 케이블도 검사"],
+    ['1.4.0', '추가', "파워 계산: '자세히 찾기'와 빠진 CPU·그래픽카드 '없음' 칩으로 부품 검색에서 골라 담으면 바로 돌아옴, '권장 ○○W 이상 파워 찾기'"],
+    ['1.4.0', '추가', "이슈에도 쉬운 설명 (가점·감점처럼 눌러서 보기)"],
+    ['1.4.0', '추가', "부품 비교: '+ 비교할 부품 찾기'로 같은 종류의 부품을 이어서 담기 / 부품 비교·견적 비교: ◀ ▶로 좌우 순서 바꾸기(복사·이미지·링크도 같은 순서), 견적 비교는 먼저 체크한 견적이 왼쪽"],
+    ['1.4.0', '추가', "부품 검색: '디램리스'·'디램 없는 SSD'·'디램 있는 SSD' / SSD 스펙의 디램 표시를 '탑재·미탑재'로"],
+    ['1.4.0', '수정', "부품 인식: '990PRO'처럼 붙여 쓴 이름, '1테라'·'2T'·'500기가' 용량 표기 / 공유 페이지의 '지금 가격'에 SSD 개수가 빠지던 문제"],
+    ['1.4.0', '변경', "화면: 펼친 폴드 같은 넓은 터치 화면도 좌우 2단, 휴대폰은 부품을 카드로 나누고 제품 이름 칸을 넓게, 좁은 휴대폰은 탭 줄만 위에 고정"],
+    ['1.4.0', '변경', "내보내기: 표·이미지·링크 공유를 누르면 바로 아래에서 견적·상세 스펙·둘 다 중에 고르기 (이미지는 저장·복사 선택을 기억)"],
+    ['1.4.0', '변경', "설명을 펼치거나 목록이 길어질 때 스크롤바 때문에 화면이 밀리지 않게, 부품 상세에서 돌아오면 목록에서 보던 자리로"],
+    ['1.4.0', '수정', "판매가·할인에 적은 금액이 칸에서 사라지고, 다시 눌렀다 나오면 0원이 되던 문제"],
+    ['1.4.0', '수정', "부품 상세의 '견적에 담기'로 CPU·메인보드·파워·케이스·쿨러를 담으면 바뀌지 않고 하나 더 담기던 문제"],
+    ['1.4.0', '수정', "부품 검색 '관련순'에도 가격 범위와 '판매 중인 제품만'을 적용(숨긴 제품 수와 '모두 보기' 표시) / 조립비를 0원으로 적을 수 있게 / '80PLUS'·'와이파이'·'80플러스' 한 단어 검색"],
+    ['1.4.0', '수정', "계산: 램을 여러 줄 담으면 소비 전력을 모두 합침, 달 자리가 없는 라디에이터 팬도 빈 팬 자리 안내에 반영, 디램 스펙이 '불명'인 디램리스 SSD도 판정에 반영 / 견적 글의 'FAN : 제품 이름' 줄도 시스템팬으로 인식"],
     ['1.3.0', '추가', "견적 판정 보류: CPU·메인보드·RAM·그래픽카드·SSD·파워·케이스·CPU쿨러 중 빠진 부품이 있으면 판정 대신 '판정 보류'와 빠진 부품 표시, 부품 목록 아래 '없음' 칩을 누르면 그 분류 부품 검색으로"],
     ['1.3.0', '추가', "호환성: E-ATX 메인보드 가로 폭과 케이스 지원 폭 비교 (폭이 공개되지 않은 케이스는 제조사 문의 안내)"],
     ['1.3.0', '추가', "호환성: 케이스 빈 팬 자리 안내('(위치) 팬 빈 상태로 출고, 추가 장착 가능'), 흡기 자리에 팬이 하나도 없으면 '흡기 팬 없음' 주의"],
@@ -3070,7 +3153,8 @@ const PCC = (() => {
   // 설정 (Tampermonkey 메뉴 없이도 쓸 수 있게 패널 안에서): 화면 버튼, 버튼 위치, 단축키
   function openSettings() {
     const old = root.querySelector('.notes-modal'); if (old) old.remove();
-    const close = () => m.remove();
+    capturing = false;
+    const close = () => { if (capturing) { capturing = false; showToast('단축키 변경을 취소했습니다.', 1500); } m.remove(); };   // 12/25: 단축키를 바꾸다 창을 닫으면 입력 대기도 끝냄
     const fabChk = el('input', { type: 'checkbox' }); fabChk.checked = !!GM_getValue(FAB_KEY, fabDefault());
     if (!canHideFab()) { fabChk.checked = true; fabChk.disabled = true; }
     fabChk.addEventListener('change', () => { GM_setValue(FAB_KEY, fabChk.checked); applyFab(); showToast(fabChk.checked ? '화면 버튼을 켰습니다.' : `화면 버튼을 숨겼습니다. ${comboText(getShortcut())}${HAS_MENU ? ' 또는 Tampermonkey 메뉴' : ''}로 열 수 있습니다.`, 2500); });
@@ -3107,15 +3191,15 @@ const PCC = (() => {
             return row('버튼 꾸미기',
               el('div', {}, '문구 ', txt),
               el('div', { style: 'margin-top:6px;display:flex;gap:4px;align-items:center;flex-wrap:wrap' }, '색상 ', ...sw, pick),
-              el('div', { style: 'margin-top:6px' }, '크기 ', size, '  투명도 ', alpha),
-              el('div', { style: 'margin-top:6px' }, el('button', { class: 'btn ghost sm', text: '기본으로', onclick: () => { GM_setValue(FABSTYLE_KEY, null); txt.value = ''; pick.value = '#375623'; size.value = 'm'; alpha.value = '0'; styleFab(); if (typeof placeFab === 'function') placeFab(); } })),
+              el('div', { class: 'mt6' }, '크기 ', size, '  투명도 ', alpha),
+              el('div', { class: 'mt6' }, el('button', { class: 'btn ghost sm', text: '기본으로', onclick: () => { GM_setValue(FABSTYLE_KEY, null); txt.value = ''; pick.value = '#375623'; size.value = 'm'; alpha.value = '0'; styleFab(); if (typeof placeFab === 'function') placeFab(); } })),
               el('div', { class: 'hint', text: '사이트 색과 겹치거나 휴대폰에서 버튼이 클 때 바꿔 보세요. 바로 적용됩니다.' }));
           })(),
           isTouch ? null : row('단축키', el('span', {}, '지금: ', keyText, ' '),
             el('button', { class: 'btn ghost sm', text: '바꾸기', onclick: () => { capturing = true; showToast('원하는 단축키를 누르세요. 지금: ' + comboText(getShortcut()) + ' (취소: Esc)'); const t = setInterval(() => { if (!capturing) { clearInterval(t); keyText.textContent = comboText(getShortcut()); } }, 300); } }),
             el('div', { class: 'hint', text: '아무 페이지에서나 이 단축키로 패널을 열고 닫습니다. 다른 기능과 겹치면 바꿔 주세요. (웨일은 Alt+Shift+P가 겹칩니다)' })),
           null),   // 데이터 새로고침은 패널 위쪽 버튼으로 (설정에서는 뺌, 11/28)
-        el('div', { class: 'btnrow', style: 'justify-content:flex-end' }, el('button', { class: 'btn sm', text: '확인', onclick: close }))));
+        el('div', { class: 'btnrow jend' }, el('button', { class: 'btn sm', text: '확인', onclick: close }))));
     panel.append(m);
   }
 
@@ -3153,7 +3237,7 @@ const PCC = (() => {
         el('div', { class: 'notes-hd' }, el('b', { text: title }), el('button', { class: 'x', text: '×', title: '닫기', onclick: close })),
         el('div', { class: 'notes-tabs' }, tabBtns),
         body,
-        el('div', { class: 'btnrow', style: 'justify-content:space-between;align-items:center' }, link,
+        el('div', { class: 'btnrow jsb aic' }, link,
           el('button', { class: 'btn sm', text: '확인', onclick: close }))));
     panel.append(m);
     show(0);
@@ -3175,21 +3259,23 @@ const PCC = (() => {
   const setHTML = (node, html) => { node.innerHTML = ttPolicy ? ttPolicy.createHTML(html) : html; };
   setHTML(root, `
   <style>
+    :host { --r-xs: 4px; --r-sm: 6px; --r-md: 8px; --r-lg: 10px; --r-pill: 999px;
+      --fs-xs: 11px; --fs-sm: 12px; --fs-md: 13px; --fs-lg: 14px; --fs-xl: 16px; --fs-2xl: 18px; --fs-3xl: 26px; }   /* 12/24 2차: 모서리·글자 크기 토큰 */
     :host { all: initial; color-scheme: light; }
     * { box-sizing: border-box; font-family: 'Pretendard','Malgun Gothic','Apple SD Gothic Neo',sans-serif; }
-    .fab { position: fixed; right: 20px; bottom: 20px; touch-action: none; z-index: 2147483646; height: 44px; padding: 0 16px; border-radius: 999px;
-      border: none; background: #375623; color: #fff; font-size: 13px; font-weight: 700; cursor: pointer; box-shadow: 0 4px 14px rgba(0,0,0,.25); white-space: nowrap; }
+    .fab { position: fixed; right: 20px; bottom: 20px; touch-action: none; z-index: 2147483646; height: 44px; padding: 0 16px; border-radius: var(--r-pill);
+      border: none; background: #375623; color: #fff; font-size: var(--fs-md); font-weight: 700; cursor: pointer; box-shadow: 0 4px 14px rgba(0,0,0,.25); white-space: nowrap; }
     .panel { position: fixed; top: 0; right: 0; z-index: 2147483647; width: 560px; max-width: 100vw; height: 100vh; background: #fff;
-      color: #1f2328; box-shadow: -4px 0 18px rgba(0,0,0,.18); display: flex; flex-direction: column; font-size: 13px; }
+      color: #1f2328; box-shadow: -4px 0 18px rgba(0,0,0,.18); display: flex; flex-direction: column; font-size: var(--fs-md); }
     .panel[hidden], .fab[hidden] { display: none; }
     header { background: #375623; color: #fff; padding: 10px 12px 0; }
     header .row { display: flex; align-items: center; gap: 6px 8px; flex-wrap: wrap; }
-    header h1 { font-size: 15px; margin: 0; flex: 1 0 auto; white-space: nowrap; }   /* 제목은 줄바꿈 없이, 자리가 모자라면 버튼이 다음 줄로 */
+    header h1 { font-size: var(--fs-xl); margin: 0; flex: 1 0 auto; white-space: nowrap; }   /* 제목은 줄바꿈 없이, 자리가 모자라면 버튼이 다음 줄로 */
     header .hbtns { display: flex; gap: 6px; flex-wrap: wrap; margin-left: auto; }
-    header .meta { font-size: 11px; opacity: .85; margin-top: 4px; line-height: 1.5; }
+    header .meta { font-size: var(--fs-xs); opacity: .85; margin-top: 4px; line-height: 1.5; }
     header .meta .mrow { display: flex; flex-wrap: wrap; column-gap: 0; } header .meta .mi { white-space: nowrap; } header .meta .mi + .mi::before { content: '·'; margin: 0 6px; }
-    header button { background: rgba(255,255,255,.15); color: #fff; border: 1px solid rgba(255,255,255,.35); border-radius: 6px;
-      padding: 3px 8px; font-size: 12px; cursor: pointer; }
+    header button { background: rgba(255,255,255,.15); color: #fff; border: 1px solid rgba(255,255,255,.35); border-radius: var(--r-sm);
+      padding: 3px 8px; font-size: var(--fs-sm); cursor: pointer; }
     header button[data-act=close] { background: #cf222e; border-color: #cf222e; font-weight: 700; } header button[data-act=close]:hover { background: #a40e26; }
     .tabs { display: flex; gap: 2px; margin-top: 8px; }
     .tabs button { flex: 1; border: none; border-radius: 8px 8px 0 0; background: rgba(255,255,255,.12); color: #fff; padding: 7px 4px; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
@@ -3199,57 +3285,71 @@ const PCC = (() => {
     /* 1.1.31: 웹 버전 */
     .panel.web header button[data-act=close] { display: none; }
     .detail .dsub { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; }
-    .btn.xs { padding: 2px 7px; font-size: 11px; min-height: 0; }
-    .detail .bigprice { display: flex; align-items: baseline; gap: 8px; margin: 10px 0 4px; } .detail .bigprice b { font-size: 22px; color: #1f2328; }
-    .detail .dnlink { color: #1a7f37; text-decoration: underline; text-underline-offset: 2px; font-weight: 400; font-size: 12px; } .detail .dnlink:hover { color: #116329; }
+    .btn.xs { padding: 2px 7px; font-size: var(--fs-xs); min-height: 0; }
+    .detail .bigprice { display: flex; align-items: baseline; gap: 8px; margin: 10px 0 4px; } .detail .bigprice b { font-size: var(--fs-3xl); color: #1f2328; }
+    .detail .dnlink { color: #1a7f37; text-decoration: underline; text-underline-offset: 2px; font-weight: 400; font-size: var(--fs-sm); } .detail .dnlink:hover { color: #116329; }
     .detail .dmain { margin: 12px 0 4px; } .detail .dmain .btn { flex: 1; justify-content: center; }
     .layout-split { display: block; } .side[hidden] { display: none; }
-    @media (min-width: 1080px) {
-      .panel.web, .panel.web.wide { inset: 0; width: 100vw; height: 100vh; right: 0; background: #f3f4f6; box-shadow: none; }
-      .panel.web header { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "t tabs b" "m tabs b"; column-gap: 24px; align-items: center;
-        min-height: 60px; box-sizing: border-box; padding: 6px max(16px, calc((100vw - 1280px) / 2)) 0; }
-      .panel.web header .row { display: contents; }
-      .panel.web header h1 { grid-area: t; flex: none; align-self: end; margin-top: 2px; }
-      .panel.web header .meta { grid-area: m; margin: 2px 0 6px; align-self: start; }
-      .panel.web header .hbtns { grid-area: b; margin: 0; }
-      .panel.web header { padding-bottom: 6px; }
-      .panel.web header .tabs { grid-area: tabs; align-self: center; margin: 0; justify-self: center; width: 100%; max-width: 680px; gap: 4px; background: rgba(0,0,0,.18); padding: 4px; border-radius: 999px; box-sizing: border-box; }
-      .panel.web header .tabs button { border-radius: 999px; background: transparent; padding: 7px 10px; }
-      .panel.web header .tabs button:hover { background: rgba(255,255,255,.12); } .panel.web header .tabs button.on { background: #fff; color: #375623; }
-      .panel.web .notice, .panel.web .controls, .panel.web .body { width: 100%; max-width: 960px; margin: 0 auto; box-sizing: border-box; background: #fff; }
-      .panel.web[data-view=build] .notice, .panel.web[data-view=build] .controls, .panel.web[data-view=build] .body { max-width: 1280px; }
-      .panel.web[data-view=parts] .controls, .panel.web[data-view=parts] .body, .panel.web[data-view=saved] .controls, .panel.web[data-view=saved] .body { max-width: 1400px; }
-      .panel.web .body.splitbody { background: transparent; padding: 0; }
-      .panel.web .body.splitbody .layout-split { margin: 16px 0; }
-      .panel.web .layout-split { display: grid; grid-template-columns: minmax(0, 1.4fr) 380px; gap: 24px; align-items: start; }
-      .panel.web .lcol, .panel.web .rcol { background: #fff; border: 1px solid #e5e7eb; border-radius: 10px; overflow: hidden; }
-      .panel.web .lcol .controls { max-width: none; }
+    /* 12/24: 넓은 화면 2단 배치는 900px부터 (폴드8 펼침 933 등). 위쪽 머리(제목·탭 한 줄)는 탭 글자가 잘리지 않게 1080px부터 */
+    @media (min-width: 850px) {
+      .panel:is(.web,.split2), .panel:is(.web,.split2).wide { inset: 0; width: 100vw; height: 100vh; right: 0; background: #f3f4f6; box-shadow: none; }
+      .panel.split2, .panel.split2.wide { left: 0; width: auto; }   /* 1.3.0.4: 스크립트 전체화면은 스크롤바 폭만큼 왼쪽이 잘리지 않게 */
+      .panel:is(.web,.split2) .notice, .panel:is(.web,.split2) .controls, .panel:is(.web,.split2) .body { width: 100%; max-width: 960px; margin: 0 auto; box-sizing: border-box; background: #fff; }
+      .panel:is(.web,.split2)[data-view=build] .notice, .panel:is(.web,.split2)[data-view=build] .controls, .panel:is(.web,.split2)[data-view=build] .body { max-width: 1280px; }
+      .panel:is(.web,.split2)[data-view=parts] .controls, .panel:is(.web,.split2)[data-view=parts] .body, .panel:is(.web,.split2)[data-view=saved] .controls, .panel:is(.web,.split2)[data-view=saved] .body { max-width: 1400px; }
+      /* 12/25: 본문 스크롤바는 흰 칸 바로 바깥에 — 스크롤바가 있든 없든 위쪽 검색 조건과 오른쪽 끝이 맞게 */
+      .panel:is(.web,.split2) { --mw: 960px; } .panel:is(.web,.split2)[data-view=build] { --mw: 1280px; } .panel:is(.web,.split2):is([data-view=parts],[data-view=saved]) { --mw: 1400px; }
+      .panel:is(.web,.split2):not(.sideon) .body { --ml: max(0px, calc((100% - var(--mw)) / 2)); max-width: none; margin: 0 0 0 var(--ml); width: min(calc(100% - var(--ml)), calc(var(--mw) + var(--sbw, 0px))); }
+      .panel:is(.web,.split2) .body { background: linear-gradient(#fff, #fff) no-repeat 0 0 / calc(100% - var(--sbw, 0px)) 100% border-box; }
+      .panel:is(.web,.split2) .body.splitbody { background: transparent; padding: 0; }
+      .panel:is(.web,.split2) .body.splitbody .layout-split { --sm: calc(16px - max(0px, (100vw - var(--mw)) / 2)); margin: 16px max(0px, var(--sm) - var(--sbw, 0px)) 16px max(0px, var(--sm)); }   /* 12/25: 화면 폭이 좁아 양옆이 붙으면(폴드 펼침 등) 부품 검색 탭과 같은 16px 여백 */
+      .panel:is(.web,.split2) .layout-split { display: grid; grid-template-columns: minmax(0, 1.4fr) 380px; gap: 24px; align-items: start; }
+      .panel:is(.web,.split2) .lcol, .panel:is(.web,.split2) .rcol { background: #fff; border: 1px solid #e5e7eb; border-radius: var(--r-lg); overflow: hidden; }
+      .panel:is(.web,.split2) .lcol .controls { max-width: none; }
       /* 부품 검색: 목록은 왼쪽, 상세는 오른쪽 고정 칸 */
-      .panel.web.sideon .notice, .panel.web.sideon .controls, .panel.web.sideon .body { max-width: none; width: calc(min(1280px, 100vw - 32px) - 404px); margin-left: max(16px, calc((100vw - 1280px) / 2)); margin-right: auto; }
-      .panel.web .side { position: absolute; right: max(16px, calc((100vw - 1280px) / 2)); bottom: 16px; width: 380px; overflow-y: auto; background: #fff; border: 1px solid #e5e7eb; border-radius: 10px; }
-      .panel.web .side .back { display: none; } .panel.web .side .detail > .dtop { justify-content: space-between !important; margin-bottom: 4px; }
-      .panel.web .item.cur { background: #eef6ea; box-shadow: inset 3px 0 0 #375623; }
-      .panel.web .part.cur { background: #eef6ea; box-shadow: inset 3px 0 0 #375623; } .panel.web .bside { padding: 12px 14px; }
-      .panel.web table.cmp th:first-child { width: 110px; }
-      .panel.web .lcol .popts { display: flex; flex-direction: column; align-items: stretch; gap: 8px; }
-      .panel.web .lcol .popts label:has(input:not([type=checkbox])) { display: grid; grid-template-columns: 1fr 72px 84px; align-items: center; gap: 8px; }
-      .panel.web .lcol .popts label input:not([type=checkbox]) { width: 72px; box-sizing: border-box; }
-      .panel.web .rcol { position: sticky; top: 16px; max-height: calc(100vh - 110px); overflow-y: auto; }
-      .panel.web .rcol.cards { background: none; border: none; border-radius: 0; display: flex; flex-direction: column; gap: 12px; padding-bottom: 2px; }
-      .panel.web .rcol.cards > * { background: #fff; border: 1px solid #e5e7eb !important; border-radius: 10px; margin: 0 !important; flex: none; }
-      .panel.web .rcol.cards > .sum { padding: 12px 14px !important; }
+      .panel:is(.web,.split2).sideon .notice, .panel:is(.web,.split2).sideon .controls, .panel:is(.web,.split2).sideon .body { max-width: none; width: calc(min(1280px, 100vw - 32px) - 404px); margin-left: max(16px, calc((100vw - 1280px) / 2)); margin-right: auto; }
+      .panel:is(.web,.split2).sideon .body { width: calc(min(1280px, 100vw - 32px) - 404px + var(--sbw, 0px)); }
+      .panel:is(.web,.split2) .side { position: absolute; right: max(16px, calc((100vw - 1280px) / 2)); bottom: 16px; width: 380px; overflow-y: auto; background: #fff; border: 1px solid #e5e7eb; border-radius: var(--r-lg); }
+      .panel:is(.web,.split2) .side .back { display: none; } .panel:is(.web,.split2) .side .detail > .dtop { justify-content: space-between !important; margin-bottom: 4px; }
+      .panel:is(.web,.split2) .item.cur { background: #eef6ea; box-shadow: inset 3px 0 0 #375623; }
+      .panel:is(.web,.split2) .part.cur { background: #eef6ea; box-shadow: inset 3px 0 0 #375623; } .panel:is(.web,.split2) .bside { padding: 12px 14px; }
+      .panel:is(.web,.split2) table.cmp th:first-child { width: 110px; }
+      .panel:is(.web,.split2) .lcol .popts { display: flex; flex-direction: column; align-items: stretch; gap: 8px; }
+      .panel:is(.web,.split2) .lcol .popts label:has(input:not([type=checkbox])) { display: grid; grid-template-columns: 1fr 72px 84px; align-items: center; gap: 8px; }
+      .panel:is(.web,.split2) .lcol .popts label input:not([type=checkbox]) { width: 72px; box-sizing: border-box; }
+      .panel:is(.web,.split2) .rcol { position: sticky; top: 16px; max-height: calc(var(--bodyh, calc(100vh - 78px)) - 33px); overflow-y: auto; }   /* 12/24: 보이는 영역 높이(--bodyh)에 맞춤 — 머리말이 두 줄인 폴드에서 끝까지 내릴 때 밀려 올라가던 문제 */
+      /* 12/25: 오른쪽 칸 스크롤바 자리를 미리 비워 둠 — 설명을 펼쳐 스크롤바가 생겨도 내용 폭이 그대로 (--sbw = 얇은 스크롤바 폭, 터치 기기는 0) */
+      .panel:is(.web,.split2) .side, .panel:is(.web,.split2) .rcol { scrollbar-width: thin; scrollbar-color: #c4cad1 transparent; scrollbar-gutter: stable; }
+      .panel:is(.web,.split2) .side > .detail { padding-right: calc(12px - min(var(--sbw, 0px), 10px)); }
+      .panel:is(.web,.split2) .rcol:not(.cards) > .sum { padding-right: calc(14px - min(var(--sbw, 0px), 10px)) !important; }
+      .panel:is(.web,.split2) .rcol.cards { background: none; border: none; border-radius: 0; display: flex; flex-direction: column; gap: 12px; padding-bottom: 2px; }
+      .panel:is(.web,.split2) .rcol.cards > * { background: #fff; border: 1px solid #e5e7eb !important; border-radius: var(--r-lg); margin: 0 !important; flex: none; }
+      .panel:is(.web,.split2) .rcol.cards > .sum { padding: 12px 14px !important; }
+    }
+    @media (min-width: 850px) and (max-width: 1079px) { .panel:is(.web,.split2) .layout-split { grid-template-columns: minmax(0, 1fr) 340px; gap: 16px; } .panel:is(.web,.split2).sideon .notice, .panel:is(.web,.split2).sideon .controls, .panel:is(.web,.split2).sideon .body { width: calc(100vw - 32px - 364px); } .panel:is(.web,.split2).sideon .body { width: calc(100vw - 32px - 364px + var(--sbw, 0px)); } .panel:is(.web,.split2) .side { width: 340px; } }
+    @media (min-width: 1080px) {
+      .panel:is(.web,.split2) header { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "t tabs b" "m tabs b"; column-gap: 24px; align-items: center;
+        min-height: 60px; box-sizing: border-box; padding: 6px max(16px, calc((100vw - 1280px) / 2)) 0; }
+      .panel:is(.web,.split2) header .row { display: contents; }
+      .panel:is(.web,.split2) header h1 { grid-area: t; flex: none; align-self: end; margin-top: 2px; }
+      .panel:is(.web,.split2) header .meta { grid-area: m; margin: 2px 0 6px; align-self: start; }
+      .panel:is(.web,.split2) header .hbtns { grid-area: b; margin: 0; }
+      .panel:is(.web,.split2) header { padding-bottom: 6px; }
+      .panel:is(.web,.split2) header .tabs { grid-area: tabs; align-self: center; margin: 0; justify-self: center; width: 100%; max-width: 680px; gap: 4px; background: rgba(0,0,0,.18); padding: 4px; border-radius: var(--r-pill); box-sizing: border-box; }
+      .panel:is(.web,.split2) header .tabs button { border-radius: 999px; background: transparent; padding: 7px 10px; }
+      .panel:is(.web,.split2) header .tabs button:hover { background: rgba(255,255,255,.12); } .panel:is(.web,.split2) header .tabs button.on { background: #fff; color: #375623; }
     }
     .panel, .notes, .detail { word-break: keep-all; overflow-wrap: break-word; }   /* 1.1.31: 한글 단어 중간에서 줄바꿈하지 않게 */
     input:focus, textarea:focus, select:focus { outline: 2px solid #375623; outline-offset: -1px; border-color: #375623; }
-    input, textarea, select { font-size: 13px; border: 1px solid #c9ced6; border-radius: 6px; padding: 6px 8px; background: #fff; color: #1f2328; }
+    input, textarea, select { font-size: var(--fs-md); border: 1px solid #c9ced6; border-radius: var(--r-sm); padding: 6px 8px; background: #fff; color: #1f2328; }
     .controls input { width: 100%; padding: 8px 10px; }
     textarea { width: 100%; min-height: 96px; resize: vertical; line-height: 1.45; }
     .chips { display: flex; flex-wrap: wrap; gap: 4px; }
-    .chip { border: 1px solid #c9ced6; background: #fff; border-radius: 999px; padding: 3px 9px; font-size: 12px; cursor: pointer; color: #1f2328; }
+    .chip { border: 1px solid #c9ced6; background: #fff; border-radius: var(--r-pill); padding: 3px 9px; font-size: var(--fs-sm); cursor: pointer; color: #1f2328; }
     .chip.on { background: #375623; border-color: #375623; color: #fff; }
     /* 1.1.31: 부품 검색 분류 5×2 균등 칸, 선택 안 한 칸은 테두리 없이 연한 회색 */
     .chips.catgrid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px 8px; margin-top: 8px; }
-    .catgrid .chip { border-color: transparent; background: #f1f3f5; border-radius: 8px; padding: 6px 2px; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .catgrid .chip { border-color: transparent; background: #f1f3f5; border-radius: var(--r-md); padding: 6px 2px; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .catgrid .chip:hover { background: #e6e9ed; } .catgrid .chip.on { background: #375623; color: #fff; }
     @media (max-width: 480px) { .chips.catgrid { gap: 5px; } .catgrid .chip { font-size: 11px; padding: 6px 0; letter-spacing: -.3px; } }
     @media (max-width: 360px) { .chips.catgrid { gap: 4px; } .catgrid .chip { font-size: 10px; letter-spacing: -.5px; } }
@@ -3257,15 +3357,17 @@ const PCC = (() => {
     .sbox .sicon { position: absolute; left: 9px; color: #8c959f; font-size: 19px; pointer-events: none; line-height: 1; }
     .sbox input[type=search] { padding-left: 32px; padding-right: 30px; }
     .sbox input[type=search]::-webkit-search-cancel-button { display: none; }
-    .sbox .sclear { position: absolute; right: 6px; border: none; background: #e6e9ed; color: #57606a; width: 20px; height: 20px; border-radius: 50%; cursor: pointer; padding: 0; line-height: 20px; font-size: 13px; }
+    .sbox .sclear { position: absolute; right: 6px; border: none; background: #e6e9ed; color: #57606a; width: 20px; height: 20px; border-radius: 50%; cursor: pointer; padding: 0; line-height: 20px; font-size: var(--fs-md); }
     .sbox .sclear[hidden] { display: none; }
-    .btn { border: 1px solid #375623; background: #375623; color: #fff; border-radius: 6px; padding: 6px 12px; font-size: 13px; cursor: pointer; }
+    .btn { border: 1px solid #375623; background: #375623; color: #fff; border-radius: var(--r-sm); padding: 6px 12px; font-size: var(--fs-md); cursor: pointer; }
     .btn.ghost { background: #fff; color: #375623; }
-    .btn.sm { padding: 3px 8px; font-size: 12px; }
+    .btn.sm { padding: 3px 8px; font-size: var(--fs-sm); }
     .btnrow { display: flex; gap: 6px; flex-wrap: wrap; }
     .btn { white-space: nowrap; } .btnrow > .btn, .btnrow > label { flex: none; }
     .btnrow > span.hint { flex-basis: 100%; margin-top: 2px; }   /* 버튼 줄의 안내 문구는 항상 버튼 아래 줄로 (버튼 글자가 쪼개지지 않게) */
     .body { flex: 1; overflow-y: auto; }
+    /* 12/25: 내용이 길어져 스크롤바가 생겨도 폭이 바뀌지 않게 — 얇은 스크롤바 + 자리 미리 비움 */
+    .body, .cmpwrap, .notes-list, .filters .vpop { scrollbar-width: thin; scrollbar-color: #c4cad1 transparent; scrollbar-gutter: stable; }
     /* 1.2.0: 낮은 창(폴드 가로 분할·키보드가 올라온 화면 등): 머리글은 한 줄로 줄여 위에 고정, 검색 조건은 목록과 함께 스크롤 */
     @media (max-height: 520px) {
       .panel:not(.web) { overflow-y: auto; }
@@ -3275,66 +3377,66 @@ const PCC = (() => {
       .panel:not(.web) .body { flex: none; overflow: visible; }
     }
     .msg { padding: 14px 12px; color: #57606a; line-height: 1.5; white-space: pre-line; }
-    .hint { font-size: 12px; color: #6e7781; line-height: 1.45; }
+    .hint { font-size: var(--fs-sm); color: #6e7781; line-height: 1.45; white-space: pre-line; }   /* 12/24: 문장마다 줄을 나눈 안내(\n)를 그대로 */
     .err { color: #b42318; }
     .item { padding: 9px 12px; border-bottom: 1px solid #f0f1f3; cursor: pointer; display: flex; gap: 8px; align-items: baseline; }
     .item:hover { background: #f4f8f1; }
-    .cat { font-size: 11px; color: #375623; background: #e2efda; border-radius: 4px; padding: 1px 5px; white-space: nowrap; }
+    .cat { font-size: var(--fs-xs); color: #375623; background: #e2efda; border-radius: var(--r-xs); padding: 1px 5px; white-space: nowrap; }
     .item .nm { flex: 1; }
-    .item { position: relative; } .item .qadd { flex: none; align-self: center; height: 26px; border: 1px solid #d0d7de; border-radius: 6px; background: #fff; color: #57606a; font-size: 12px; font-weight: 500; cursor: pointer; padding: 0 8px; white-space: nowrap; } .item:hover .qadd { border-color: #8fb07a; color: #375623; } .item .qadd:hover { background: #eef6ea; border-color: #375623; color: #375623; }
-    .item .qmenu.up { top: auto; bottom: 100%; } .item .qmenu { position: absolute; right: 8px; top: 100%; z-index: 20; display: flex; gap: 4px; padding: 6px; background: #fff; border: 1px solid #d0d7de; border-radius: 6px; box-shadow: 0 4px 12px rgba(0,0,0,.12); }
+    .item { position: relative; } .item .qadd { flex: none; align-self: center; height: 26px; border: 1px solid #d0d7de; border-radius: var(--r-sm); background: #fff; color: #57606a; font-size: var(--fs-sm); font-weight: 500; cursor: pointer; padding: 0 8px; white-space: nowrap; } .item:hover .qadd { border-color: #8fb07a; color: #375623; } .item .qadd:hover { background: #eef6ea; border-color: #375623; color: #375623; }
+    .item .qmenu.up { top: auto; bottom: 100%; } .item .qmenu { position: absolute; right: 8px; top: 100%; z-index: 20; display: flex; gap: 4px; padding: 6px; background: #fff; border: 1px solid #d0d7de; border-radius: var(--r-sm); box-shadow: 0 4px 12px rgba(0,0,0,.12); }
     .pr { white-space: nowrap; font-weight: 600; }
     .muted { color: #8b949e; font-weight: 400; }
     .detail { padding: 12px; }
-    .back { background: none; border: none; color: #375623; cursor: pointer; padding: 0; font-size: 13px; margin-bottom: 8px; }
-    .detail h2 { font-size: 15px; margin: 6px 0 10px; line-height: 1.4; }
-    .sec { margin: 14px 0 6px; font-weight: 700; font-size: 13px; }
-    table { width: 100%; border-collapse: collapse; font-size: 13px; }
-    td, th { font-size: 13px; border-bottom: 1px solid #eef0f2; padding: 6px 4px; text-align: left; vertical-align: top; line-height: 1.45; }
+    .back { background: none; border: none; color: #375623; cursor: pointer; padding: 0; font-size: var(--fs-md); margin-bottom: 8px; }
+    .detail h2 { font-size: var(--fs-xl); margin: 6px 0 10px; line-height: 1.4; }
+    .sec { margin: 14px 0 6px; font-weight: 700; font-size: var(--fs-md); }
+    table { width: 100%; border-collapse: collapse; font-size: var(--fs-md); }
+    td, th { font-size: var(--fs-md); border-bottom: 1px solid #eef0f2; padding: 6px 4px; text-align: left; vertical-align: top; line-height: 1.45; }
     th { color: #57606a; font-weight: 500; width: 38%; }
     .num { text-align: right; white-space: nowrap; }
     .scores { display: flex; gap: 8px; }
-    .score { flex: 1; background: #f6f8fa; border-radius: 8px; padding: 8px; text-align: center; }
-    .score b { display: block; font-size: 18px; margin-top: 2px; }
-    .detail table.prices td.num { font-size: 18px; font-weight: 700; vertical-align: middle; }   /* 상세 화면 최저가: 점수와 같은 크기 */
+    .score { flex: 1; background: #f6f8fa; border-radius: var(--r-md); padding: 8px; text-align: center; }
+    .score b { display: block; font-size: var(--fs-2xl); margin-top: 2px; }
+    .detail table.prices td.num { font-size: var(--fs-2xl); font-weight: 700; vertical-align: middle; }   /* 상세 화면 최저가: 점수와 같은 크기 */
     .detail table.prices td, .detail table.prices th { vertical-align: middle; }
-    .detail table.prices .tag { font-size: 11px; font-weight: 400; }
-    .samefrom { font-size: 11px; color: #4b5563; text-decoration: none; flex-basis: 100%; }
+    .detail table.prices .tag { font-size: var(--fs-xs); font-weight: 400; }
+    .samefrom { font-size: var(--fs-xs); color: #4b5563; text-decoration: none; flex-basis: 100%; }
     a.samefrom:hover { text-decoration: underline; }
     .samefrom.sub { color: #b45309; font-weight: 600; }
     .detail table.prices .samefrom { font-weight: 400; }
-    .note { background: #fff8e6; border: 1px solid #f2d48a; border-radius: 6px; padding: 8px; line-height: 1.5; white-space: pre-wrap; }
-    a.link { display: inline-block; margin-top: 12px; color: #fff; background: #375623; padding: 6px 12px; border-radius: 6px; text-decoration: none; }
-    .tag { font-size: 11px; color: #8b5e00; background: #fff1cc; border-radius: 4px; padding: 0 4px; margin-left: 4px; }
+    .note { background: #fff8e6; border: 1px solid #f2d48a; border-radius: var(--r-sm); padding: 8px; line-height: 1.5; white-space: pre-wrap; }
+    a.link { display: inline-block; margin-top: 12px; color: #fff; background: #375623; padding: 6px 12px; border-radius: var(--r-sm); text-decoration: none; }
+    .tag { font-size: var(--fs-xs); color: #8b5e00; background: #fff1cc; border-radius: var(--r-xs); padding: 0 4px; margin-left: 4px; }
     .part { padding: 10px 12px; border-bottom: 1px solid #eef0f2; }
     .part .top { display: flex; gap: 6px; align-items: center; }
     .part select.cand { flex: 1; min-width: 0; }
     .part .sub { display: flex; gap: 6px; align-items: center; margin-top: 6px; flex-wrap: wrap; }
-    .part .sub .pr { margin-left: auto; font-size: 14px; }
+    .part .sub .pr { margin-left: auto; font-size: var(--fs-lg); }
     .part .sub .scorebox { margin-left: auto; display: inline-flex; gap: 4px; }
     .part .sub .scorebox + .pr { margin-left: 8px; }
-    .sc { font-size: 11px; padding: 1px 6px; border-radius: 10px; background: #eef0f2; color: #57606a; white-space: nowrap; font-weight: 600; }
+    .sc { font-size: var(--fs-xs); padding: 1px 6px; border-radius: var(--r-lg); background: #eef0f2; color: #57606a; white-space: nowrap; font-weight: 600; }
     .sc.hi { background: #dafbe1; color: #1a7f37; } .sc.mid { background: #fff8c5; color: #7d5600; } .sc.lo { background: #ffebe9; color: #cf222e; }
     .sum label.asm { display: inline-flex; gap: 4px; align-items: center; cursor: pointer; } .sum label.asm input { width: auto; margin: 0; }
     .sum .line.sub { margin-top: -2px; }
     .sopts { display: flex; gap: 6px; align-items: center; margin-top: 8px; flex-wrap: wrap; justify-content: space-between; }
     .sopts .sleft { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
     .sopts input[type=checkbox] { accent-color: #375623; }
-    .sopts select, .sopts input.maxprice { font-size: 12px; padding: 4px 6px; height: 28px; box-sizing: border-box; border: 1px solid #d0d7de; border-radius: 6px; }
+    .sopts select, .sopts input.maxprice { font-size: var(--fs-sm); padding: 4px 6px; height: 28px; box-sizing: border-box; border: 1px solid #d0d7de; border-radius: var(--r-sm); }
     .sopts select { width: auto; } .sopts input.maxprice { width: 110px; flex: none; }
     .sopts label { display: inline-flex; gap: 4px; align-items: center; white-space: nowrap; } .sopts input[type=checkbox] { width: auto; margin: 0; flex: none; }
-    .item.rank .rk { flex: none; width: 22px; text-align: right; color: #8b949e; font-size: 12px; font-weight: 700; }
+    .item.rank .rk { flex: none; width: 22px; text-align: right; color: #8b949e; font-size: var(--fs-sm); font-weight: 700; }
     .item .scorebox { display: inline-flex; gap: 3px; flex: none; }
-    .seg { display: inline-flex; border: 1px solid #d0d7de; border-radius: 6px; overflow: hidden; }
-    .seg button { border: none; background: #fff; padding: 4px 10px; font-size: 12px; cursor: pointer; color: #57606a; font-family: inherit; }
+    .seg { display: inline-flex; border: 1px solid #d0d7de; border-radius: var(--r-sm); overflow: hidden; }
+    .seg button { border: none; background: #fff; padding: 4px 10px; font-size: var(--fs-sm); cursor: pointer; color: #57606a; font-family: inherit; }
     .seg button.on { background: #375623; color: #fff; }
-    .scard { margin: 8px 12px; padding: 10px 12px; background: #f6f8fa; border-left: 4px solid #375623; border-radius: 6px; }
+    .scard { margin: 8px 12px; padding: 10px 12px; background: #f6f8fa; border-left: 4px solid #375623; border-radius: var(--r-sm); }
     .scard .shead { display: flex; gap: 6px; align-items: center; margin-bottom: 6px; } .scard .snm { font-weight: 700; flex: 1; min-width: 0; }
-    .sgrid { display: grid; grid-template-columns: max-content 1fr; gap: 3px 10px; font-size: 12px; }
+    .sgrid { display: grid; grid-template-columns: max-content 1fr; gap: 3px 10px; font-size: var(--fs-sm); }
     .sgrid .sk { color: #57606a; font-weight: 600; white-space: nowrap; } .sgrid .sv { line-height: 1.45; word-break: keep-all; } .sgrid .sv.empty { color: #b0b7bf; }
     .filters { margin-top: 6px; }
     .filters .frow { display: grid; grid-template-columns: minmax(0, 1.25fr) 88px minmax(0, 1fr) 22px; gap: 4px; align-items: center; margin-bottom: 4px; }
-    .filters select, .filters input { font-size: 12px; padding: 4px 6px; border: 1px solid #d0d7de; border-radius: 6px; min-width: 0; width: 100%; height: 28px; box-sizing: border-box; }
+    .filters select, .filters input { font-size: var(--fs-sm); padding: 4px 6px; border: 1px solid #d0d7de; border-radius: var(--r-sm); min-width: 0; width: 100%; height: 28px; box-sizing: border-box; }
     .filters select { text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
     .filters .vwrap { position: relative; min-width: 0; display: flex; } .filters .vwrap input { flex: 1; width: 100%; text-overflow: ellipsis; }
     .filters .vopt .ck { display: inline-block; width: 16px; color: #375623; }
@@ -3346,24 +3448,27 @@ const PCC = (() => {
       .item.withsc { flex-wrap: wrap; row-gap: 3px; align-items: flex-start; } .item.withsc .nm { flex: 1 1 0; min-width: 0; } .item.withsc .pr, .item.withsc .qadd { order: 1; align-self: flex-start; } .item.withsc .scorebox { order: 2; flex-basis: 100%; } }
     /* 아주 좁은 화면(폴드 커버 등): 탭은 가로로 밀어서 보기 */
     @media (max-width: 340px) { .tabs { overflow-x: auto; scrollbar-width: none; } .tabs button { flex: none; padding: 7px 8px; font-size: 12px; } header .hbtns { gap: 4px; } header .hbtns button { padding: 3px 6px; font-size: 11px; } }
-    .filters .vpop { display: none; position: absolute; top: 100%; right: 0; min-width: 100%; width: max-content; max-width: 320px; z-index: 30; max-height: 220px; overflow-y: auto; background: #fff; border: 1px solid #d0d7de; border-radius: 6px; box-shadow: 0 4px 12px rgba(0,0,0,.12); margin-top: 2px; }
+    .filters .vpop { display: none; position: absolute; top: 100%; right: 0; min-width: 100%; width: max-content; max-width: 320px; z-index: 30; max-height: 220px; overflow-y: auto; background: #fff; border: 1px solid #d0d7de; border-radius: var(--r-sm); box-shadow: 0 4px 12px rgba(0,0,0,.12); margin-top: 2px; }
     .filters .vpop.on { display: block; }
-    .filters .vopt { padding: 5px 8px; font-size: 12px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .filters .vopt { padding: 5px 8px; font-size: var(--fs-sm); cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .filters .vopt:hover, .filters .vopt.hi { background: #eef6ea; } .filters .vopt.cur { font-weight: 700; color: #375623; }
     .filters .faddrow { display: flex; gap: 4px; align-items: center; margin-top: 2px; }
-    .filters .fadd { flex: 1; height: 28px; box-sizing: border-box; border: 1px dashed #8fb07a; border-radius: 6px; background: none; color: #375623; font-size: 12px; cursor: pointer; }
+    .filters .fadd { flex: 1; height: 28px; box-sizing: border-box; border: 1px dashed #8fb07a; border-radius: var(--r-sm); background: none; color: #375623; font-size: var(--fs-sm); cursor: pointer; }
     .filters .fadd:hover { background: #eef6ea; }
-    .filters .finfo { flex: none; width: 28px; height: 28px; border: none; background: none; color: #57606a; font-size: 15px; cursor: pointer; padding: 0; }
-    .filters .fhint { font-size: 11px; color: #8b949e; line-height: 1.4; margin: 2px 0 4px 2px; }
+    .filters .finfo { flex: none; width: 28px; height: 28px; border: none; background: none; color: #57606a; font-size: var(--fs-lg); cursor: pointer; padding: 0; }
+    .filters .fhint { font-size: var(--fs-xs); color: #8b949e; line-height: 1.4; margin: 2px 0 4px 2px; }
     .fhelp .notes-kind { flex: none; min-width: 72px; text-align: center; box-sizing: border-box; }
     .filters .frowhint { margin: -2px 0 6px 4px; }
-    .filters .x { border: none; background: none; color: #8b949e; cursor: pointer; font-size: 16px; padding: 0; width: 22px; height: 28px; }
+    .filters .x { border: none; background: none; color: #8b949e; cursor: pointer; font-size: var(--fs-xl); padding: 0; width: 22px; height: 28px; }
     .panel.wide { width: min(980px, 100vw); }
     .saved { padding: 10px 12px; border-bottom: 1px solid #eef0f2; } .saved .srow { display: flex; gap: 8px; align-items: center; font-weight: 700; }
-    .saved .sub2 { font-size: 12px; color: #57606a; margin-top: 3px; line-height: 1.45; }
+    .saved .sub2 { font-size: var(--fs-sm); color: #57606a; margin-top: 3px; line-height: 1.45; }
     .good { color: #1a7f37; } .bad { color: #cf222e; } .warnc { color: #9a6700; } .muted { color: #8b949e; }
-    .cmpwrap { overflow: auto; max-height: 78vh; padding: 0 12px; margin: 8px 0 16px; }   /* 1.1.30: 표 안에서 세로로 스크롤해야 머리줄이 고정됨 */
+    .cmpwrap { overflow: auto; max-height: 78vh; padding: 0 calc(12px - min(var(--sbw, 0px), 10px)) 0 12px; margin: 8px 0 16px; }   /* 1.1.30: 표 안에서 세로로 스크롤해야 머리줄이 고정됨 */
     table.cmp tr:first-child th { position: sticky; top: 0; z-index: 2; box-shadow: inset 0 -1px 0 #e5e7eb; } table.cmp th:first-child { position: sticky; left: 0; z-index: 1; } table.cmp tr:first-child th:first-child { z-index: 3; }
+    .cmpwrap.fit table.cmp tr:first-child th { top: -1.5px; }
+    table.estcmp.one tr:first-child th:has(.btn) { padding: 0 8px; height: 36px; vertical-align: middle; } table.estcmp.one .enm { display: inline-block; white-space: nowrap; vertical-align: middle; } table.estcmp.one tr:first-child th .mvrow { left: auto; bottom: 0; top: 0; }
+    .cmpwrap.fit { overflow: visible; max-height: none; padding: 0 12px; }
     table.cmp { border-collapse: collapse; width: 100%; font-size: 12px; table-layout: fixed; }
     table.cmp th, table.cmp td { border: 1px solid #e5e7eb; padding: 6px 8px; vertical-align: top; text-align: left; }
     table.cmp tr:first-child th { background: #e2efda; font-size: 13px; } table.cmp th:first-child { width: 84px; background: #f6f8fa; }
@@ -3375,181 +3480,181 @@ const PCC = (() => {
     table.cmp tr:not(.drow) td:not(.best):not(.plist) { color: #6b7280; }   /* 1.2.2: 같은 값 줄은 회색으로 낮춤 */
     table.cmp .replink { color: #375623; font-weight: 600; } table.cmp .clab { color: #6b7280; font-weight: 400; }
     table.cmp tr:first-child th:has(.btn) { padding-bottom: 40px; padding-right: 26px; } table.cmp tr:first-child th .x { position: absolute; top: 6px; right: 6px; }
-    table.cmp td.iss-none { color: #8c959f; font-weight: 400 !important; } table.cmp td.iss-yes { color: #cf222e; } table.cmp td.diff:not(.best) { background: #fff8e1; } table.cmp tr:first-child th .btn { position: absolute; left: 8px; bottom: 8px; margin: 0 !important; }   /* 견적에 담기 버튼 높이 맞춤 */ table.cmp tr:first-child th a { color: #1a7f37; font-weight: 700; } table.cmp th .x { border: none; background: none; color: #8c959f; cursor: pointer; padding: 0 2px; } .cmpwrap + .cmpwrap { margin-top: 14px; }
+    table.cmp td.iss-none { color: #8c959f; font-weight: 400 !important; } table.cmp td.iss-yes { color: #cf222e; } table.cmp td.diff:not(.best) { background: #fff8e1; } table.cmp tr:first-child th .mvrow { position: absolute; left: 8px; right: 8px; bottom: 8px; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; } .mvrow .mvb { margin-left: auto; display: inline-flex; gap: 3px; } .mvrow .mvb .btn { padding: 2px 6px; font-size: 10px; min-height: 26px; } .mvrow .mvb .btn:disabled { opacity: .3; cursor: default; } @media (max-width: 1000px) { table.cmp tr:first-child:has(th:nth-child(6)) th:has(.btn) { padding-bottom: 72px; } }   /* 견적에 담기 버튼 높이 맞춤 */ table.cmp tr:first-child th a { color: #1a7f37; font-weight: 700; } table.cmp th .x { border: none; background: none; color: #8c959f; cursor: pointer; padding: 0 2px; } .cmpwrap + .cmpwrap { margin-top: 14px; }
     .answer { padding: 12px; background: #f6f8fa; border-bottom: 1px solid #e5e7eb; }
-    .answer .ans-part { display: flex; gap: 6px; align-items: center; margin-bottom: 6px; } .answer .ans-part .info { font-size: 13px; font-weight: 700; text-align: left; }
-    .answer table { width: 100%; border-collapse: collapse; font-size: 12px; } .answer th { text-align: left; color: #57606a; font-weight: 600; padding: 3px 8px 3px 0; width: 34%; vertical-align: top; }
+    .answer .ans-part { display: flex; gap: 6px; align-items: center; margin-bottom: 6px; } .answer .ans-part .info { font-size: var(--fs-md); font-weight: 700; text-align: left; }
+    .answer table { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); } .answer th { text-align: left; color: #57606a; font-weight: 600; padding: 3px 8px 3px 0; width: 34%; vertical-align: top; }
     .answer td { padding: 3px 0; line-height: 1.45; }
     .compat .ci { display: flex; gap: 8px; align-items: flex-start; padding: 5px 0; }
-    .compat .ic { flex: none; width: 18px; height: 18px; border-radius: 50%; font-size: 11px; font-weight: 700; display: flex; align-items: center; justify-content: center; color: #fff; margin-top: 1px; }
+    .compat .ic { flex: none; width: 18px; height: 18px; border-radius: 50%; font-size: var(--fs-xs); font-weight: 700; display: flex; align-items: center; justify-content: center; color: #fff; margin-top: 1px; }
     .compat .bad .ic { background: #cf222e; } .compat .warn .ic { background: #bf8700; } .compat .ok .ic { background: #1a7f37; } .compat .note .ic { background: #0969da; }
     .compat .ct { font-weight: 600; } .compat .bad .ct { color: #cf222e; } .compat .warn .ct { color: #9a6700; }
-    .compat .cd { font-size: 12px; color: #57606a; line-height: 1.45; white-space: pre-line; }   /* 1.2.2: 문장마다 줄바꿈(\n) */
-    .compat details { margin-top: 4px; } .compat summary { cursor: pointer; font-size: 12px; color: #57606a; }
+    .compat .cd { font-size: var(--fs-sm); color: #57606a; line-height: 1.45; white-space: pre-line; }   /* 1.2.2: 문장마다 줄바꿈(\n) */
+    .compat details { margin-top: 4px; } .compat summary { cursor: pointer; font-size: var(--fs-sm); color: #57606a; }
     .sum .avg { font-weight: 700; }
-    .sum.pline1 { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; border-top: 1px solid #e5e7eb; padding: 8px 12px; } .sum.pline1:hover { background: #eef6ea; } .pline1 .plink { color: #0969da; font-size: 12px; flex: none; }
+    .sum.pline1 { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: var(--fs-md); cursor: pointer; border-top: 1px solid #e5e7eb; padding: 8px 12px; } .sum.pline1:hover { background: #eef6ea; } .pline1 .plink { color: #0969da; font-size: var(--fs-sm); flex: none; }
     .sum.power { display: block; border-top: 1px solid #e5e7eb; }
-    .power details summary { cursor: pointer; font-size: 13px; } .power .pload { font-size: 18px; color: #24292f; }
-    .power .pline { display: grid; grid-template-columns: 72px 1fr auto; gap: 6px; font-size: 12px; padding: 2px 0 2px 14px; } .power .pline b { text-align: right; }
+    .power details summary { cursor: pointer; font-size: var(--fs-md); } .power .pload { font-size: var(--fs-2xl); color: #24292f; }
+    .power .pline { display: grid; grid-template-columns: 72px 1fr auto; gap: 6px; font-size: var(--fs-sm); padding: 2px 0 2px 14px; } .power .pline b { text-align: right; }
     .power .ptiles { display: grid; gap: 6px; margin: 8px 0 6px; }
-    .power .ptile { background: #fff; border: 1px solid #e5e7eb; border-radius: 8px; padding: 6px 8px; text-align: center; position: relative; }
-    .power .ptile.cur { background: #eef6ea; padding-top: 13px; } .power .ptile .pcur { position: absolute; top: -9px; left: 50%; transform: translateX(-50%); background: #375623; color: #fff; font-size: 10px; padding: 1px 7px; border-radius: 999px; white-space: nowrap; }
+    .power .ptile { background: #fff; border: 1px solid #e5e7eb; border-radius: var(--r-md); padding: 6px 8px; text-align: center; position: relative; }
+    .power .ptile.cur { background: #eef6ea; padding-top: 13px; } .power .ptile .pcur { position: absolute; top: -9px; left: 50%; transform: translateX(-50%); background: #375623; color: #fff; font-size: var(--fs-xs); padding: 1px 7px; border-radius: var(--r-pill); white-space: nowrap; }
     .power .ptiles { margin-top: 12px; }
-    .power .ptile.main { border: 2px solid #375623; } .power .pl { font-size: 12px; color: #57606a; } .power .pv { font-size: 20px; font-weight: 700; color: #375623; } .power .pd { font-size: 11px; color: #8b949e; }
-    .power .pnow { font-size: 13px; font-weight: 600; margin: 2px 0 6px; }
-    .power .popts { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; font-size: 12px; margin-bottom: 4px; }
-    .power .popts input[type=number] { width: 48px; height: 26px; padding: 2px 4px; border: 1px solid #d0d7de; border-radius: 6px; text-align: right; } .power .popts label { display: inline-flex; align-items: center; gap: 4px; }
+    .power .ptile.main { border: 2px solid #375623; } .power .pl { font-size: var(--fs-sm); color: #57606a; } .power .pv { font-size: var(--fs-2xl); font-weight: 700; color: #375623; } .power .pd { font-size: var(--fs-xs); color: #8b949e; }
+    .power .pnow { font-size: var(--fs-md); font-weight: 600; margin: 2px 0 6px; }
+    .power .popts { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; font-size: var(--fs-sm); margin-bottom: 4px; }
+    .power .popts input[type=number] { width: 48px; height: 26px; padding: 2px 4px; border: 1px solid #d0d7de; border-radius: var(--r-sm); text-align: right; } .power .popts label { display: inline-flex; align-items: center; gap: 4px; }
     .sum.scores { display: block; border-top: none; padding-bottom: 8px; } .scores .sgrid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-    .scores .stile { background: #fff; border: 1px solid #e5e7eb; border-radius: 8px; padding: 8px 10px; text-align: center; }
+    .scores .stile { background: #fff; border: 1px solid #e5e7eb; border-radius: var(--r-md); padding: 8px 10px; text-align: center; }
     /* 1.2.0: 구성 안내·추천 점수 기준표 */
-    .verdict { margin-top: 8px; border-radius: 8px; padding: 8px 10px; border: 1px solid #e5e7eb; background: #fff; }
-    .verdict .vt { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; } .verdict .vt b { font-size: 14px; }
+    .verdict { margin-top: 8px; border-radius: var(--r-md); padding: 8px 10px; border: 1px solid #e5e7eb; background: #fff; }
+    .verdict .vt { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; } .verdict .vt b { font-size: var(--fs-lg); }
     .verdict.go { border-color: #a7d8b4; background: #f0faf3; } .verdict.go .vt b { color: #1a7f37; }
     .verdict.ok { border-color: #ead9a0; background: #fffbea; } .verdict.ok .vt b { color: #7d5600; }
     .verdict.hold { border-color: #d0d7de; background: #f6f8fa; } .verdict.hold .vt b { color: #57606a; }
     .verdict.change { border-color: #f2b8b5; background: #fff5f4; } .verdict.change .vt b { color: #cf222e; }
-    .verdict .vl { font-size: 12px; color: #3d444d; margin-top: 3px; line-height: 1.5; } .verdict .vz { color: #cf222e; font-weight: 600; }
-    .ginfo { border: 1px solid #c9d1d9; background: #fff; color: #57606a; border-radius: 50%; width: 18px; height: 18px; padding: 0; font-size: 11px; line-height: 16px; cursor: pointer; flex: none; }
+    .verdict .vl { font-size: var(--fs-sm); color: #3d444d; margin-top: 3px; line-height: 1.5; } .verdict .vz { color: #cf222e; font-weight: 600; }
+    .ginfo { border: 1px solid #c9d1d9; background: #fff; color: #57606a; border-radius: 50%; width: 18px; height: 18px; padding: 0; font-size: var(--fs-xs); line-height: 16px; cursor: pointer; flex: none; }
     .ginfo:hover { background: #f1f3f5; }
-    .recguide { margin-top: 6px; border: 1px solid #e5e7eb; border-radius: 8px; padding: 6px 8px; background: #fff; font-size: 12px; }
-    .actrow .chk { display: inline-flex; flex: none; gap: 5px; align-items: center; font-size: 12px; color: #24292f; cursor: pointer; white-space: nowrap; } .actrow .chk input { width: auto; margin: 0; flex: none; } .actrow .linkbtn { flex: none; white-space: nowrap; } .actrow .savegrp { margin-left: auto; display: inline-flex; gap: 6px; align-items: center; }
-    .linkbtn { background: none; border: none; padding: 2px 0; font-size: 12px; color: #57606a; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; } .linkbtn.on, .linkbtn:hover { color: #375623; }
+    .recguide { margin-top: 6px; border: 1px solid #e5e7eb; border-radius: var(--r-md); padding: 6px 8px; background: #fff; font-size: var(--fs-sm); }
+    .actrow .chk { display: inline-flex; flex: none; gap: 5px; align-items: center; font-size: var(--fs-sm); color: #24292f; cursor: pointer; white-space: nowrap; } .actrow .chk input { width: auto; margin: 0; flex: none; } .actrow .linkbtn { flex: none; white-space: nowrap; } .actrow .savegrp { margin-left: auto; display: inline-flex; gap: 6px; align-items: center; }
+    .linkbtn { background: none; border: none; padding: 2px 0; font-size: var(--fs-sm); color: #57606a; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; } .linkbtn.on, .linkbtn:hover { color: #375623; }
     .seg.vseg { margin: 0; }
     input[type=checkbox], input[type=radio], input[type=range] { accent-color: #375623; }   /* 1.2.2: 체크박스 등 테마색 */
     .btn.delsel:not(:disabled) { color: #cf222e; border-color: #cf222e; }
     .sum .line.off .asm { color: #8c959f; } .sum .line.off .wonbox input, .sum .wonbox.off input { color: #8c959f; background: #f6f8fa; }
-    .suggest { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 6px 0 2px; padding: 6px 8px; border-radius: 6px; background: #ddf4ff; border: 1px solid #54aeff; font-size: 12.5px; color: #0a3069; }
+    .suggest { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 6px 0 2px; padding: 6px 8px; border-radius: var(--r-sm); background: #ddf4ff; border: 1px solid #54aeff; font-size: var(--fs-md); color: #0a3069; }
     .expgrid .btn.key { background: #eef6ea; border-width: 2px; padding: 10px 6px; }
-    .reportln { display: flex; justify-content: flex-end; padding: 4px 2px 0; } .panel.web .rcol.cards > .reportln { background: none; border: none !important; padding: 0 2px; }
+    .reportln { display: flex; justify-content: flex-end; padding: 4px 2px 0; } .panel:is(.web,.split2) .rcol.cards > .reportln { background: none; border: none !important; padding: 0 2px; }
     .verdict .vl.vw { color: #9a6700; font-weight: 600; }
     .pline1 .pl { display: flex; flex-direction: column; gap: 2px; } .pline1 .plv { display: flex; flex-wrap: wrap; gap: 2px 12px; } .pline1 .plv > span { white-space: nowrap; }
     textarea { padding-bottom: 10px; }
-    .expdrop { position: absolute; right: 0; top: calc(100% + 4px); z-index: 30; min-width: 120px; display: flex; flex-direction: column; background: #fff; border: 1px solid #d0d7de; border-radius: 8px; box-shadow: 0 6px 18px rgba(0,0,0,.15); padding: 4px; } .expdrop[hidden] { display: none; }
-    .expdrop button { border: none; background: none; text-align: left; padding: 7px 10px; font-size: 13px; border-radius: 6px; cursor: pointer; color: #24292f; font-family: inherit; white-space: nowrap; } .expdrop button:hover { background: #eef6ea; color: #375623; }
+    .expdrop { position: absolute; right: 0; top: calc(100% + 4px); z-index: 30; min-width: 120px; display: flex; flex-direction: column; background: #fff; border: 1px solid #d0d7de; border-radius: var(--r-md); box-shadow: 0 6px 18px rgba(0,0,0,.15); padding: 4px; } .expdrop[hidden] { display: none; }
+    .expdrop button { border: none; background: none; text-align: left; padding: 7px 10px; font-size: var(--fs-md); border-radius: var(--r-sm); cursor: pointer; color: #24292f; font-family: inherit; white-space: nowrap; } .expdrop button:hover { background: #eef6ea; color: #375623; }
     .evsec { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
     .evwrap { display: flex; flex-direction: column; gap: 12px; margin: 4px 0 8px; }
-    .evh { font-size: 12px; font-weight: 700; color: #57606a; margin-bottom: 6px; }
-    .evnone { font-size: 13px; color: #9ca3af; padding-left: 2px; }
-    .evb { border-left: 3px solid #d0d7de; background: #f6f8fa; border-radius: 0 6px 6px 0; padding: 7px 10px; font-size: 13px; line-height: 1.45; }
+    .evh { font-size: var(--fs-sm); font-weight: 700; color: #57606a; margin-bottom: 6px; }
+    .evnone { font-size: var(--fs-md); color: #9ca3af; padding-left: 2px; }
+    .evb { border-left: 3px solid #d0d7de; background: #f6f8fa; border-radius: 0 var(--r-md) var(--r-md) 0; padding: 7px 10px; font-size: var(--fs-md); line-height: 1.45; }
     .evb + .evb { margin-top: 9px; }
     .evb.plus { border-left-color: #4b7a2a; background: #f1f7ec; } .evb.minus { border-left-color: #cf222e; background: #fff1f0; } .evb.issue { border-left-color: #d4760b; background: #fff6e8; }
     .evb .evt { font-weight: 700; display: flex; gap: 6px; align-items: baseline; } .evb .evm { flex: none; width: 10px; }
     .evb.plus .evm { color: #375623; } .evb.minus .evm { color: #cf222e; } .evb.issue .evm { color: #b35900; }
-    .evb.hasd { cursor: pointer; } .evb .evc { margin-left: auto; flex: none; align-self: center; display: inline-flex; align-items: center; gap: 3px; font-size: 12px; font-weight: 600; color: #57606a; background: #fff; border: 1px solid #d0d7de; border-radius: 999px; padding: 1px 8px; line-height: 16px; white-space: nowrap; } .evb .evc i { font-style: normal; font-size: 10px; transition: transform .15s; } .evb.open .evc i { transform: rotate(180deg); } .evb .evx, .evb.open .evo { display: none; } .evb.open .evx { display: inline; } .evb.hasd:hover .evc { border-color: #8c959f; color: #24292f; }
-    .evb .evd { display: none; margin-top: 3px; padding-left: 16px; font-size: 12px; color: #57606a; font-weight: 400; } .evb.open .evd { display: block; }
-    .prange { display: inline-flex; gap: 4px; align-items: center; flex-wrap: wrap; } .prange .wonbox { display: inline-flex; flex-direction: column; } .prange .maxprice { width: 150px; } .prange .wonprev { font-size: 11px; color: #57606a; }
-    .filters .fchips { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0 6px; } .filters .fchip { display: inline-flex; align-items: center; border: 1px solid #b7cfa6; background: #eef6ea; border-radius: 14px; padding: 0 2px 0 10px; font-size: 12px; }
-    .filters .fchip .fct { border: none; background: none; color: #2d5016; font-size: 12px; padding: 4px 2px; cursor: pointer; font-family: inherit; } .filters .fchip .x { border: none; background: none; color: #57606a; cursor: pointer; font-size: 14px; padding: 0 6px; }
-    .filters .fname { font-weight: 700; font-size: 13px; color: #24292f; align-self: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .evb.hasd { cursor: pointer; } .evb .evc { margin-left: auto; flex: none; align-self: center; display: inline-flex; align-items: center; gap: 3px; font-size: var(--fs-sm); font-weight: 600; color: #57606a; background: #fff; border: 1px solid #d0d7de; border-radius: var(--r-pill); padding: 1px 8px; line-height: 16px; white-space: nowrap; } .evb .evc i { font-style: normal; font-size: var(--fs-xs); transition: transform .15s; } .evb.open .evc i { transform: rotate(180deg); } .evb .evx, .evb.open .evo { display: none; } .evb.open .evx { display: inline; } .evb.hasd:hover .evc { border-color: #8c959f; color: #24292f; }
+    .evb .evd { display: none; margin-top: 3px; padding-left: 16px; font-size: var(--fs-sm); color: #57606a; font-weight: 400; } .evb.open .evd { display: block; }
+    .prange { display: inline-flex; gap: 4px; align-items: center; flex-wrap: wrap; } .prange .wonbox { display: inline-flex; flex-direction: column; } .prange .maxprice { width: 150px; } .prange .wonprev { font-size: var(--fs-xs); color: #57606a; }
+    .filters .fchips { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0 6px; } .filters .fchip { display: inline-flex; align-items: center; border: 1px solid #b7cfa6; background: #eef6ea; border-radius: var(--r-pill); padding: 0 2px 0 10px; font-size: var(--fs-sm); }
+    .filters .fchip .fct { border: none; background: none; color: #2d5016; font-size: var(--fs-sm); padding: 4px 2px; cursor: pointer; font-family: inherit; } .filters .fchip .x { border: none; background: none; color: #57606a; cursor: pointer; font-size: var(--fs-lg); padding: 0 6px; }
+    .filters .fname { font-weight: 700; font-size: var(--fs-md); color: #24292f; align-self: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .filters .frow { grid-template-columns: minmax(0, 1fr) 88px minmax(0, 1.2fr) auto 22px !important; } .filters .frow.frange { grid-template-columns: minmax(0, 1fr) minmax(0, .8fr) auto minmax(0, .8fr) auto 22px !important; }
     .filters .fdone { padding: 3px 10px; } .filters .fadd.on { border-style: solid; background: #eef6ea; }
-    .fpopw { position: relative; margin-top: 6px; } .fpop { position: relative; border: 1px solid #b7cfa6; border-radius: 10px; background: #fff; box-shadow: 0 6px 18px rgba(0,0,0,.10); padding: 0 10px 10px; }
+    .fpopw { position: relative; margin-top: 6px; } .fpop { position: relative; border: 1px solid #b7cfa6; border-radius: var(--r-lg); background: #fff; box-shadow: 0 6px 18px rgba(0,0,0,.10); padding: 0 10px 10px; }
     .fpopw .ffade { position: absolute; left: 1px; right: 1px; bottom: 1px; height: 34px; border-radius: 0 0 10px 10px; background: linear-gradient(rgba(255,255,255,0), #fff 85%); pointer-events: none; } .fpopw .ffade[hidden] { display: none; }
-    .fpop .fpqw { background: #fff; padding: 10px 0 8px; } .fpop .fpq { width: 100%; box-sizing: border-box; margin: 0; padding: 6px 8px; border: 1px solid #d0d7de; border-radius: 6px; font-size: 13px; background: #fff; }
+    .fpop .fpqw { background: #fff; padding: 10px 0 8px; } .fpop .fpq { width: 100%; box-sizing: border-box; margin: 0; padding: 6px 8px; border: 1px solid #d0d7de; border-radius: var(--r-sm); font-size: var(--fs-md); background: #fff; }
     .fpop > .fgrp:first-child { margin-top: 10px; }
-    .fpop .fgrp + .fgrp { margin-top: 10px; padding-top: 10px; border-top: 1px solid #edf0eb; } .fpop .fgh { font-size: 12px; font-weight: 700; color: #5b7f3a; margin-bottom: 6px; }
+    .fpop .fgrp + .fgrp { margin-top: 10px; padding-top: 10px; border-top: 1px solid #edf0eb; } .fpop .fgh { font-size: var(--fs-sm); font-weight: 700; color: #5b7f3a; margin-bottom: 6px; }
     .fpop .fgrid { display: flex; flex-wrap: wrap; gap: 5px 6px; }
-    .fpop .fchipbtn { border: 1px solid #d0d7de; background: #fff; border-radius: 14px; padding: 4px 11px; max-width: 100%; font-size: 12px; text-align: left; cursor: pointer; color: #24292f; font-family: inherit; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .fpop .fchipbtn { border: 1px solid #d0d7de; background: #fff; border-radius: var(--r-pill); padding: 4px 11px; max-width: 100%; font-size: var(--fs-sm); text-align: left; cursor: pointer; color: #24292f; font-family: inherit; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .fpop .fchipbtn:hover { border-color: #375623; background: #eef6ea; } .fpop .fchipbtn.used { border-color: #375623; background: #eef6ea; color: #2d5016; font-weight: 700; }
-    .fpop .fradt { border-collapse: collapse; width: 100%; font-size: 12px; table-layout: fixed; } .fpop .fradt tr > :first-child { width: 44px; } .fpop .fradt th { font-weight: 600; color: #57606a; padding: 3px; text-align: center; } .fpop .fradt td { padding: 2px; text-align: center; } .fpop .fradt .fchipbtn { width: 100%; text-align: center; border-radius: 6px; padding: 4px 6px; }
+    .fpop .fradt { border-collapse: collapse; width: 100%; font-size: var(--fs-sm); table-layout: fixed; } .fpop .fradt tr > :first-child { width: 44px; } .fpop .fradt th { font-weight: 600; color: #57606a; padding: 3px; text-align: center; } .fpop .fradt td { padding: 2px; text-align: center; } .fpop .fradt .fchipbtn { width: 100%; text-align: center; border-radius: var(--r-sm); padding: 4px 6px; }
     .filters .fchips .faddrow.inl { margin: 0; } .filters .fchips .faddrow.inl .fadd { flex: none; width: auto; padding: 0 14px; height: 26px; }
     @media (max-width: 600px) { .filters .fchips .faddrow.inl { flex-basis: 100%; } .filters .fchips .faddrow.inl .fadd { flex: 1; height: 28px; } .fpop { max-height: none; box-shadow: none; } .fpopw .ffade { display: none; } .filters .frow, .filters .frow.frange { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 22px !important; } .filters .frow .fname { grid-column: 1 / -1; } }
     .filters .frow.ftrow { grid-template-columns: minmax(0, 1fr) minmax(0, 2.4fr) auto 22px !important; } .filters .ftog { display: flex; flex-wrap: wrap; gap: 5px; }
-    .filters .ftog button { border: 1px solid #d0d7de; background: #fff; border-radius: 14px; padding: 4px 12px; font-size: 12.5px; cursor: pointer; font-family: inherit; color: #24292f; }
+    .filters .ftog button { border: 1px solid #d0d7de; background: #fff; border-radius: var(--r-pill); padding: 4px 12px; font-size: var(--fs-sm); cursor: pointer; font-family: inherit; color: #24292f; }
     .filters .ftog button.on { background: #375623; border-color: #375623; color: #fff; font-weight: 700; }
     @media (max-width: 600px) { .filters .frow.ftrow { grid-template-columns: minmax(0, 1fr) auto 22px !important; } .filters .frow.ftrow .ftog { grid-column: 1 / -1; grid-row: 2; } }
     .sclose:hover { color: #cf222e !important; border-color: #cf222e !important; background: #fff1f0 !important; }   /* 1.2.2: 닫기는 마우스를 올렸을 때만 빨강 */
     .btn.danger { background: #cf222e; border-color: #cf222e; color: #fff; }
-    .actrow .savegrp { position: relative; } .savepop { position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; width: min(320px, 86vw); background: #fff; border: 1px solid #d0d7de; border-radius: 8px; padding: 8px; box-shadow: 0 6px 18px rgba(0,0,0,.15); } .savepop .savename { width: 100%; box-sizing: border-box; padding: 7px 8px; font-size: 14px; border: 1px solid #d0d7de; border-radius: 6px; }
+    .actrow .savegrp { position: relative; } .savepop { position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; width: min(320px, 86vw); background: #fff; border: 1px solid #d0d7de; border-radius: var(--r-md); padding: 8px; box-shadow: 0 6px 18px rgba(0,0,0,.15); } .savepop .savename { width: 100%; box-sizing: border-box; padding: 7px 8px; font-size: var(--fs-lg); border: 1px solid #d0d7de; border-radius: var(--r-sm); }
     /* 1.2.2: 버튼 줄이 왼쪽에 몰리지 않게 크기·간격을 키우고 넓은 화면에서는 줄 전체를 씀 */
-    .actrow { gap: 10px 18px; padding: 4px 0; } .actrow .seg.vseg button { padding: 7px 18px; font-size: 13px; }
-    .actrow .chk, .actrow .linkbtn { font-size: 13px; } .actrow .chk input { width: 16px; height: 16px; }
-    .actrow .savegrp .btn.sm { padding: 7px 22px; font-size: 13px; font-weight: 600; }
-    @media (min-width: 700px) { .actrow { justify-content: space-between; } .actrow .savegrp { margin-left: 0; } .panel.web .actrow .seg.vseg { min-width: 260px; } .panel.web .actrow .seg.vseg button { flex: 1; } .panel.web .actrow .savegrp .btn.sm:not(.ghost) { min-width: 130px; } }
-    .expgrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; } .expgrid .btn { padding: 11px 6px; font-size: 14px; font-weight: 600; }
-    .recguide div { display: flex; gap: 8px; padding: 2px 0; } .recguide b { flex: none; width: 34px; text-align: right; } .recguide .cur { background: #f6f8fa; font-weight: 600; border-radius: 4px; }
+    .actrow { gap: 10px 18px; padding: 4px 0; } .actrow .seg.vseg button { padding: 7px 18px; font-size: var(--fs-md); }
+    .actrow .chk, .actrow .linkbtn { font-size: var(--fs-md); } .actrow .chk input { width: 16px; height: 16px; }
+    .actrow .savegrp .btn.sm { padding: 7px 22px; font-size: var(--fs-md); font-weight: 600; }
+    @media (min-width: 700px) { .actrow { justify-content: space-between; } .actrow .savegrp { margin-left: 0; } .panel:is(.web,.split2) .actrow .seg.vseg { min-width: 260px; } .panel:is(.web,.split2) .actrow .seg.vseg button { flex: 1; } .panel:is(.web,.split2) .actrow .savegrp .btn.sm:not(.ghost) { min-width: 130px; } }
+    .expgrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; } .expgrid .btn { padding: 11px 6px; font-size: var(--fs-lg); font-weight: 600; }
+    .recguide div { display: flex; gap: 8px; padding: 2px 0; } .recguide b { flex: none; width: 34px; text-align: right; } .recguide .cur { background: #f6f8fa; font-weight: 600; border-radius: var(--r-xs); }
     .recguide .z { color: #cf222e; }
-    .pev { margin: 3px 0 2px; font-size: 12px; line-height: 1.5; } .pevl b { font-weight: 600; } .pevl.plus b { color: #1a7f37; } .pevl.minus b { color: #cf222e; } .pevl.iss { color: #7d5600; } .pevl .hasd { border-bottom: 1px dotted #b0b7bf; cursor: pointer; } .pevl .hasd:hover, .pevl .hasd.on { background: #eef1f4; border-radius: 3px; }
-    .pevpop { margin: 2px 0 4px 14px; padding: 5px 9px; background: #f6f8fa; border: 1px solid #d0d7de; border-radius: 6px; font-size: 12px; color: #3d444d; line-height: 1.5; } .pevpop b { color: #1f2328; }
-    .lowrec { font-size: 12px; color: #9a6700; margin: 2px 0; line-height: 1.45; } .lowrec.z { color: #cf222e; font-weight: 600; }
+    .pev { margin: 3px 0 2px; font-size: var(--fs-sm); line-height: 1.5; } .pevl b { font-weight: 600; } .pevl.plus b { color: #1a7f37; } .pevl.minus b { color: #cf222e; } .pevl.iss { color: #7d5600; } .pevl .hasd { border-bottom: 1px dotted #b0b7bf; cursor: pointer; } .pevl .hasd:hover, .pevl .hasd.on { background: #eef1f4; border-radius: var(--r-xs); }
+    .pevpop { margin: 2px 0 4px 14px; padding: 5px 9px; background: #f6f8fa; border: 1px solid #d0d7de; border-radius: var(--r-sm); font-size: var(--fs-sm); color: #3d444d; line-height: 1.5; } .pevpop b { color: #1f2328; }
+    .lowrec { font-size: var(--fs-sm); color: #9a6700; margin: 2px 0; line-height: 1.45; } .lowrec.z { color: #cf222e; font-weight: 600; }
     .dhead .recguide, th .recguide { flex-basis: 100%; font-weight: 400; text-align: left; min-width: 220px; }
     .exitem + .exitem { margin-top: 4px; }
-    .whyline { font-size: 11.5px; color: #6e7781; margin: 1px 0 2px 14px; line-height: 1.45; }
-    .scores .sl { font-size: 12px; color: #57606a; } .scores .sv b { font-size: 26px; color: #375623; line-height: 1.2; } .scores .sv span { font-size: 13px; color: #8b949e; }
-    .part .src { font-size: 11px; color: #8b949e; margin-top: 4px; display: flex; gap: 2px; align-items: center; min-width: 0; }
+    .whyline { font-size: var(--fs-sm); color: #6e7781; margin: 1px 0 2px 14px; line-height: 1.45; }
+    .scores .sl { font-size: var(--fs-sm); color: #57606a; } .scores .sv b { font-size: var(--fs-3xl); color: #375623; line-height: 1.2; } .scores .sv span { font-size: var(--fs-md); color: #8b949e; }
+    .part .src { font-size: var(--fs-xs); color: #8b949e; margin-top: 4px; display: flex; gap: 2px; align-items: center; min-width: 0; }
     .edtext { cursor: text; border-bottom: 1px dashed #c4c9cf; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
     .edtext:hover { background: #f3f6fa; color: #1f2328; }
     .edtext.grow { flex: 1; }
     .edhint { flex: none; color: #b0b7bf; }
-    .textinput { flex: 1; min-width: 0; font-size: 12px; padding: 2px 6px; }
-    .x { border: none; background: none; color: #8b949e; font-size: 16px; cursor: pointer; padding: 0 2px; }
-    .info { border: none; background: none; color: #375623; cursor: pointer; font-size: 12px; padding: 0 2px; text-decoration: underline; font-family: inherit; }
+    .textinput { flex: 1; min-width: 0; font-size: var(--fs-sm); padding: 2px 6px; }
+    .x { border: none; background: none; color: #8b949e; font-size: var(--fs-xl); cursor: pointer; padding: 0 2px; }
+    .info { border: none; background: none; color: #375623; cursor: pointer; font-size: var(--fs-sm); padding: 0 2px; text-decoration: underline; font-family: inherit; }
     .expopts { display: flex; flex-direction: column; gap: 4px; margin-top: 10px; }
     .expopts label { display: flex; gap: 5px; align-items: center; cursor: pointer; width: fit-content; }
-    .expopts .expsub { padding-left: 6px; } .expopts .expel { color: #8c959f; font-size: 12px; width: 12px; }
+    .expopts .expsub { padding-left: 6px; } .expopts .expel { color: #8c959f; font-size: var(--fs-sm); width: 12px; }
     .expopts .expsub.off { opacity: .45; cursor: not-allowed; }
     /* 12/24: 호환성 항목 등급별 바탕 통일 — 참고=연파랑+파란 i, 주의=연노랑+!, 문제=연빨강+✗ (전역 .note 스타일이 섞이지 않게 다시 정의) */
-    .compat .ci.note, .compat .ci.warn, .compat .ci.bad { border-radius: 6px; padding: 6px 10px 6px 8px; margin: 4px 0; white-space: normal; line-height: normal; }
+    .compat .ci.note, .compat .ci.warn, .compat .ci.bad { border-radius: var(--r-sm); padding: 6px 10px 6px 8px; margin: 4px 0; white-space: normal; line-height: normal; }
     .compat .ci.note { background: #f1f8ff; border: 1px solid #c8e1ff; } .compat .ci.warn { background: #fff8e6; border: 1px solid #f2d48a; } .compat .ci.bad { background: #fff5f4; border: 1px solid #f2b8b5; }
-    .verdict .vtx { margin-top: 2px; font-size: 13px; }
-    .vguide .vrow { display: grid; grid-template-columns: 92px 1fr; gap: 8px; padding: 3px 6px; border-left: 3px solid transparent; border-radius: 4px; } .vguide .vrow b { width: auto; text-align: left; font-weight: 600; }
+    .verdict .vtx { margin-top: 2px; font-size: var(--fs-md); }
+    .vguide .vrow { display: grid; grid-template-columns: 92px 1fr; gap: 8px; padding: 3px 6px; border-left: 3px solid transparent; border-radius: var(--r-xs); } .vguide .vrow b { width: auto; text-align: left; font-weight: 600; }
     .vguide .vrow.cur { font-weight: 400; } .vguide .vrow.cur b { font-weight: 800; }
     .vguide .vrow.go.cur { background: #e6f4ea; border-left-color: #1a7f37; } .vguide .vrow.ok.cur { background: #fdf3d4; border-left-color: #d4a72c; } .vguide .vrow.change.cur { background: #fdeceb; border-left-color: #cf222e; }
     .part .sfline { margin: 4px 0 0; }
-    .edhint { color: #6e7781 !important; font-size: 14px; }
+    .edhint { color: #6e7781 !important; font-size: var(--fs-lg); }
     .expgrid .btn.key { background: #e6f2df; border-color: #3a5a1f; color: #2b4516; }
-    .lackcats { padding: 7px 12px; border-bottom: 1px solid #eef0f2; display: flex; flex-wrap: wrap; gap: 5px; align-items: center; font-size: 13px; color: #6b7280; }
+    .lackcats { padding: 7px 12px; border-bottom: 1px solid #eef0f2; display: flex; flex-wrap: wrap; gap: 5px; align-items: center; font-size: var(--fs-md); color: #6b7280; }
     .lackcats b { color: #8b5e00; font-weight: 600; }
-    .lackcats .lackchip { border: 1px dashed #d4a72c; background: transparent; color: #8b5e00; border-radius: 999px; padding: 1px 9px; font-size: 12.5px; cursor: pointer; }
+    .lackcats .lackchip { border: 1px dashed #d4a72c; background: transparent; color: #8b5e00; border-radius: var(--r-pill); padding: 1px 9px; font-size: var(--fs-sm); cursor: pointer; }
     .lackcats .lackchip:hover { background: #fffbf0; }
-    .lackcats .hint { margin-left: 4px; font-size: 12px; }
+    .lackcats .hint { margin-left: 4px; font-size: var(--fs-sm); }
     .miss { padding: 8px 12px; border-bottom: 1px solid #eef0f2; color: #8b5e00; background: #fffbf0; display: flex; gap: 6px; align-items: center; }
     .miss span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .miss .misspicks { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; font-size: 12px; }
+    .miss .misspicks { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; font-size: var(--fs-sm); }
     .miss .misspicks .btn { max-width: 100%; white-space: normal; text-align: left; }
-    .pwpick select, .pwpick input { height: 28px; box-sizing: border-box; padding: 3px 8px; font-size: 13px; line-height: 20px; }
+    .pwpick select, .pwpick input { height: 28px; box-sizing: border-box; padding: 3px 8px; font-size: var(--fs-md); line-height: 20px; }
     .sum { padding: 12px; background: #f6f8fa; border-top: 1px solid #e5e7eb; }
     .sum .line { display: flex; justify-content: space-between; align-items: center; padding: 3px 0; gap: 8px; }
     .sum .line input { width: 130px; text-align: right; }
-    .sum .big { font-size: 16px; font-weight: 700; }
+    .sum .big { font-size: var(--fs-xl); font-weight: 700; }
     .good { color: #1a7f37; } .bad { color: #cf222e; }
     .editable { cursor: pointer; border-bottom: 1px dashed #c9ced6; }
     .priceinput { width: 110px; text-align: right; margin-left: auto; }
-    .offlist { margin-top: 6px; display: flex; flex-direction: column; gap: 3px; } .offitem { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 12px; background: #f6f8fa; border-radius: 6px; padding: 3px 8px; word-break: break-all; }
+    .offlist { margin-top: 6px; display: flex; flex-direction: column; gap: 3px; } .offitem { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: var(--fs-sm); background: #f6f8fa; border-radius: var(--r-sm); padding: 3px 8px; word-break: break-all; }
     .wonbox { display: inline-flex; flex-direction: column; align-items: flex-end; gap: 3px; margin-left: auto; }
     .wonbox .wonunits { display: flex; gap: 4px; }
-    .wonbox .wonunits button { font: inherit; font-size: 12px; padding: 2px 9px; border: 1px solid var(--line, #ccc); border-radius: 6px; background: #fff; color: inherit; cursor: pointer; }
-    .wonbox .wonprev { font-size: 11px; color: #888; min-height: 0; }
+    .wonbox .wonunits button { font: inherit; font-size: var(--fs-sm); padding: 2px 9px; border: 1px solid var(--line, #ccc); border-radius: var(--r-sm); background: #fff; color: inherit; cursor: pointer; }
+    .wonbox .wonprev { font-size: var(--fs-xs); color: #888; min-height: 0; }
     .wonbox .wonprev:empty { display: none; }
-    .alts { margin-top: 6px; background: #fff8e6; border: 1px solid #f2d48a; border-radius: 6px; padding: 6px; display: flex; flex-direction: column; gap: 4px; }
-    .alt { display: flex; justify-content: space-between; gap: 8px; text-align: left; border: 1px solid #e5d3a1; background: #fff; border-radius: 5px; padding: 5px 8px; cursor: pointer; font-size: 12px; color: #1f2328; }
+    .alts { margin-top: 6px; background: #fff8e6; border: 1px solid #f2d48a; border-radius: var(--r-sm); padding: 6px; display: flex; flex-direction: column; gap: 4px; }
+    .alt { display: flex; justify-content: space-between; gap: 8px; text-align: left; border: 1px solid #e5d3a1; background: #fff; border-radius: var(--r-xs); padding: 5px 8px; cursor: pointer; font-size: var(--fs-sm); color: #1f2328; }
     .alt:hover { background: #fffbf0; } .alt span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .tipbtn { border: none; background: none; color: #57606a; cursor: pointer; font-size: 14px; padding: 0 4px; }
-    .foldbar { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; padding: 6px 10px; background: #f6f8fa; border: 1px solid #e5e7eb; border-radius: 6px; } .foldbar > .hint { flex: 1; min-width: 140px; }
+    .tipbtn { border: none; background: none; color: #57606a; cursor: pointer; font-size: var(--fs-lg); padding: 0 4px; }
+    .foldbar { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; padding: 6px 10px; background: #f6f8fa; border: 1px solid #e5e7eb; border-radius: var(--r-sm); } .foldbar > .hint { flex: 1; min-width: 140px; }
     .ocrbar { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; } .ocrbar > .btn { flex: none; } .ocrbar > .hint.onlymouse, .ocrbar > .hint.onlytouch { flex-basis: 100%; }
-    .ocrstat { font-size: 12px; color: #375623; }
+    .ocrstat { font-size: var(--fs-sm); color: #375623; }
     .notes-modal { position: absolute; inset: 0; z-index: 50; background: rgba(15,18,22,.45); display: flex; align-items: center; justify-content: center; padding: 16px; }
-    .notes-box { background: #fff; border-radius: 10px; width: 100%; max-width: 520px; max-height: 80%; display: flex; flex-direction: column; box-shadow: 0 8px 28px rgba(0,0,0,.25); padding: 12px 14px; }
-    .notes-hd { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; } .notes-hd .x { border: none; background: none; font-size: 18px; cursor: pointer; color: #8b949e; }
+    .notes-box { background: #fff; border-radius: var(--r-lg); width: 100%; max-width: 520px; max-height: 80%; display: flex; flex-direction: column; box-shadow: 0 8px 28px rgba(0,0,0,.25); padding: 12px 14px; }
+    .notes-hd { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; } .notes-hd .x { border: none; background: none; font-size: var(--fs-2xl); cursor: pointer; color: #8b949e; }
     .set-row { display: grid; grid-template-columns: 72px 1fr; gap: 8px; padding: 10px 0; border-bottom: 1px solid #eef0f2; } .set-l { font-weight: 700; padding-top: 3px; } .set-v { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; } .set-chk { display: inline-flex; gap: 6px; align-items: center; cursor: pointer; }
     .notice:empty { display: none; } .notice { padding: 6px 10px 0; display: flex; flex-direction: column; gap: 4px; }
-    .nt { display: flex; gap: 6px; align-items: flex-start; font-size: 12.5px; line-height: 1.45; padding: 6px 8px; border-radius: 6px; }
+    .nt { display: flex; gap: 6px; align-items: flex-start; font-size: var(--fs-md); line-height: 1.45; padding: 6px 8px; border-radius: var(--r-sm); }
     .nt-info { background: #fff8c5; color: #4d3800; border: 1px solid #eac54f; } .nt-warn { background: #fff1e5; color: #7d3a00; border: 1px solid #f0b37e; }
-    .nt-ic { flex: none; font-weight: 700; } .nt-tx { flex: 1; } .nt-x { flex: none; border: none; background: none; font-size: 15px; line-height: 1; cursor: pointer; color: inherit; padding: 0 2px; }
+    .nt-ic { flex: none; font-weight: 700; } .nt-tx { flex: 1; } .nt-x { flex: none; border: none; background: none; font-size: var(--fs-lg); line-height: 1; cursor: pointer; color: inherit; padding: 0 2px; }
     .notes-tabs { display: flex; gap: 4px; margin-bottom: 8px; border-bottom: 1px solid #eef0f2; }
-    .notes-tab { border: none; background: none; padding: 5px 12px; font-size: 13px; color: #57606a; cursor: pointer; border-bottom: 2px solid transparent; margin-bottom: -1px; }
+    .notes-tab { border: none; background: none; padding: 5px 12px; font-size: var(--fs-md); color: #57606a; cursor: pointer; border-bottom: 2px solid transparent; margin-bottom: -1px; }
     .notes-tab.on { color: #375623; font-weight: 700; border-bottom-color: #375623; }
-    .notes-empty { color: #8b949e; font-size: 12.5px; padding: 16px 0; text-align: center; }
-    .notes-list { overflow-y: auto; flex: 1; font-size: 12.5px; line-height: 1.5; }
+    .notes-empty { color: #8b949e; font-size: var(--fs-md); padding: 16px 0; text-align: center; }
+    .notes-list { overflow-y: auto; flex: 1; font-size: var(--fs-md); line-height: 1.5; }
     .notes-ver { padding: 6px 0; border-top: 1px solid #eaeef2; } .notes-ver:first-child { border-top: none; }
     .notes-row { display: flex; gap: 6px; align-items: flex-start; margin-top: 3px; }
-    .notes-link { font-size: 12px; color: #0969da; text-decoration: none; } .notes-link:hover { text-decoration: underline; }
-    .notes-kind { flex: none; font-size: 11px; padding: 0 6px; border-radius: 9px; background: #eaeef2; color: #57606a; line-height: 18px; }
+    .notes-link { font-size: var(--fs-sm); color: #0969da; text-decoration: none; } .notes-link:hover { text-decoration: underline; }
+    .notes-kind { flex: none; font-size: var(--fs-xs); padding: 0 6px; border-radius: var(--r-pill); background: #eaeef2; color: #57606a; line-height: 18px; }
     .notes-kind.k-추가 { background: #dafbe1; color: #1a7f37; } .notes-kind.k-삭제 { background: #ffebe9; color: #cf222e; } .notes-kind.k-수정 { background: #ddf4ff; color: #0969da; } .notes-kind.k-변경 { background: #fbefff; color: #8250df; }
     .notes-kind.multi { display: inline-flex; padding: 0; overflow: hidden; background: none; } .notes-kind .seg { padding: 0 6px; background: #eaeef2; color: #57606a; }
     .notes-kind .seg.k-추가 { background: #dafbe1; color: #1a7f37; } .notes-kind .seg.k-삭제 { background: #ffebe9; color: #cf222e; } .notes-kind .seg.k-수정 { background: #ddf4ff; color: #0969da; } .notes-kind .seg.k-변경 { background: #fbefff; color: #8250df; }
     .crop { position: fixed; inset: 0; z-index: 2147483647; background: rgba(15,18,22,.82); display: flex; flex-direction: column; }
-    .crop .bar { background: #fff; padding: 10px 14px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 13px; color: #1f2328; }
+    .crop .bar { background: #fff; padding: 10px 14px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: var(--fs-md); color: #1f2328; }
     .crop .bar b { flex: 1; min-width: 200px; }
     .crop .area { flex: 1; overflow: auto; padding: 16px; display: flex; justify-content: center; }
     .crop .stage { position: relative; align-self: flex-start; cursor: crosshair; user-select: none; margin: 20px; }
@@ -3563,9 +3668,118 @@ const PCC = (() => {
     .crop.shots .area { align-items: flex-start; } .crop.shots img { max-width: 100%; height: auto; background: #fff; cursor: zoom-in; } .crop.shots img.zoom { max-width: none; cursor: zoom-out; }
     .crop .stage { touch-action: none; }
     .onlytouch { display: none; }
+
+    /* ===== 12/24 UI 1차 정리 (전수검사 승인 항목) ===== */
+    :host { word-break: keep-all; overflow-wrap: break-word; }   /* 7: 창 밖 요소(사진 자르기·OCR 이미지 보기·알림)도 단어 단위 줄바꿈 */
+    .crop, .toast { word-break: keep-all; overflow-wrap: break-word; }
+    /* 1: 부품 줄 — 분류 칩 열 고정(80px)으로 제품 드롭다운 시작선 맞춤 */
+    .part .top { display: grid; grid-template-columns: 80px minmax(0, 1fr); grid-auto-flow: column; grid-auto-columns: auto; gap: 6px; align-items: center; }
+    .part .top .cat { justify-self: start; }
+    /* 3: 입력 컨트롤 높이 — 기본 32px / 작게 28px (height 고정 대신 min-height) */
+    .part select.cand, .part .sub select, .sbox input[type=search], .controls input:not([type=checkbox]):not([type=radio]) { min-height: 32px; box-sizing: border-box; }
+    .sopts select, .sopts input.maxprice, .filters select, .filters input, .filters .fadd, .filters .fchips .faddrow.inl .fadd, .item .qadd, .fpop .fpq { height: auto; min-height: 28px; box-sizing: border-box; }
+    .part .sub .info { min-height: 32px; display: inline-flex; align-items: center; }
+    .sc { border-radius: var(--r-pill); } .fpop .fchipbtn { border-radius: var(--r-pill); }
+    /* 4: 호환성 항목 상자 */
+    .compat .ci.note, .compat .ci.warn, .compat .ci.bad { padding: 6px 10px; border-radius: var(--r-md); }
+    .compat .ci.ok { padding: 5px 11px; }   /* 상자 테두리 1px + 10px → 아이콘 시작선 맞춤 */
+    /* 4: 주의 표시 — 글자 '⚠' 대신 원형 ! (14px) */
+    .wi { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 14px; height: 14px; border-radius: 50%; background: #bf8700; color: #fff; font-size: 10px; font-weight: 700; line-height: 1; margin-right: 5px; vertical-align: -2px; font-style: normal; }
+    .wi.z, .vz .wi, .lowrec.z .wi { background: #cf222e; }
+    /* 5: 누르는 정보 버튼은 .ginfo 원 하나로 */
+    .linkbtn:has(.ginfo) { display: inline-flex; align-items: center; text-decoration: none; } .linkbtn .lt { text-decoration: underline dotted; text-underline-offset: 3px; }
+    .linkbtn .ginfo { display: inline-block; box-sizing: border-box; width: 16px; height: 16px; line-height: 14px; font-size: 10px; margin-right: 5px; text-align: center; cursor: inherit; text-decoration: none; }
+    .linkbtn:hover .ginfo, .linkbtn.on .ginfo { border-color: #375623; color: #375623; }
+    .tipbtn.ginfo, .filters .finfo.ginfo { width: 18px; height: 18px; padding: 0; font-size: var(--fs-xs); line-height: 16px; color: #57606a; border: 1px solid #c9d1d9; background: #fff; align-self: center; margin: 0 5px; }
+    /* 6: 합계 칸 금액은 입력칸 안쪽 여백만큼 / 카드 첫 제목 위 여백 없음 */
+    .sum.totals .line > span:last-child:not(.hint) { padding-right: 9px; }
+    .sum > .sec:first-child, .cards .sum > .sec:first-child { margin-top: 0; }
+    /* 8: 소규모 마감 */
+    .item { padding: 10px 12px; }
+    .x, .filters .x, .notes-hd .x, .filters .fchip .x { color: #8c959f; }
+    .part .samefrom { font-size: var(--fs-sm); }
+    .part .src { font-size: var(--fs-sm); } .part .src .edhint { font-size: var(--fs-md); }
+    /* 펼침 화살표: 버튼 안 ▾는 0.85em·글자색 */
+    .caret { font-size: .85em; color: currentColor; margin-left: 2px; }
+    .evb .evc i { display: inline-flex; font-size: inherit; } .evb .evc i svg { width: 14px; height: 14px; display: block; }
+    .evb.plus .evc i { color: #4d6b1f; } .evb.minus .evc i { color: #9b3324; } .evb.issue .evc i { color: #b35900; }
+    /* 스펙 표 라벨 열 상한 140px */
+    .sgrid { grid-template-columns: minmax(84px, fit-content(140px)) 1fr; } .sgrid .sk { white-space: normal; }
+    /* 2: 넓은 화면 파워 계산 탭 카드 = 공통 카드 (12px 14px, 모서리 10px) */
+    @media (min-width: 850px) {
+      .panel:is(.web,.split2) .layout-split .sum.power { padding: 12px 14px; background: #fff; border-top: none; }
+      .panel:is(.web,.split2) .layout-split .lcol > .sum.power { border-top: 1px solid #eef0f2; }
+    }
+    /* 12/24 2차: 자주 쓰던 인라인 스타일을 클래스로 (인라인과 같은 우선순위가 되게 !important) */
+    .mt4 { margin-top: 4px !important; } .mt6 { margin-top: 6px !important; } .mt8 { margin-top: 8px !important; } .mb6 { margin-bottom: 6px !important; }
+    .pt0 { padding-top: 0 !important; } .py6 { padding-top: 6px !important; padding-bottom: 6px !important; }
+    .jend { justify-content: flex-end !important; } .jsb { justify-content: space-between !important; } .aic { align-items: center !important; }
+    .fnone { flex: none !important; } .f1 { flex: 1 !important; }
+    .jc { justify-content: center !important; } .my2 { margin-top: 2px !important; margin-bottom: 2px !important; } .mla { margin-left: auto !important; } .mb12 { margin-bottom: 12px !important; }
+    .nowrap { white-space: nowrap !important; } .fw4 { font-weight: 400 !important; } .fb100 { flex-basis: 100% !important; }
+    .pkgnote { margin: 6px 0; padding: 6px 10px; border-radius: var(--r-sm); background: #fff8c5; border: 1px solid #d4a72c; color: #5c4400; font-size: var(--fs-md); font-weight: 600; }
+    .difflbl { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; color: #1f2328; font-size: var(--fs-sm); cursor: pointer; }
+    .spect td, .spect th { overflow-wrap: anywhere; }   /* 상세 스펙 표: 긴 값(띄어쓰기 없는 영문 등)도 칸 안에서 줄바꿈 */
+    .part .sub .ptail { margin-left: auto; display: inline-flex; align-items: center; gap: 8px; flex-wrap: nowrap; }
+    .part .sub .ptail .scorebox, .part .sub .ptail .pr, .part .sub .scorebox + .pr { margin-left: 0; }
+    .expgrid .tblmenu { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; padding: 8px; background: #f6f8fa; border: 1px solid #e5e7eb; border-radius: var(--r-md); }
+    .expgrid .tblmenu .btn { font-size: var(--fs-md); font-weight: 600; padding: 7px 4px; }
+    .expgrid .btn.on, .expgrid .btn.key.on { background: #375623; border-color: #375623; color: #fff; }   /* 12/24: 열린 펼침 버튼은 진한 초록 채움 (닫힌 이미지·링크의 연두 강조와 구분) */
+    .expgrid .tblmenu .tmhd { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; }
+    .expgrid .tblmenu .tmft { grid-column: 1 / -1; margin: 0; }
+    .seg.sm button { padding: 3px 12px; font-size: var(--fs-sm); }
+    .expgrid .expkey { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }   /* 이미지·링크 공유는 둘째 줄 2칸 */
+    /* 12/24 비교 추가 모드 */
+    .cmpbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0 0 8px; padding: 6px 8px 6px 12px; background: #eef6ea; border: 1px solid #b7cfa6; border-radius: var(--r-md); font-size: var(--fs-md); }
+    /* 12/25 파워 계산 탭: 자세히 찾기·없음 칩·파워 찾기, 그래픽카드 주/보조 표시 */
+    .pwsrow { display: flex; gap: 6px; align-items: stretch; } .pwsrow .sbox { flex: 1 1 0; min-width: 0; } .pwsrow .pwfind { flex: none; min-height: 32px; white-space: nowrap; }
+    .lackcats.pwlack { border-bottom: 0; padding: 8px 0 0; } .pwlack .hint { font-size: 12px; margin: 0 0 0 4px; }
+    .power .pwpsu { display: block; margin: 2px 0 8px; min-height: 28px; }
+    .gtag { align-self: center; font-size: var(--fs-xs); font-weight: 600; color: #375623; background: #eef6ea; border: 1px solid #b7cfa6; border-radius: var(--r-pill); padding: 0 7px; } .gtag.sub2 { color: #57606a; background: #f6f8fa; border-color: #d0d7de; }
+    .askbox .btnrow { flex-wrap: wrap; }
+    @media (min-width: 850px) and (max-width: 1079px) { .item.rank:has(.pwadd) .scorebox { padding-left: 30px; } }
+    .pwpick .pwlist + .hint { margin-top: 6px; }
+    @media (max-width: 480px), (min-width: 850px) and (max-width: 1079px) { .item:has(.pwadd) { flex-wrap: wrap; row-gap: 4px; } .item:has(.pwadd) .nm { flex: 1 1 45%; } .item:has(.pwadd) .scorebox { order: 2; flex: 1 1 55%; } .item:has(.pwadd) .qadd { order: 3; align-self: center; margin-left: auto; } }
+    .cmpbar .cmpt { flex: 1 1 auto; min-width: 0; font-weight: 600; color: #2d5016; }
+    .cmpbar .cmpn { flex: none; margin-left: auto; }
+    .catgrid .chip.lock { opacity: .4; cursor: not-allowed; }
+    .item .qadd.cmpadd { color: #375623; border-color: #8fb07a; font-weight: 600; } .qadd.cmpadd.done, .btn.cmpadd.done { background: #375623; border-color: #375623; color: #fff; }
+    .cmpfind { flex: none; }
+    .cmplegend { flex-basis: 100%; display: grid; grid-template-columns: 12px minmax(0, 1fr); gap: 3px 6px; align-items: center; font-size: var(--fs-sm); color: #6e7781; line-height: 1.45; }
+    .cmplegend .sw { width: 12px; height: 12px; border-radius: 3px; box-sizing: border-box; } .cmplegend .sw.best { background: #dafbe1; border: 1px solid #1a7f37; } .cmplegend .sw.diff { background: #fff4cc; border: 1px solid #e3b341; }
+    /* 12/24 좁은 폰(480px 이하): ① 탭 줄만 위에 남기고 나머지는 목록과 함께 스크롤 (제목·버튼 줄은 위로 밀려 올라감)
+       ② 부품 줄은 [분류 칩 … ×] / [제품 드롭다운 전체 폭] 두 줄 */
+    @media (max-width: 480px) {
+      .panel { overflow-y: auto; }
+      .panel header { position: sticky; top: calc(-1 * var(--hdtabs, 0px)); z-index: 3; }
+      .panel .body { flex: none; overflow: visible; }
+      .part .top { grid-template-columns: auto minmax(0, 1fr) auto; grid-auto-flow: row; row-gap: 6px; }
+      .part .top .cat { grid-column: 1; grid-row: 1; }
+      .part .top > .tag { grid-column: 2; grid-row: 1; justify-self: start; }
+      .part .top .x { grid-column: 3; grid-row: 1; justify-self: end; }
+      .part .top select.cand { grid-column: 1 / -1; grid-row: 2; }
+    }
+    /* 12/24 UI 수정항목 ② 검색창 높이·간격 통일 (부품 검색·파워 계산 바로 담기) */
+    .sbox input[type=search] { height: auto; min-height: 32px; padding-top: 5px; padding-bottom: 5px; line-height: 20px; font-size: var(--fs-md); }
+    .sbox + .chips.catgrid { margin-top: 8px; } .controls > .sbox + .chips.catgrid { margin-top: 0; }   /* 부품 검색 칸은 줄 간격(gap 8px)이 이미 있어서 */
+    @media (max-width: 600px), (pointer: coarse) { .sbox input[type=search] { font-size: 16px; padding-top: 6px; padding-bottom: 6px; } }   /* 폰: 아이폰 확대 방지 16px을 작은 검색창까지 */
+    /* 12/24 UI 수정항목 ⑤ 부품 줄 카드형 — 1단 화면(849px 이하) 전부 */
+    @media (max-width: 849px) {
+      .part, .miss { margin: 6px 6px 0; border: 1px solid #dfe3e8; border-radius: var(--r-md); }
+      .part + :not(.part):not(.miss), .miss + :not(.part):not(.miss) { margin-top: 6px; }
+    }
+    /* ⑤ 2단(850px 이상): 왼쪽 칸 큰 상자 대신 입력 영역·부품마다 카드 (오른쪽 칸과 같은 짜임) */
+    @media (min-width: 850px) {
+      .panel:is(.web,.split2) .lcol { background: none; border: none; border-radius: 0; overflow: visible; display: flex; flex-direction: column; gap: 8px; }
+      .panel:is(.web,.split2) .lcol > * { background: #fff; border: 1px solid #e5e7eb; border-radius: var(--r-lg); margin: 0; }
+      .panel:is(.web,.split2) .lcol > .part, .panel:is(.web,.split2) .lcol > .miss { border-radius: var(--r-md); border-color: #dfe3e8; }
+      .panel:is(.web,.split2) .lcol > .miss { background: #fffbf0; }
+      .panel:is(.web,.split2) .lcol > .lackcats { border-style: dashed; border-color: #e3c77a; }
+      .panel:is(.web,.split2) .lcol > .part.cur { background: #eef6ea; box-shadow: inset 3px 0 0 #375623; border-color: #b7cfa6; }
+    }
     /* 휴대폰 (좁은 화면·터치) */
     @media (max-width: 600px), (pointer: coarse) {
-      .panel, .panel.wide { width: 100vw; height: 100dvh; box-shadow: none; font-size: 14px; }
+      .panel, .panel.wide { left: 0; width: auto; max-width: none; height: 100dvh; box-shadow: none; font-size: 14px; }
       .fab { right: 12px; bottom: 12px; height: 40px; padding: 0 14px; }
       .onlytouch { display: inline; } .onlymouse { display: none; }
       .btn, button.chip, header button { min-height: 34px; }
@@ -3578,6 +3792,7 @@ const PCC = (() => {
       .crop .bar { padding: 8px 10px; } .crop .bar b { min-width: 100%; font-size: 13px; }
       .crop .area { padding: 4px; } .crop .stage { margin: 18px; } .crop .stage img { max-width: calc(100vw - 48px); }
       .sum .line input { width: 120px; }
+      .part .sub .pr:has(.tag) { display: inline-flex; flex-direction: column; align-items: flex-end; } .part .sub .pr .tag { margin: 2px 0 0; font-size: 11px; }   /* 12/24: 직접 입력 태그는 가격 아래 줄 */
     }
   </style>
   <button class="fab" title="완본체 계산기 열기" hidden>완본체 계산기</button>
@@ -3594,6 +3809,8 @@ const PCC = (() => {
 
   const $ = s => root.querySelector(s);
   const panel = $('.panel'), body = $('.body'), meta = $('.meta'), controls = $('.controls'), fab = $('.fab'), noticeBox = $('.notice');
+  // 1.3.0.4: 휴대폰·태블릿(터치)에서 스크립트 패널은 화면 전체 — 850px 이상(폴드 펼침 등)이면 웹 버전처럼 좌우 2단
+  if (!__pccSiteRun && window.matchMedia && window.matchMedia('(pointer: coarse)').matches) panel.classList.add('split2');
   const el = (tag, props = {}, ...kids) => {
     const n = document.createElement(tag);
     for (const [k, v] of Object.entries(props)) {
@@ -3646,7 +3863,7 @@ const PCC = (() => {
     return /^https?:/.test(f.link || '') ? el('a', { class: 'samefrom' + (f.sub ? ' sub' : ''), href: f.link, target: '_blank', rel: 'noopener', text: txt }) : el('span', { class: 'samefrom' + (f.sub ? ' sub' : ''), text: txt });
   }
   const PKG_NOTE = '2개 묶음으로 파는 튜닝램(패키지)은 전체 용량(예: 32GB)으로 고르고, 개수는 1세트로 두세요.';
-  const pkgNote = () => el('div', { style: 'margin:6px 0;padding:6px 10px;border-radius:6px;background:#fff8c5;border:1px solid #d4a72c;color:#5c4400;font-size:12.5px;font-weight:600', text: '⚠ ' + PKG_NOTE });
+  const pkgNote = () => el('div', { class: 'pkgnote', }, el('i', { class: 'wi' }, '!'), PKG_NOTE);
   function makeRow(it, extra = {}) {
     return { key: keyOf(it), cat: it.cat, opt: defaultOpt(it, extra.cap, extra.color), count: extra.count || 1,
       ramMode: 'same', line: extra.line || '', cands: extra.cands || [keyOf(it)] };
@@ -3777,13 +3994,55 @@ const PCC = (() => {
     saveBuild(); render();
   }
   // 화면은 그대로 두고 견적에만 담기 (부품 비교·파워 계산 탭용)
-  function addQuiet(it) {
-    const one = !['RAM', 'SSD', '시스템팬'].includes(it.cat);   // CPU·보드·그래픽카드·파워·케이스·쿨러는 한 개만: 같은 종류가 있으면 바꿈
+  function addQuiet(it) { putPart(it, render); }
+  // 12/25: 그래픽카드는 여러 장 담을 수 있음 (서로 다른 2종 포함). 한도 = 메인보드에서 그래픽카드를 꽂을 수 있는 슬롯 수 (보드가 없으면 2)
+  // 그래픽카드가 여러 줄이면 주 카드(성능 점수 높은 쪽)를 항상 위로 (적은 순서와 상관없이)
+  function gpuFirst(rows) {
+    const at = rows.map((r, i) => (r.cat === '그래픽카드' && byKey.get(r.key) ? i : -1)).filter(i => i >= 0); if (at.length < 2) return rows;
+    const pf = r => parseFloat(byKey.get(r.key).perf) || 0, g = at.map(i => rows[i]).sort((a, b) => pf(b) - pf(a)), out = rows.slice();
+    at.forEach((i, k) => { out[i] = g[k]; }); return out;
+  }
+  const gpuRowsOf = () => build.rows.filter(r => r.cat === '그래픽카드' && byKey.get(r.key));
+  function gpuMax() {
+    const mb = build.rows.map(r => byKey.get(r.key)).find(x => x && x.cat === '메인보드'), n = mb ? PCC.gpuSlots(mb).length : 0;
+    return n || 2;
+  }
+  // 견적에 담기 (한 개만 담는 분류는 바꿈, 그래픽카드는 같은 제품이면 +1, 다른 제품이면 물어봄). done: 담은 뒤 할 일
+  function putPart(it, done) {
+    const fin = msg => {
+      const pf = r => { const x = byKey.get(r.key); return (x && parseFloat(x.perf)) || 0; };
+      build.rows.sort((a, b) => CAT_ORDER.indexOf(a.cat) - CAT_ORDER.indexOf(b.cat) || (a.cat === '그래픽카드' ? pf(b) - pf(a) : 0));
+      saveBuild(); showToast(msg, 1800); done();
+    };
+    if (it.cat === '그래픽카드') {
+      const g = gpuRowsOf(), tot = g.reduce((a, r) => a + (r.count || 1), 0), max = gpuMax(), same = g.find(r => r.key === keyOf(it));
+      if (same) {
+        if (tot >= max) { showToast(`이미 담은 그래픽카드입니다. (이 견적은 최대 ${max}개)`, 2200); return; }
+        same.count = (same.count || 1) + 1; fin(`같은 그래픽카드를 하나 더 담았습니다 (${same.count}개)`); return;
+      }
+      if (g.length) {
+        const swap = r => () => { const old = byKey.get(r.key); build.rows[build.rows.indexOf(r)] = makeRow(it); fin(`그래픽카드를 바꿨습니다: ${PCC.gpuTag(old)} → ${PCC.gpuTag(it)}`); };
+        askChoice('그래픽카드가 이미 있습니다', `담긴 것\n${g.map(r => '· ' + byKey.get(r.key).name + ((r.count || 1) > 1 ? ' × ' + r.count : '')).join('\n')}\n새로 담을 것\n· ${it.name}` + (tot >= max ? `\n\n메인보드에 그래픽카드를 꽂을 슬롯이 ${max}개라 더 추가할 수 없습니다.` : ''),
+          [...g.map(r => [g.length > 1 ? `${PCC.gpuTag(byKey.get(r.key))} 대신 담기` : '바꾸기', swap(r)]), ...(tot < max ? [[`${tot + 1}번째 그래픽카드로 추가`, () => { build.rows.push(makeRow(it)); fin(`그래픽카드를 추가했습니다 (모두 ${tot + 1}개)`); }]] : [])]);
+        return;
+      }
+    }
+    const one = !['RAM', 'SSD', '시스템팬', '그래픽카드'].includes(it.cat);   // CPU·보드·파워·케이스·쿨러는 한 개만: 같은 종류가 있으면 바꿈
     const k = one ? build.rows.findIndex(r => r.cat === it.cat) : -1;
-    const row = makeRow(it);
-    if (k >= 0) build.rows[k] = row; else build.rows.push(row);
-    build.rows.sort((a, b) => CAT_ORDER.indexOf(a.cat) - CAT_ORDER.indexOf(b.cat));
-    saveBuild(); showToast(`견적에 담았습니다: ${it.name}` + (k >= 0 ? ` (기존 ${it.cat} 바꿈)` : ''), 1800); render();
+    if (k >= 0) build.rows[k] = makeRow(it); else build.rows.push(makeRow(it));
+    fin(`견적에 담았습니다: ${it.name}` + (k >= 0 ? ` (기존 ${it.cat} 바꿈)` : ''));
+  }
+  // 버튼 여러 개로 고르는 창 (취소·Esc·바깥 누르면 닫힘)
+  function askChoice(title, msg, btns) {
+    const old = root.querySelector('.notes-modal'); if (old) old.remove();
+    const close = () => { m.remove(); document.removeEventListener('keydown', key, true); };
+    const key = e => { if (e.key === 'Escape') { e.preventDefault(); close(); } };
+    const m = el('div', { class: 'notes-modal', onclick: e => { if (e.target === m) close(); } },
+      el('div', { class: 'notes-box askbox', style: 'max-width:380px' },
+        el('div', { class: 'notes-hd' }, el('b', { text: title }), el('button', { class: 'x', text: '×', title: '닫기', onclick: close })),
+        el('div', { style: 'padding:4px 0 12px;line-height:1.5;white-space:pre-line;max-height:50vh;overflow-y:auto', text: msg }),
+        el('div', { class: 'btnrow jend' }, el('button', { class: 'btn ghost sm', text: '취소', onclick: close }), btns.map(([t, fn], i) => el('button', { class: 'btn sm' + (i === btns.length - 1 ? '' : ' ghost'), text: t, onclick: () => { close(); fn(); } })))));
+    panel.append(m); document.addEventListener('keydown', key, true);
   }
   // 12/24: 케이스 가점 'NGbps Type-C 지원'에 지금 견적의 메인보드 기준 꼬리말 — 보드 헤더가 더 느리면 '(현재 조합: 10Gbps로 동작)', 헤더가 없으면 '사용 불가'
   //   점수·시트 값은 그대로, 표시할 때만 붙임. 보드가 없거나 속도가 같거나 빠르면 붙이지 않음
@@ -3824,8 +4083,7 @@ const PCC = (() => {
     };
     line('+', 'plus', '가점', withCTail(it, PCC.explainItems(db, it, '가점')));
     line('−', 'minus', '감점', PCC.explainItems(db, it, '감점'));
-    const iss = String(it.issue || '').split(',').map(t => t.trim()).filter(t => t && !/^(없음|-)$/.test(t));
-    line('!', 'iss', '이슈', iss.map(t => ({ t, d: '' })));
+    line('!', 'iss', '이슈', PCC.explainItems(db, it, '이슈'));
     return box.children.length ? box : null;
   }
   // 1.2.0: 추천 2·0점 부품 경고 줄 — '⚠ 기준 문구 · 이유: 감점 요소 앞 1~2개' (4점은 표시 안 함)
@@ -3835,7 +4093,7 @@ const PCC = (() => {
     const n = parseFloat(it && it.rec);
     if (!it || it.cat === '케이스' || isNaN(n) || n > 2) return null;
     const w = lowWhy(it);
-    return el('div', { class: 'lowrec' + (n === 0 ? ' z' : '') }, `⚠ 추천 ${n}점` + (w ? `: ${w}` : ''));
+    return el('div', { class: 'lowrec' + (n === 0 ? ' z' : '') }, el('i', { class: 'wi' }, '!'), `추천 ${n}점` + (w ? `: ${w}` : ''));
   }
   // 1.1.30: 검색 목록 행의 '+' — 상세로 들어가지 않고 견적·비교에 바로 담기
   const scoreBadges = it => {   // 1.1.31: 검색 목록에도 성능·추천 점수
@@ -3843,8 +4101,76 @@ const PCC = (() => {
     return it.cat !== '케이스' && (it.perf || it.rec) ? el('span', { class: 'scorebox' },
       el('span', { class: 'sc ' + lv(it.perf), text: '성능 ' + (it.perf || '-') }), el('span', { class: 'sc ' + lv(it.rec), text: '추천 ' + (it.rec || '-') })) : null;
   };
+  // ----- 12/24 비교 추가 모드: 부품 비교 탭 '+ 비교할 부품 찾기' → 부품 검색 탭을 비교 담기 전용으로 -----
+  //   일반 검색 상태(검색어·분류·조건·정렬·가격)는 들어갈 때 따로 보관하고 나올 때 되돌림
+  //   분류: 비교에 담긴 부품이 있으면 마지막에 담은 부품의 분류로 고정, 비어 있으면 '전체' → 첫 부품을 담는 순간 그 분류로 고정
+  const CMP_SNAP = ['query', 'cat', 'filters', 'fEdit', 'fPop', 'fQ', 'sort', 'minPrice', 'maxPrice', 'onlyPriced', 'side', 'selected'];
+  const cmpLockCat = () => { const l = loadPartCmp().map(k => byKey.get(k)).filter(Boolean); return l.length ? l[l.length - 1].cat : null; };
+  function enterCmpMode() {
+    const snap = {}; CMP_SNAP.forEach(k => { snap[k] = state[k]; });
+    state.cmpMode = { snap, free: false };
+    Object.assign(state, { query: '', cat: cmpLockCat() || '전체', filters: [], fEdit: null, fPop: false, fQ: '', sort: 'auto', minPrice: '', maxPrice: '', side: null, selected: null, mode: 'search' });
+    if (searchInput) searchInput.value = '';
+    render();
+  }
+  function exitCmpMode() {
+    if (!state.cmpMode) return;
+    const snap = state.cmpMode.snap; state.cmpMode = null;
+    Object.assign(state, snap);
+    if (searchInput) searchInput.value = state.query || '';
+  }
+  // 담기·빼기 뒤 화면 갱신: 목록을 다시 그리지 않고 버튼·배너 숫자만 바꿈 (스크롤 위치 유지). 첫 부품이면 분류 고정을 위해 다시 그림
+  function cmpToggle(it) {
+    const before = loadPartCmp(), had = before.includes(keyOf(it));
+    togglePartCmp(it);
+    const after = loadPartCmp(), dropped = before.filter(k => !after.includes(k) && k !== keyOf(it)).map(k => byKey.get(k)).filter(Boolean);
+    showToast(had ? '비교표에서 뺐습니다.' : dropped.length ? `비교표는 최대 ${PCMP_MAX}개라 먼저 담은 ${dropped[0].name}을(를) 뺐습니다.` : `비교표에 담았습니다 (${after.length}개)`, dropped.length ? 2600 : 1500);
+    if (state.cmpMode && !state.cmpMode.free && !had && before.length === 0 && state.cat !== it.cat) { state.cat = it.cat; state.filters = []; state.fEdit = null; state.fPop = false; render(); return; }
+    refreshCmpUI();
+  }
+  function cmpBtn(it, big) {
+    const on = inPartCmp(it);
+    return el('button', { class: (big ? 'btn ghost' : 'qadd') + ' cmpadd' + (on ? ' done' : ''), 'data-ck': keyOf(it), title: on ? '비교표에 담겨 있습니다. 누르면 뺍니다.' : '비교표에 담기',
+      text: on ? '담김 ✓' : (big ? '+ 비교에 담기' : '+ 비교'), onclick: e => { e.stopPropagation(); cmpToggle(it); } });
+  }
+  function refreshCmpUI() {
+    const l = loadPartCmp();
+    root.querySelectorAll('.cmpadd[data-ck]').forEach(b => { const on = l.includes(b.dataset.ck), big = b.classList.contains('btn');
+      b.classList.toggle('done', on); b.textContent = on ? '담김 ✓' : (big ? '+ 비교에 담기' : '+ 비교'); b.title = on ? '비교표에 담겨 있습니다. 누르면 뺍니다.' : '비교표에 담기'; });
+    const n = root.querySelector('.cmpbar .cmpn'); if (n) n.textContent = `비교표 보기 (현재 ${l.length}개)`;
+  }
+  function cmpBar() {
+    const lock = !state.cmpMode.free && state.cat !== '전체' ? state.cat : '';
+    return el('div', { class: 'cmpbar' },
+      el('span', { class: 'cmpt', text: `비교표에 추가할 ${lock || '부품'} 선택 중` }),
+      lock ? el('button', { class: 'linkbtn cmpfree', title: '분류 고정을 풀고 다른 분류도 비교표에 담기', text: '다른 분류', onclick: () => { state.cmpMode.free = true; render(); } }) : null,
+      el('button', { class: 'btn sm cmpn', text: `비교표 보기 (현재 ${loadPartCmp().length}개)`, onclick: () => { exitCmpMode(); state.mode = 'parts'; render(); } }));
+  }
+  // ----- 12/25 파워 계산 추가 모드: 파워 계산 탭 '자세히 찾기'·'없음' 칩 → 부품 검색 탭에서 골라 담고 바로 돌아옴 -----
+  //   비교 추가 모드(state.cmpMode)와 따로 둠. 일반 검색 상태는 들어갈 때 보관, 나올 때 되돌림
+  function enterPwMode(cat, lock) {
+    if (state.cmpMode) exitCmpMode();
+    const snap = {}; CMP_SNAP.forEach(k => { snap[k] = state[k]; });
+    state.pwMode = { snap, lock: !!lock };
+    Object.assign(state, { query: '', cat: cat || '전체', filters: [], fEdit: null, fPop: false, fQ: '', sort: 'auto', minPrice: '', maxPrice: '', side: null, selected: null, mode: 'search' });
+    if (searchInput) searchInput.value = '';
+    panel.scrollTop = 0; render();
+  }
+  function exitPwMode() {
+    if (!state.pwMode) return;
+    const snap = state.pwMode.snap; state.pwMode = null;
+    Object.assign(state, snap);
+    if (searchInput) searchInput.value = state.query || '';
+  }
+  const backToPower = () => { exitPwMode(); state.selected = null; state.mode = 'power'; panel.scrollTop = 0; render(); };
+  const pwBtn = (it, big) => el('button', { class: big ? 'btn' : 'qadd cmpadd pwadd', title: '견적에 담고 파워 계산 탭으로 돌아가기', text: '+ 담고 돌아가기', onclick: e => { e.stopPropagation(); putPart(it, () => { state.pwQ = ''; backToPower(); }); } });
+  const pwBar = () => el('div', { class: 'cmpbar pwbar' },
+    el('span', { class: 'cmpt', text: `파워 계산에 담을 ${state.cat !== '전체' ? state.cat : '부품'} 선택 중 · 담으면 바로 돌아갑니다` }),
+    el('button', { class: 'btn sm cmpn', text: '파워 계산으로 돌아가기', onclick: backToPower }));
   function quickAdd(it) {
-    return el('button', { class: 'qadd', title: '견적에 담기 / 비교에 담기 고르기', text: '담기 ▾', onclick: e => {
+    if (state.pwMode) return pwBtn(it);
+    if (state.cmpMode) return cmpBtn(it);
+    return el('button', { class: 'qadd', title: '견적에 담기 / 비교에 담기 고르기', onclick: e => {
       e.stopPropagation();
       const host = e.currentTarget.parentNode, old = root.querySelector('.qmenu');
       if (old) { const same = old.parentNode === host; old.remove(); if (same) return; }
@@ -3855,13 +4181,10 @@ const PCC = (() => {
       // 1.1.31: 목록 맨 아래면 위로 펼침 (스크롤 칸 밖으로 잘리지 않게)
       const sc = m.closest('.body') || body, rb = sc.getBoundingClientRect(), rm = m.getBoundingClientRect();
       if (rm.bottom > Math.min(rb.bottom, window.innerHeight) - 4) m.classList.add('up');
-    } });
+    } }, '담기', el('span', { class: 'caret', text: '▾' }));
   }
-  function addToBuild(it) {
-    build.rows.push(makeRow(it));
-    build.rows.sort((a, b) => CAT_ORDER.indexOf(a.cat) - CAT_ORDER.indexOf(b.cat));
-    saveBuild(); state.mode = 'build'; state.selected = null; render();
-  }
+  // 부품 상세의 '견적에 담기': 한 개만 담는 분류는 바꾸고, 그래픽카드는 물어봄 (다른 담기 버튼과 같은 규칙)
+  function addToBuild(it) { putPart(it, () => { state.mode = 'build'; state.selected = null; render(); }); }
 
 
   // ----- OCR (Tesseract.js, 브라우저 안에서 처리) -----
@@ -4007,7 +4330,7 @@ const PCC = (() => {
       state.mode = 'build'; runMatch();
       setOcrStatus(ocrStatus);
     } catch (e) {
-      ocrWorker = null;
+      const w0 = ocrWorker; ocrWorker = null; if (w0) { try { w0.terminate(); } catch (_) {} }   // 오류가 난 엔진은 끝내고 다음에 새로 만듦
       setOcrStatus('OCR을 실행하지 못했습니다. 이 사이트의 보안 설정이 막고 있을 수 있습니다. 다른 사이트(예: 다나와)에서 패널을 열고 캡처를 붙여넣어 보세요. (' + (e && e.message || e) + ')');
     }
   }
@@ -4064,9 +4387,11 @@ const PCC = (() => {
     // Enter: 읽기 / Esc: 닫기
     window.addEventListener('keydown', onKey = e => {
       if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); go(); }
-      else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); }
+      else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); cancel(); }
     }, true);
     const close = () => { window.removeEventListener('pointermove', onMove); window.removeEventListener('pointerup', onUp); window.removeEventListener('pointercancel', onUp); window.removeEventListener('keydown', onKey, true); URL.revokeObjectURL(url); modal.remove(); };
+    const free = () => { if (bitmap.close) bitmap.close(); };   // 큰 이미지의 메모리를 바로 돌려줌
+    const cancel = () => { close(); free(); };
     const go = () => {
       let region = null;
       if (!isFull()) {
@@ -4074,14 +4399,14 @@ const PCC = (() => {
         region = { x: Math.round(rect.x * k), y: Math.round(rect.y * k), w: Math.round(rect.w * k), h: Math.round(rect.h * k) };
       }
       keepShot(bitmap, region);
-      close(); openPanel(); state.mode = 'build'; render(); runOcr(bitmap, region);
+      close(); openPanel(); state.mode = 'build'; render(); runOcr(bitmap, region).finally(free);
     };
     const modal = el('div', { class: 'crop' },
       el('div', { class: 'bar' },
         el('b', { text: isTouch ? '테두리나 모서리를 끌어서 사양 부분만 남기세요. 좁게 고를수록 정확합니다.' : '테두리·모서리를 끌어 사양 부분만 남기고 Enter를 누르세요. (상자 밖을 끌면 새로 그림)' }),
         el('button', { class: 'btn', text: '읽기', title: 'Enter', onclick: () => go() }),
         el('button', { class: 'btn ghost', text: '처음으로', title: '이미지 전체 선택', onclick: () => reset() }),
-        el('button', { class: 'btn ghost', text: '취소', onclick: () => close() })),
+        el('button', { class: 'btn ghost', text: '취소', onclick: () => cancel() })),
       el('div', { class: 'area' }, stage));
     root.append(modal);
   }
@@ -4108,7 +4433,7 @@ const PCC = (() => {
     const key = e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); } else if (e.key === 'ArrowLeft') show(i - 1); else if (e.key === 'ArrowRight') show(i + 1); };
     window.addEventListener('keydown', key, true);
     const m = el('div', { class: 'crop shots' },
-      el('div', { class: 'bar' }, el('b', { text: 'OCR에 넣은 이미지 (누르면 확대/맞춤)' }, el('div', { class: 'hint', style: 'font-weight:400', text: '이미지는 용량 때문에 저장하지 않아서, 다른 페이지로 가거나 새로고침하면 사라집니다. 읽은 글자와 견적은 그대로 남습니다.' })), ocrShots.length > 1 ? prev : '', ocrShots.length > 1 ? cnt : '', ocrShots.length > 1 ? next : '',
+      el('div', { class: 'bar' }, el('b', { text: 'OCR에 넣은 이미지 (누르면 확대/맞춤)' }, el('div', { class: 'hint fw4', text: '이미지는 용량 때문에 저장하지 않아서, 다른 페이지로 가거나 새로고침하면 사라집니다. 읽은 글자와 견적은 그대로 남습니다.' })), ocrShots.length > 1 ? prev : '', ocrShots.length > 1 ? cnt : '', ocrShots.length > 1 ? next : '',
         el('button', { class: 'btn', text: '닫기', onclick: close })),
       el('div', { class: 'area' }, img));
     root.append(m); show(i);
@@ -4355,7 +4680,7 @@ const PCC = (() => {
         else if (mdesc) String(r[k]).split(',').map(t => t.trim()).filter(Boolean).forEach(t => entries.push({ mark, c: kc, segs: [{ t, w: 'bold', col: kc }] }));
         else entries.push({ mark, c, segs: [{ t: `${label}: ${r[k]}`, col: k === 'issue' ? '#7d5600' : '#3d444d' }] });
       }
-      if (withEval && r.it) { const w = lowRecWarn(r.it); if (w) entries.push({ mark: '⚠', c: parseFloat(r.it.rec) === 0 ? '#cf222e' : '#9a6700', segs: [{ t: w.textContent.replace(/^⚠\s*/, ''), col: '#3d444d' }] }); }   // 1.2.0: 2·0점 경고
+      if (withEval && r.it) { const w = lowRecWarn(r.it); if (w) entries.push({ mark: '⚠', c: parseFloat(r.it.rec) === 0 ? '#cf222e' : '#9a6700', segs: [{ t: w.textContent.replace(/^[⚠!]\s*/, ''), col: '#3d444d' }] }); }   // 1.2.0: 2·0점 경고
       const top = 22 + name.length * 20 + 4, narrowTo = withEval && hasScore(r) ? 72 : 0;   // 알약(위 34~56)과 겹치는 기준선까지만 좁게
       const ev = []; let ry = top;
       // 12/24: 알약 옆 줄 너비는 이 부품의 실제 알약 폭만큼만 비움 (고정 150px → 한 단어만 넘어가던 줄 줄이기)
@@ -4476,6 +4801,8 @@ const PCC = (() => {
     if (!build.rows.length) { showToast('견적에 부품이 없습니다.', 1800); return; }
     const d = exportData();
     if (kind === 'html') { copyText(toPlain(d, withScore), toHtml(d, withScore)); showToast('표로 복사했습니다. 글쓰기 화면에 붙여넣으세요.', 2200); }
+    else if (kind === 'htmlspec') { copyText(specText(specRows(), true), specHtml(specRows(), true)); showToast('상세 스펙(전체 항목)을 표로 복사했습니다.', 1800); }
+    else if (kind === 'htmlboth') { const sr = specRows(); copyText(toPlain(d, withScore) + '\n\n' + specText(sr, true), toHtml(d, withScore) + '<br>' + specHtml(sr, true)); showToast('견적 표와 상세 스펙 표를 함께 복사했습니다.', 2200); }   // 12/24: '표 ▾'에서 둘 다
     else if (kind === 'plain') { copyText(toPlain(d, withScore)); showToast('텍스트로 복사했습니다.', 1800); }
     else if (kind === 'md') { copyText(toMarkdown(d, withScore)); showToast('마크다운으로 복사했습니다.', 1800); }
     else {
@@ -4533,10 +4860,10 @@ const PCC = (() => {
         el('div', { class: 'notes-hd' }, el('b', { text: link ? '링크로 공유' : '이미지 복사/저장' }), el('button', { class: 'x', text: '×', title: '닫기', onclick: close })),
         el('div', { class: 'notes-list' },
           el('div', { class: 'hint', text: link ? '링크를 열면 무엇을 보여줄까요?' : '어떤 이미지를 만들까요?' }), seg,
-          el('div', { class: 'hint', style: 'margin-top:8px', text: link ? '만료 없는 견적 링크를 만들어 복사합니다. 이미지 댓글이 안 되는 곳에서 쓰세요.' : `'둘 다'는 저장하면 두 장, 복사는 한 장으로 이어 붙입니다.` })),
-        link ? el('div', { class: 'btnrow', style: 'justify-content:flex-end' },
+          el('div', { class: 'hint mt8', text: link ? '만료 없는 견적 링크를 만들어 복사합니다. 이미지 댓글이 안 되는 곳에서 쓰세요.' : `'둘 다'는 저장하면 두 장, 복사는 한 장으로 이어 붙입니다.` })),
+        link ? el('div', { class: 'btnrow jend' },
           el('button', { class: 'btn sm', text: '링크 만들기', onclick: () => { close(); shareLink(false, what, specFull); } }))
-        : el('div', { class: 'btnrow', style: 'justify-content:flex-end' },
+        : el('div', { class: 'btnrow jend' },
           canCopy ? el('button', { class: 'btn ghost sm', text: '복사', onclick: () => go('copy') }) : '',
           el('button', { class: 'btn sm', text: '저장', onclick: () => go('save') }))));
     panel.append(m);
@@ -4563,7 +4890,7 @@ const PCC = (() => {
         try {
           const bm = await createImageBitmap(f), k = Math.min(1, 1600 / Math.max(bm.width, bm.height));
           const c = document.createElement('canvas'); c.width = Math.round(bm.width * k); c.height = Math.round(bm.height * k);
-          const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(bm, 0, 0, c.width, c.height);
+          const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(bm, 0, 0, c.width, c.height); if (bm.close) bm.close();
           picked.push(c.toDataURL('image/jpeg', 0.85));
         } catch (e) {}
       }
@@ -4572,11 +4899,11 @@ const PCC = (() => {
     });
     const shotsToSend = () => (ocrShots.length ? ocrShots.slice(-3) : picked);
     const viaForm = async () => {
+      const win = window.open('about:blank', '_blank');   // 팝업 차단 방지: 기다리기 전에(누른 바로 그때) 창부터 열기
       const c = await loadShareCfg();
-      if (!c.form) { showToast('제보 폼 주소를 불러오지 못했습니다. GitHub 이슈로 보내 주세요.', 3000); return; }
+      if (!c.form) { if (win) win.close(); showToast('제보 폼 주소를 불러오지 못했습니다. GitHub 이슈로 보내 주세요.', 3000); return; }
       const f = c.formFields || {}, q = new URLSearchParams({ usp: 'pp_url' });
       // OCR에 넣은 이미지(최근 3장)를 제보 폴더에 올리고 링크를 이미지 칸에 채움
-      const win = window.open('about:blank', '_blank');   // 팝업 차단 방지: 클릭 때 미리 창 열기
       const send = shotsToSend();
       if (imgChk.checked && send.length && c.api && f.img) {
         const links = [];
@@ -4604,11 +4931,11 @@ const PCC = (() => {
           el('div', { class: 'hint', text: '구글 폼: 로그인 없이 보낼 수 있고, 읽은 글자·스크립트 버전·사이트 주소가 자동으로 채워집니다.' }),
           ocrShots.length
             ? el('label', { class: 'hint', style: 'display:block;margin-top:6px' }, imgChk, ` OCR에 넣은 이미지 같이 보내기 (최근 ${Math.min(3, ocrShots.length)}장, 개발자만 볼 수 있게 비공개 저장)`)
-            : el('div', { class: 'hint', style: 'margin-top:6px' }, el('label', {}, imgChk, ' 이미지 같이 보내기 '),
+            : el('div', { class: 'hint mt6' }, el('label', {}, imgChk, ' 이미지 같이 보내기 '),
                 el('button', { class: 'btn ghost sm', text: '이미지 파일 고르기', onclick: () => pickIn.click() }), pickInfo, pickIn,
                 el('div', { text: '캡처 등 최대 3장, 개발자만 볼 수 있게 비공개 저장' })),
-          el('div', { class: 'hint', style: 'margin-top:6px', text: 'GitHub 이슈: 이미지를 바로 붙여넣을 수 있지만 GitHub 계정이 필요합니다.' })),
-        el('div', { class: 'btnrow', style: 'justify-content:flex-end' },
+          el('div', { class: 'hint mt6', text: 'GitHub 이슈: 이미지를 바로 붙여넣을 수 있지만 GitHub 계정이 필요합니다.' })),
+        el('div', { class: 'btnrow jend' },
           el('button', { class: 'btn ghost sm', text: 'GitHub 이슈', onclick: viaGit }),
           el('button', { class: 'btn sm', text: '구글 폼으로 제보', onclick: viaForm }))));
     panel.append(m);
@@ -4628,9 +4955,9 @@ const PCC = (() => {
     const close = () => m.remove();
     const inp = el('input', { type: 'text', readonly: true, value: url, style: 'width:100%;height:32px;box-sizing:border-box;font-size:13px', onclick: e => e.target.select(), onfocus: e => e.target.select() });
     const leftMin = reusedTs ? Math.max(0, Math.round((reusedTs + SHARE_HOURS * 3600000 - Date.now()) / 60000)) : 0;
-    const reused = reusedTs ? el('div', { class: 'hint', style: 'margin-bottom:6px', text: `견적이 바뀌지 않아 이전에 만든 링크를 다시 보여 줍니다 (남은 시간 ${Math.floor(leftMin / 60)}시간 ${leftMin % 60}분).` }) : null;
+    const reused = reusedTs ? el('div', { class: 'hint mb6', text: `견적이 바뀌지 않아 이전에 만든 링크를 다시 보여 줍니다 (남은 시간 ${Math.floor(leftMin / 60)}시간 ${leftMin % 60}분).` }) : null;
     const msg = el('div', { class: 'hint', text: copied ? '링크를 클립보드에 복사했습니다. 댓글에 붙여넣으세요.' : '아래 링크를 길게 눌러 복사하거나 "복사" 버튼을 누르세요.' });
-    const extra = opts.note ? el('div', { class: 'hint', style: 'margin-bottom:6px', text: opts.note }) : null;
+    const extra = opts.note ? el('div', { class: 'hint mb6', text: opts.note }) : null;
     const doCopy = async () => {
       let ok = false;
       try { await navigator.clipboard.writeText(url); ok = true; } catch (e) {}
@@ -4641,8 +4968,8 @@ const PCC = (() => {
     const m = el('div', { class: 'notes-modal', onclick: e => { if (e.target === m) close(); } },
       el('div', { class: 'notes-box' },
         el('div', { class: 'notes-hd' }, el('b', { text: opts.title || `견적 링크 (${SHARE_HOURS}시간 동안 열림)` }), el('button', { class: 'x', text: '×', title: '닫기', onclick: close })),
-        el('div', { class: 'notes-list' }, reused, extra, msg, el('div', { style: 'margin-top:8px' }, inp)),
-        el('div', { class: 'btnrow', style: 'justify-content:flex-end' },
+        el('div', { class: 'notes-list' }, reused, extra, msg, el('div', { class: 'mt8' }, inp)),
+        el('div', { class: 'btnrow jend' },
           reusedTs ? el('button', { class: 'btn ghost sm', text: '새 링크 만들기', onclick: () => { close(); shareLink(true, shareLinkUi.what, shareLinkUi.specFull); } }) : null,
           navigator.share ? el('button', { class: 'btn ghost sm', text: '공유', onclick: () => navigator.share({ title: '완본체 견적', url }).catch(() => {}) }) : null,
           el('button', { class: 'btn ghost sm', text: '열어 보기', onclick: () => window.open(url, '_blank', 'noopener') }),
@@ -4788,12 +5115,12 @@ const PCC = (() => {
   function renderBuildSpecs() {
     if (state.specFull === undefined) state.specFull = GM_getValue('pcc_spec_full', true) !== false;   // 1.2.2: 전체 항목 기본, 마지막 선택 기억
     const rows = specRows(), full = !!state.specFull;
-    controls.replaceChildren(el('div', { class: 'btnrow', style: 'align-items:center' },
+    controls.replaceChildren(el('div', { class: 'btnrow aic' },
       viewSeg(true),
       el('button', { class: 'btn sm', text: '표로 복사', onclick: () => { copyText(specText(rows, full), specHtml(rows, full)); showToast('상세 스펙을 표로 복사했습니다.', 1800); } }),
       el('button', { class: 'btn ghost sm', text: '이미지 복사/저장', onclick: () => openImageMenu('spec', GM_getValue('pcc_export_eval', true) !== false, full) }),
       el('button', { class: 'btn ghost sm', text: '링크로 공유', onclick: () => openImageMenu('spec', GM_getValue('pcc_export_eval', true) !== false, full, 'link') })),
-      el('div', { class: 'seg', style: 'margin-top:6px' },
+      el('div', { class: 'seg mt6' },
         el('button', { class: full ? '' : 'on', text: '주요 항목', onclick: () => { state.specFull = false; GM_setValue('pcc_spec_full', false); render(); } }),
         el('button', { class: full ? 'on' : '', text: '전체 항목', onclick: () => { state.specFull = true; GM_setValue('pcc_spec_full', true); render(); } })));
     if (!rows.length) { body.append(el('div', { class: 'msg', text: '견적에 부품이 없습니다.' })); return; }
@@ -4803,7 +5130,7 @@ const PCC = (() => {
       body.append(el('div', { class: 'scard' },
         el('div', { class: 'shead' }, el('span', { class: 'cat', text: it.cat }), el('span', { class: 'snm', text: rowTitle(r) }),
           el('button', { class: 'info', text: '전체 스펙', onclick: () => { state.selected = it; render(); } })),
-        grid, hasBios(specPairs(r, full)) ? el('div', { class: 'hint', style: 'margin-top:4px', text: BIOS_NOTE }) : null));
+        grid, hasBios(specPairs(r, full)) ? el('div', { class: 'hint mt4', text: BIOS_NOTE }) : null));
     });
     body.append(el('div', { class: 'hint', style: 'padding:8px 12px 16px', text: full ? '시트의 모든 스펙 항목입니다. 복사·이미지도 전체 항목으로 만들어집니다.' : '주요 항목만 골라 보여줍니다. 위에서 "전체 항목"을 고르면 시트의 모든 항목을 보여주고, 복사·이미지도 전체 항목으로 만듭니다.' }));
   }
@@ -5050,7 +5377,7 @@ const PCC = (() => {
     else if (t.dataset.act === 'settings') openSettings();
     else if (t.dataset.act === 'sheet') window.open('https://docs.google.com/spreadsheets/d/' + PCC.SHEET_ID + '/copy', '_blank', 'noopener');   // 사본 만들기 화면으로 (편집 권한 요청 방지)
     else if (t.dataset.act === 'back') { state.selected = null; render(); }
-    else if (t.dataset.mode) { state.mode = t.dataset.mode; state.selected = null; state.specView = false; state.buildSide = null; render(); }
+    else if (t.dataset.mode) { if (state.cmpMode && t.dataset.mode !== 'search') exitCmpMode(); if (state.pwMode && t.dataset.mode !== 'search') exitPwMode(); if (t.dataset.mode !== state.mode) panel.scrollTop = 0; state.mode = t.dataset.mode; state.selected = null; state.specView = false; state.buildSide = null; render(); }
     else if (t.dataset.cat) { if (state.cat !== t.dataset.cat) { state.filters = []; state.fEdit = null; state.fPop = false; } state.cat = t.dataset.cat; state.selected = null; render(); }
     else if (t.dataset.idx !== undefined) {
       const it = currentResults[Number(t.dataset.idx)];
@@ -5096,8 +5423,34 @@ const PCC = (() => {
     for (const k of boards) if (!build.rows.some(r => r.key === k) && byKey.get(k)) { const row = makeRow(byKey.get(k)); row.auto = true; build.rows.push(row); ch = true; }
     if (ch) { build.rows.sort((a, b) => CAT_ORDER.indexOf(a.cat) - CAT_ORDER.indexOf(b.cat)); saveBuild(); }
   }
+  // 12/24: 좁은 폰에서 머리말이 탭 줄만 남기고 올라가도록, 탭 줄 위까지의 높이를 CSS 변수로
+  const setHdTabs = () => { const hd = root.querySelector('header'), tb = hd && hd.querySelector('.tabs'); if (tb) panel.style.setProperty('--hdtabs', Math.max(0, Math.round(tb.getBoundingClientRect().top - hd.getBoundingClientRect().top)) + 'px');
+    const bd = panel.querySelector('.body'); if (bd && bd.clientHeight) panel.style.setProperty('--bodyh', bd.clientHeight + 'px'); };   // 12/24: 2단 오른쪽 칸 높이용
+  // 12/25: 비교표가 가로로 다 들어가면 표 안쪽 스크롤을 없애고 본문 스크롤 하나로 (머리줄은 본문 위쪽에 고정)
+  const fitCmp = () => { const own = /auto|scroll/.test(getComputedStyle(body).overflowY);
+    root.querySelectorAll('.cmpwrap').forEach(w => { w.classList.remove('fit'); if (own && w.scrollWidth <= w.clientWidth + 1) w.classList.add('fit'); });
+    // 견적 이름 옆 ◀ ▶: 가장 긴 이름도 한 줄에 버튼과 같이 들어가면 한 줄, 하나라도 안 들어가면 모두 이름 아랫줄로 (이름은 최대 60자)
+    root.querySelectorAll('table.estcmp').forEach(t => {
+      t.classList.add('one');
+      if (![...t.querySelectorAll('.enm')].every(n => { const c = n.parentNode, b = c.querySelector('.mvb'); return n.scrollWidth <= n.clientWidth + 1 && (!b || n.offsetLeft + n.offsetWidth + 6 <= c.clientWidth - 8 - b.offsetWidth); })) t.classList.remove('one');
+    }); };
+  window.addEventListener('resize', () => { setHdTabs(); fitCmp(); });
+  // 12/25: 상세 화면(좁은 화면)은 맨 위부터 보이고, 돌아오면 목록에서 보던 자리로
+  let detSel = null, detFrom = null;
   function render() {
+    const sel = db && state.selected ? keyOf(state.selected) : null, was = detSel;
+    if (sel && !was) detFrom = { mode: state.mode, y: [panel.scrollTop, body.scrollTop] };
+    detSel = sel;
+    render0(); fitCmp();
+    if (sel && sel !== was) panel.scrollTop = body.scrollTop = 0;
+    else if (!sel && was && detFrom) { if (detFrom.mode === state.mode) [panel.scrollTop, body.scrollTop] = detFrom.y; detFrom = null; }
+  }
+  function render0() {
+    if (db && build.rows) build.rows = gpuFirst(build.rows);
+    setTimeout(setHdTabs, 0);
     syncBundles();
+    if (state.cmpMode && state.mode !== 'search') { const sel = state.selected; exitCmpMode(); state.selected = sel; }
+    if (state.pwMode && state.mode !== 'search') { const sel = state.selected; exitPwMode(); state.selected = sel; }   // 다른 길로 탭을 떠나도 추가 모드는 풀림
     root.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.mode === state.mode));
     const scriptVer = (typeof GM_info !== 'undefined' && GM_info.script && GM_info.script.version) ? `스크립트 v${GM_info.script.version}` : '';
     // 위쪽 정보: 항목마다 줄바꿈 없이, 줄은 항목 사이에서만 넘어감 (1줄: 스크립트·데이터 버전, 2줄: 다나와 갱신·불러온 시각)
@@ -5129,9 +5482,10 @@ const PCC = (() => {
 
   // 1.1.31: 웹 버전 넓은 화면(1080px~) — 계산기 탭을 좌우 2단으로
   //   왼쪽: 입력 영역 + 담은 부품(찾지 못함 포함) / 오른쪽(고정): 점수·파워·호환성·합계·내보내기
-  const WIDE_MQ = __pccSiteRun && window.matchMedia ? window.matchMedia('(min-width: 1080px)') : null;
+  const WIDE_MQ = (__pccSiteRun || panel.classList.contains('split2')) && window.matchMedia ? window.matchMedia('(min-width: 850px)') : null;   // 1.3.0.4: 스크립트 터치 전체화면(split2)도
   if (WIDE_MQ) { const f = () => { if (!panel.hidden) render(); }; WIDE_MQ.addEventListener ? WIDE_MQ.addEventListener('change', f) : WIDE_MQ.addListener(f); }
   const isWide = () => !!(WIDE_MQ && WIDE_MQ.matches);
+  { const t = el('div', { style: 'position:absolute;visibility:hidden;width:60px;height:40px;overflow-y:scroll;scrollbar-width:thin' }); root.append(t); setTimeout(() => { panel.style.setProperty('--sbw', (t.offsetWidth - t.clientWidth) + 'px'); t.remove(); }, 0); }
   // 부품 검색 탭: 오른쪽 고정 칸에 고른 부품 상세 (목록은 그대로 두고 오른쪽만 바꿈)
   let side = null;
   function renderSide() {
@@ -5160,14 +5514,14 @@ const PCC = (() => {
     const box = body.querySelector('.sum.power'), po = box && box.querySelector(':scope > .popts');
     if (!po) return;
     const kids = [...box.children], i = kids.indexOf(po);
-    const optBox = el('div', { class: 'sum power' }, el('div', { class: 'sec', style: 'margin-top:0', text: '추가 팬·HDD·전력 옵션' }), ...kids.slice(i));
+    const optBox = el('div', { class: 'sum power' }, el('div', { class: 'sec', text: '추가 팬·HDD·전력 옵션' }), ...kids.slice(i));
     body.classList.add('splitbody');
     body.replaceChildren(el('div', { class: 'layout-split' }, el('div', { class: 'lcol' }, controls, optBox), el('div', { class: 'rcol' }, box)));
   }
   // 1.2.2: 계산기에 이미 담긴 부품의 상세에서는 '견적에 담기' 버튼을 뺌
   function noAddBtn(det) { det.querySelectorAll('.dmain button').forEach(b => { if (b.textContent === '견적에 담기') b.remove(); }); return det; }
   function splitBuild() {
-    if (!WIDE_MQ || !WIDE_MQ.matches || !build.rows.length) return;
+    if (!isWide() || !build.rows.length) return;
     const kids = [...body.children], left = kids.filter(n => n.classList.contains('part') || n.classList.contains('miss') || n.classList.contains('lackcats') || n.classList.contains('err'));
     let right = kids.filter(n => !left.includes(n));
     // 1.2.2: 상세를 누른 부품이 있으면 오른쪽 칸을 그 부품 상세로 바꿈 (× 닫으면 점수·합계로 돌아감)
@@ -5188,7 +5542,7 @@ const PCC = (() => {
   let searchInput, searchShown = false;
   function renderSearch() {
     if (!searchInput) {
-      searchInput = el('input', { type: 'search', placeholder: '부품 이름 또는 질문 (예: 7500f 소비전력)' });
+      searchInput = el('input', { type: 'search', placeholder: '부품 이름 또는 질문 (예: 7500f)' });
       let timer;
       searchInput.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(() => { state.query = searchInput.value; renderSearchResults(); }, 150); });
     }
@@ -5198,11 +5552,13 @@ const PCC = (() => {
     clr.hidden = !searchInput.value;
     if (!searchInput._clr) { searchInput._clr = true; searchInput.addEventListener('input', () => { const b = root.querySelector('.sclear'); if (b) b.hidden = !searchInput.value; }); }
     const sbox = el('div', { class: 'sbox' }, el('span', { class: 'sicon', text: '⌕' }), searchInput, clr);
-    const chips = el('div', { class: 'chips catgrid' }, CATS.map(c => el('button', { class: 'chip' + (c === state.cat ? ' on' : ''), 'data-cat': c, text: c })));
+    const lockCat = (state.pwMode ? state.pwMode.lock : state.cmpMode && !state.cmpMode.free) && state.cat !== '전체' ? state.cat : null;   // 12/24 비교 추가 모드: 고정된 분류 말고는 잠금
+    const chips = el('div', { class: 'chips catgrid' + (lockCat ? ' locked' : '') }, CATS.map(c => lockCat && c !== lockCat
+      ? el('button', { class: 'chip lock', disabled: true, title: `${state.pwMode ? '파워 계산' : '비교표'}에 ${lockCat} 담는 중이라 다른 분류는 잠겨 있습니다`, text: c })
+      : el('button', { class: 'chip' + (c === state.cat ? ' on' : ''), 'data-cat': c, text: c })));
     // 정렬·가격 조건 (추천 목록)
-    const sortSel = el('select', { class: 'sortsel' }, [['auto', String(state.query || '').trim() ? '관련순' : '기본 (추천 점수순)'],   // 12/24: 검색어 없을 때 목록 머리말(추천 점수순)과 맞춤
-       ['rec', '추천 점수순'], ['perf', '성능 점수순'], ['price', '낮은 가격순']]
-      .map(([v, t]) => el('option', { value: v, text: t, selected: (state.sort || 'auto') === v ? '' : null })));
+    //   12/25: 검색어가 없으면 기본이 곧 추천 점수순이라 한 줄로 합침, 검색어가 있으면 '관련순'이 맨 위에 더 있음
+    const sortSel = el('select', { class: 'sortsel' }); fillSort(sortSel);
     sortSel.addEventListener('change', () => { state.sort = sortSel.value; renderSearchResults(); });
     // 1.2.2: 가격은 '최소 ~ 최대' 범위 (조건 목록의 '가격'은 뺌)
     //   '150만'·'1500만'처럼 한글 단위도 (Enter·칸 벗어나면 적용, 입력 중 '= …원' 미리 보기)
@@ -5213,12 +5569,21 @@ const PCC = (() => {
     onlyChk.addEventListener('change', () => { state.onlyPriced = onlyChk.checked; renderSearchResults(); });
     // 1.1.31: 필터는 왼쪽, 정렬은 오른쪽 끝
     const opts = el('div', { class: 'sopts' }, el('div', { class: 'sleft' }, maxIn, el('label', { class: 'hint' }, onlyChk, '판매 중인 제품만')), sortSel);
-    controls.replaceChildren(sbox, chips, opts, state.cat !== '전체' ? renderFilters() : '');
+    controls.replaceChildren(state.pwMode ? pwBar() : state.cmpMode ? cmpBar() : '', sbox, chips, opts, state.cat !== '전체' ? renderFilters() : '');
     renderSearchResults();
     // 1.2.0: 검색창 커서는 탭에 처음 들어올 때만 (분류·필터·정렬을 바꿀 때마다 커서를 주면 휴대폰 키보드가 매번 올라옴), 터치 화면은 처음에도 안 줌
     if (!searchShown) { searchShown = true; let touch = false; try { touch = matchMedia('(pointer: coarse)').matches; } catch (e) { } if (!touch) setTimeout(() => searchInput.focus(), 0); }
   }
-  function renderSearchResults() { renderSearchResults0(); markSideCur(); }
+  function fillSort(sel) {
+    if (!sel) return;
+    const q = !!String(state.query || '').trim() && !(DRAM_Q.test(state.query) && ['전체', 'SSD'].includes(state.cat)), cur = state.sort || 'auto', want = q ? 'q' : 'e';
+    if (sel.dataset.k !== want) {
+      sel.dataset.k = want;
+      sel.replaceChildren(...[...(q ? [['auto', '관련순'], ['rec', '추천 점수순']] : [['auto', '추천 점수순']]), ['perf', '성능 점수순'], ['price', '낮은 가격순']].map(([v, t]) => el('option', { value: v, text: t })));
+    }
+    sel.value = !q && cur === 'rec' ? 'auto' : cur;
+  }
+  function renderSearchResults() { fillSort(root.querySelector('.sortsel')); renderSearchResults0(); markSideCur(); }
   function renderSearchResults0() {
     [...body.children].forEach(n => { if (!n.classList.contains('err')) n.remove(); });
     const cat = state.cat === '전체' ? '' : state.cat;
@@ -5226,11 +5591,13 @@ const PCC = (() => {
     if (!q && cat) { renderRanking(db.items.filter(it => it.cat === cat), cat); return; }
     if (cat && activeFilters().length && !PCC.askSpec(db, state.query, cat)) { renderRanking(PCC.search(db, q, cat), cat); return; }
     if (!q) {
-      body.append(el('div', { class: 'msg', text: '위에서 부품 종류를 고르면 추천 점수 순으로 추천 목록을 보여줍니다. (정렬·최대 가격은 아래 칸에서)' }));
-      body.append(el('div', { class: 'msg', style: 'padding-top:0', text: `부품 이름을 입력하세요. 띄어쓰기로 나눈 단어가 모두 들어간 제품을 찾습니다. (총 ${db.items.length.toLocaleString()}개 제품)` }),
-        el('div', { class: 'msg', style: 'padding-top:0', text: '제품 이름 뒤에 궁금한 항목을 붙이면 바로 답합니다.\n예) B850M MAX GAMING 레인 공유 · 7800X3D 소비전력 · PC801 단점 · 5070 Ti 게이밍 트리오 길이\n두 제품을 "랑/와/,"로 이어 "호환"을 붙이면 호환성을 검사합니다.\n예) 9800X3D랑 B850M 박격포 호환 · RTX 5080 NOCTUA, 1stPlayer SP5 들어가?' }));
+      body.append(el('div', { class: 'msg', text: '위에서 부품 종류를 고르면 추천 점수 순으로 추천 목록을 보여줍니다.\n(정렬·최대 가격은 아래 칸에서)' }));
+      body.append(el('div', { class: 'msg pt0', text: `부품 이름을 입력하세요.\n띄어쓰기로 나눈 단어가 모두 들어간 제품을 찾습니다. (총 ${db.items.length.toLocaleString()}개 제품)` }),
+        el('div', { class: 'msg pt0', text: '제품 이름 뒤에 궁금한 항목을 붙이면 바로 답합니다.\n예) B850M MAX GAMING 레인 공유 · 7800X3D 소비전력 · PC801 단점 · 5070 Ti 게이밍 트리오 길이' }),
+        el('div', { class: 'msg pt0', text: '두 제품을 "랑/와/,"로 이어 "호환"을 붙이면 호환성을 검사합니다.\n예) 9800X3D랑 B850M 박격포 호환 · RTX 5080 NOCTUA, 1stPlayer SP5 들어가?' }));
       return;
     }
+    if (renderDramSearch(cat)) return;
     if (renderPlusSearch(cat)) return;
     const ans = PCC.askSpec(db, state.query, cat);
     if (ans) {
@@ -5240,22 +5607,40 @@ const PCC = (() => {
       if (!q) return;
     }
     if (state.sort && state.sort !== 'auto') { renderRanking(PCC.search(db, q, cat), cat); return; }
-    currentResults = PCC.search(db, q, cat)
+    // 12/25: 관련순에서도 가격 범위·'판매 중인 제품만'을 적용하고, 그 때문에 숨은 제품 수를 아래에 알려 줌
+    const maxP = Number(String(state.maxPrice || '').replace(/[^\d]/g, '')) || 0, minP = Number(String(state.minPrice || '').replace(/[^\d]/g, '')) || 0;
+    const found = PCC.search(db, q, cat), shown = found.filter(it => { const p = minPrice(it); return !(state.onlyPriced !== false && p === null) && !(maxP && (p === null || p > maxP)) && !(minP && (p === null || p < minP)); });
+    const hidden = found.length - shown.length, more = hidden ? el('div', { class: 'msg hidmore' }, `가격 조건에 맞지 않거나 판매 중이 아닌 제품 ${hidden.toLocaleString()}개를 숨겼습니다. `,
+      el('button', { class: 'btn ghost sm', text: '모두 보기', onclick: () => { state.onlyPriced = false; state.minPrice = ''; state.maxPrice = ''; render(); } })) : '';
+    currentResults = shown
       .map(it => ({ it, s: (it.alias.toLowerCase().includes(q) || it.name.toLowerCase().includes(q) ? 0 : 1) + (minPrice(it) === null ? 2 : 0) }))
       .sort((a, b) => a.s - b.s).map(x => x.it).slice(0, 100);
-    if (!currentResults.length) { body.append(el('div', { class: 'msg', text: '검색 결과가 없습니다. 단어를 줄이거나 다르게 입력해 보세요.' })); return; }
+    if (!currentResults.length) { body.append(more || el('div', { class: 'msg', text: '검색 결과가 없습니다. 단어를 줄이거나 다르게 입력해 보세요.' })); return; }
     currentResults.forEach((it, i) => {
       const p = minPrice(it);
       body.append(el('div', { class: 'item withsc', 'data-idx': String(i) },
         el('span', { class: 'cat', text: it.cat }), el('span', { class: 'nm', text: it.name }), scoreBadges(it),
         el('span', { class: 'pr' + (p === null ? ' muted' : ''), text: p === null ? '가격 없음' : (it.prices.length > 1 ? won(p) + '~' : won(p)) }), quickAdd(it)));
     });
+    if (more) body.append(more);
   }
 
   // 1.1.26: '검색어+항목' 검색 — 'SSD+캐싱'(분류 전체), 'SN850X+캐싱'(찾은 제품) → 제품마다 그 항목 값을 같이 표시
   const PLUS_CAT = { 'ssd': 'SSD', 'cpu': 'CPU', '램': 'RAM', 'ram': 'RAM', '메모리': 'RAM', '메인보드': '메인보드', '보드': '메인보드', '그래픽카드': '그래픽카드', '글카': '그래픽카드', 'vga': '그래픽카드',
     '파워': '파워서플라이', '파워서플라이': '파워서플라이', '케이스': '케이스', '쿨러': 'CPU쿨러', 'cpu쿨러': 'CPU쿨러', '시스템팬': '시스템팬', '팬': '시스템팬' };
-  const PLUS_ALIAS = { '캐싱': 'SLC 캐싱', '캐시': 'SLC 캐싱', 'slc': 'SLC 캐싱' };
+  const PLUS_ALIAS = {   // SSD에서만 (CPU+캐시는 L3 캐시)
+    '캐싱': 'SLC 캐싱', '캐시': 'SLC 캐싱', 'slc': 'SLC 캐싱' };
+  // 12/25: '디램리스'·'디램 미탑재'·'디램 없는 SSD' / '디램 탑재'·'디램 있는 SSD' → 그 SSD 목록 (다른 단어가 있으면 그 이름 안에서)
+  const DRAM_Q = /(?:디램|dram)[\s-]*(리스|less|미탑재|없는|없음|탑재|있는|있음)/i;
+  function renderDramSearch(cat) {
+    if (cat && cat !== 'SSD') return false;
+    const m = state.query.match(DRAM_Q); if (!m) return false;
+    const want = /^(탑재|있)/.test(m[1]) ? '탑재' : '미탑재', rest = state.query.replace(m[0], ' ').replace(/(?<![a-z])ssd(?![a-z])|에스에스디|제품|추천/gi, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
+    const items = (rest ? PCC.search(db, rest, 'SSD') : db.items.filter(it => it.cat === 'SSD')).filter(it => String(specAll(it, '디램') || '') === want);
+    if (!items.length) return false;
+    body.append(el('div', { class: 'msg', style: 'padding-bottom:0', text: `${rest ? `'${rest}' 중 ` : ''}디램 ${want} SSD` }));
+    renderRanking(items, 'SSD'); return true;
+  }
   function renderPlusSearch(cat) {
     const m = state.query.match(/^(.+?)\s*\+\s*([^+]+?)\s*$/); if (!m) return false;
     const left = m[1].trim().toLowerCase(), term = m[2].trim().toLowerCase().replace(/\s+/g, ' ');
@@ -5265,7 +5650,7 @@ const PCC = (() => {
       .filter(it => (state.onlyPriced === false || minPrice(it) !== null) && (!maxP || minPrice(it) == null || minPrice(it) <= maxP) && (!minP || minPrice(it) == null || minPrice(it) >= minP));   // '판매 중인 제품만'·가격 범위 반영
     if (!items.length) return false;
     // 항목 찾기: 줄임말 → 이름이 같은 항목 → 이름에 그 말이 들어간 항목 (가장 많은 제품이 가진 것)
-    const want = (PLUS_ALIAS[term] || term).toLowerCase(), cnt = new Map();
+    const want = ((items.some(it => it.cat === 'SSD') && PLUS_ALIAS[term]) || term).toLowerCase(), cnt = new Map();
     items.forEach(it => (it.allSpecs || it.specs).forEach(([h, v]) => { if (h && String(v || '').trim() && h.toLowerCase().includes(want)) cnt.set(h, (cnt.get(h) || 0) + 1); }));
     const heads = [...cnt.keys()];
     const col = heads.find(h => h.toLowerCase() === want) || heads.sort((a, b) => cnt.get(b) - cnt.get(a))[0];
@@ -5276,7 +5661,7 @@ const PCC = (() => {
       const p = minPrice(it), v = specAll(it, col);
       body.append(el('div', { class: 'item', 'data-idx': String(i) },
         el('span', { class: 'cat', text: it.cat }), el('span', { class: 'nm', text: it.name }),
-        el('span', { class: 'pr muted', style: 'white-space:nowrap', text: `${col} ${String(v || '').trim() || '-'}` }),
+        el('span', { class: 'pr muted nowrap', text: `${col} ${String(v || '').trim() || '-'}` }),
         el('span', { class: 'pr' + (p === null ? ' muted' : ''), text: p === null ? '가격 없음' : (it.prices.length > 1 ? won(p) + '~' : won(p)) }), quickAdd(it)));
     });
     return true;
@@ -5478,7 +5863,7 @@ const PCC = (() => {
       el('div', { class: 'notes-box fhelp' },
         el('div', { class: 'notes-hd' }, el('b', { text: '스펙 조건 도움말' }), el('button', { class: 'x', text: '×', title: '닫기', onclick: close })),
         el('div', { class: 'notes-list' }, items.map(([k, t]) => el('div', { class: 'notes-row' }, el('span', { class: 'notes-kind', text: k }), el('span', { text: t })))),
-        el('div', { class: 'btnrow', style: 'justify-content:flex-end' }, el('button', { class: 'btn sm', text: '확인', onclick: close }))));
+        el('div', { class: 'btnrow jend' }, el('button', { class: 'btn sm', text: '확인', onclick: close }))));
     panel.append(m);
   }
   // 1.2.2: 조건 편집 줄 (선택형·등급형: 비교 방식 + 값 목록) — 항목 이름은 고정 표시, 바꾸려면 지우고 다시 추가
@@ -5601,7 +5986,7 @@ const PCC = (() => {
     const big = cols.length >= 20;
     let search = null;
     if (big) {
-      search = el('input', { type: 'search', class: 'fpq', placeholder: '조건 검색 (예: ' + ({ CPU: '코어, 클럭, 내장 그래픽', 메인보드: '전원부, M.2, 팬 헤더', RAM: '클럭, CL, 높이', 그래픽카드: '길이, 두께, 보조전원', SSD: '디램, 낸드, 읽기', 파워서플라이: '용량, 모듈러, 12V-2x6', 케이스: '그래픽카드 길이, 라디, 팬', CPU쿨러: '높이, 라디, 팬', 시스템팬: '크기, 풍량, 소음' }[state.cat] || '이름, 크기, 개수') + ')', value: state.fQ || '' });   // 12/24: 분류별 예시
+      search = el('input', { type: 'search', class: 'fpq', placeholder: '조건 검색 (예: ' + ({ CPU: '코어, 클럭, 내장 그래픽', 메인보드: '전원부, M.2, 팬 헤더', RAM: '클럭, CL, 높이', 그래픽카드: '길이, 두께, 보조전원', SSD: '디램, 낸드, 읽기', 파워서플라이: '용량, 모듈러, 12V-2x6', 케이스: '그래픽카드 길이, 라디, 팬', CPU쿨러: '높이, 라디, 팬', 시스템팬: '크기, 풍량, 소음' }[state.cat] || '이름, 크기, 개수').split(',')[0] + ')', value: state.fQ || '' });   // 12/24: 분류별 예시 (한 단어만 — 좁은 폰에서 잘리지 않게)
       search.addEventListener('input', () => { state.fQ = search.value; const pos = search.selectionStart; render(); const n = root.querySelector('.fpq'); if (n) { n.focus(); try { n.setSelectionRange(pos, pos); } catch (e) {} } });
       pop.append(el('div', { class: 'fpqw' }, search));
     }
@@ -5677,7 +6062,7 @@ const PCC = (() => {
     // 1.2.2: 조건 칩이 있으면 '+ 조건 추가'를 칩 줄 끝에 (PC는 같은 줄, 휴대폰은 아래 전체 폭)
     (chipRow && state.fEdit == null ? chipRow : box).append(el('div', { class: 'faddrow' + (chipRow && state.fEdit == null ? ' inl' : '') },
       el('button', { class: 'fadd' + (state.fPop ? ' on' : ''), onclick: () => { state.fPop = !state.fPop; state.fQ = ''; render(); } }, state.fPop ? '조건 고르기 닫기' : '+ 조건 추가'),
-      el('button', { class: 'finfo', text: 'ⓘ', title: '스펙 조건 도움말', onclick: openFilterHelp })));
+      el('button', { class: 'finfo ginfo', text: 'i', title: '스펙 조건 도움말', onclick: openFilterHelp })));
     if (state.fPop) box.append(filterPopover(cols));
     if (!state.filters.length && !state.fPop) box.append(el('div', { class: 'fhint', text: '예) 칩셋 이상 B650 · M.2 전체 슬롯 수 이상 4' }));
     return box;
@@ -5757,12 +6142,20 @@ const PCC = (() => {
     if (label === '콘덴서' && /\d차\s*:/.test(t)) return t.split(/,\s*(?=\d차\s*:)/).map(part => { const m = part.match(/^(\d차\s*:)\s*(.*)$/); return el('div', {}, m ? el('span', { class: 'clab', text: m[1] + ' ' }) : '', m ? m[2] : part); });
     return [slotLines(label, t)];
   }
+  // 12/25: 비교표 좌우 순서 바꾸기 (이름 아래 ◀ ▶) — 복사·이미지·링크도 이 순서대로
+  const moveBtns = (i, n, go) => n < 2 ? null : el('span', { class: 'mvb' },
+    el('button', { class: 'btn ghost sm', title: '왼쪽으로 옮기기', 'aria-label': '왼쪽으로 옮기기', disabled: i === 0 ? '' : null, text: '◀', onclick: () => go(i - 1) }),
+    el('button', { class: 'btn ghost sm', title: '오른쪽으로 옮기기', 'aria-label': '오른쪽으로 옮기기', disabled: i === n - 1 ? '' : null, text: '▶', onclick: () => go(i + 1) }));
+  function swapPartCmp(a, b) {
+    const l = loadPartCmp(), x = l.indexOf(keyOf(a)), y = l.indexOf(keyOf(b)); if (x < 0 || y < 0) return;
+    [l[x], l[y]] = [l[y], l[x]]; GM_setValue(PCMP_KEY, l); render();
+  }
   function partCmpTable(items, onlyDiff) {
     const t = el('table', { class: 'cmp' });
-    t.append(el('tr', {}, el('th', { text: items[0].cat }), ...items.map(it => el('th', {},
+    t.append(el('tr', {}, el('th', { text: items[0].cat }), ...items.map((it, i) => el('th', {},
       el('a', { href: '#', text: it.name, onclick: e => { e.preventDefault(); state.selected = it; render(); } }), ' ',
       el('button', { class: 'x', text: '×', title: '비교에서 빼기', onclick: () => { togglePartCmp(it); render(); } }),
-      el('div', {}, el('button', { class: 'btn ghost sm', style: 'margin-top:4px', text: '견적에 담기', onclick: () => addQuiet(it) }))))));
+      el('div', { class: 'mvrow' }, el('button', { class: 'btn ghost sm', text: '견적에 담기', onclick: () => addQuiet(it) }), moveBtns(i, items.length, to => swapPartCmp(it, items[to])))))));
     for (const r of PCC.compareRows(items, onlyDiff))   // 비교표 내용은 core.js 공용 (공유 페이지와 같음)
       t.append(el('tr', { class: r.differ ? 'drow' : '' }, r.label === '추천 점수' ? el('th', {}, r.label + ' ', recInfoBtn(new Set(items.map(it => PCC.recGuideOf(it.rec))))) : el('th', { text: r.label }), ...r.txt.map((v, i) => r.parts ? el('td', { class: ['plist', r.label === '가점 요소' ? 'pl-plus' : 'pl-minus', r.parts[i].length ? '' : 'iss-none'].filter(Boolean).join(' ') }, ...(r.parts[i].length ? r.parts[i].flatMap((x, j) => [j ? ', ' : '', el('span', { class: x.u ? 'uq' : 'cm', text: x.t })]) : ['없음'])) : el('td', { class: [r.best.has(i) ? 'best' : ''].filter(Boolean).join(' '), style: slotStyle(r.label) }, ...cmpCell(r.label, v)))));   // 1.1.31: 이슈 '없음'은 옅게, 있으면 빨강
     return t;
@@ -5782,43 +6175,26 @@ const PCC = (() => {
     }));
     return { inp, node: el('div', {}, el('div', { class: 'sbox' }, el('span', { class: 'sicon', text: '⌕' }), inp, clr), grid) };
   }
-  // 부품 비교 탭 검색창: 검색 → 후보 최대 8개 → 누르면 탭 이동 없이 비교에 담기 (이미 담은 분류를 먼저)
-  function partPicker(items) {
-    const sel = { get value() { return state.pcCat || '전체'; } };
-    const ms = miniSearch({ cats: CATS, cur: state.pcCat || '전체', q: state.pcQ, placeholder: '비교할 부품 이름 (예: 9800X3D, 5070)',
-      onCat: c => { state.pcCat = c; draw(); }, onInput: v => { state.pcQ = v; draw(); } });
-    const inp = ms.inp;
-    const list = el('div', { class: 'pwlist' });
-    const have = new Set(items.map(it => it.cat)), inCmp = new Set(items.map(keyOf));
-    const draw = () => {
-      list.replaceChildren();
-      const q = inp.value.trim(); if (!q) return;
-      const rs = PCC.search(db, q, sel.value === '전체' ? null : sel.value).filter(it => !inCmp.has(keyOf(it)))
-        .sort((a, b) => (have.has(b.cat) - have.has(a.cat)) || ((minPrice(a) === null) - (minPrice(b) === null))).slice(0, 8);
-      if (!rs.length) { list.append(el('div', { class: 'hint', text: '검색 결과가 없습니다.' })); return; }
-      rs.forEach(it => list.append(el('div', { class: 'btnrow', style: 'align-items:center;justify-content:space-between;margin:2px 0' },
-        el('span', { style: 'flex:1' }, el('span', { class: 'cat', text: it.cat }), ' ' + it.name),
-        el('button', { class: 'btn sm', text: '비교에 담기', onclick: () => { togglePartCmp(it); state.pcQ = ''; showToast(`부품 비교에 담았습니다 (${loadPartCmp().length}개)`, 1500); render(); } }))));
-    };
-    setTimeout(() => { draw(); let touch = false; try { touch = matchMedia('(pointer: coarse)').matches; } catch (e) { } if (state.pcQ && !touch && !inp._focused) { inp._focused = true; inp.focus(); } }, 0);   // 1.2.0: 터치 화면은 키보드가 올라오지 않게
-    return el('div', { class: 'pwpick' }, ms.node, list);
-  }
   function renderParts() {
     const items = loadPartCmp().map(k => byKey.get(k)).filter(Boolean);
     state.pcmpDiff = state.pcmpDiff || false;
     const chk = el('input', { type: 'checkbox', style: 'accent-color:#375623;width:15px;height:15px;margin:0' }); chk.checked = state.pcmpDiff;
     chk.addEventListener('change', () => { state.pcmpDiff = chk.checked; render(); });
-    controls.replaceChildren(partPicker(items), el('div', { class: 'btnrow', style: 'align-items:center' },
+    controls.replaceChildren(el('div', { class: 'btnrow aic' }, el('button', { class: 'btn cmpfind', text: '+ 비교할 부품 찾기', title: '부품 검색 탭에서 비교표에 담을 부품 고르기', onclick: enterCmpMode })),   // 12/24: 검색 줄 대신 부품 검색 탭의 비교 추가 모드로
+      el('div', { class: 'btnrow aic' },
       items.length ? el('button', { class: 'btn ghost sm', text: '모두 빼기', onclick: () => { GM_setValue(PCMP_KEY, []); render(); } }) : null,
       items.length > 1 ? el('button', { class: 'btn sm', text: '비교표 복사', onclick: () => { const ts = [...body.querySelectorAll('table.cmp')]; const cl = ts.map(t => { const c = t.cloneNode(true); c.querySelectorAll('button').forEach(b => b.remove()); return c; });   // 1.1.30: '견적에 담기' 버튼 글자 빼기
         copyText(cl.map(t => [...t.rows].map(r => [...r.cells].map(c => c.textContent.trim()).join('\t')).join('\n')).join('\n\n'), cl.map(t => t.outerHTML).join('<br>')); showToast('비교표를 복사했습니다.', 1800); } }) : null,
       items.length > 1 ? el('button', { class: 'btn ghost sm', text: '이미지 저장', onclick: () => compareImage(items, 'save') }) : null,
       items.length > 1 && window.ClipboardItem && navigator.clipboard && navigator.clipboard.write && !isTouch ? el('button', { class: 'btn ghost sm', text: '이미지 복사', onclick: () => compareImage(items, 'copy') }) : null,
       items.length > 1 ? el('button', { class: 'btn ghost sm', text: '링크로 공유', title: '만료 없는 비교표 링크', onclick: () => compareLink(items) }) : null,
-      items.length > 1 ? el('label', { style: 'display:inline-flex;align-items:center;gap:4px;white-space:nowrap;color:#1f2328;font-size:12px;cursor:pointer' }, chk, '다른 항목만') : null,   // 1.1.31: 일반 글자색
-      el('span', { class: 'hint', text: '초록색: 등급·점수·가격이 가장 좋은 값 · 노란 표시: 제품마다 다른 항목 (가점·감점·이슈는 다른 항목만)' })));
+      items.length > 1 ? el('label', { class: 'difflbl' }, chk, '다른 항목만') : null,   // 1.1.31: 일반 글자색
+      // 12/24: 범례를 두 줄 + 표와 같은 색 견본으로 (괄호 설명은 노란 줄에 붙여 한 덩어리로 줄바꿈)
+      el('div', { class: 'cmplegend' },
+        el('span', { class: 'sw best' }), el('span', {}, '가장 좋은 값 ', el('span', { class: 'nowrap' }, '(등급·점수·가격)')),
+        el('span', { class: 'sw diff' }), el('span', {}, '제품마다 다른 항목 ', el('span', { class: 'nowrap' }, '(가점·감점·이슈는 다른 항목만)')))));
     if (items.length < 2) {
-      body.append(el('div', { class: 'msg', text: (items.length ? `지금 ${items.length}개를 담았습니다. ` : '') + '위 검색창에서 부품을 찾아 "비교에 담기"를 누르세요. 2개 이상 담으면 스펙을 나란히 비교합니다. (최대 ' + PCMP_MAX + '개)' }));
+      body.append(el('div', { class: 'msg', text: (items.length ? `지금 ${items.length}개를 담았습니다. ` : '') + '"+ 비교할 부품 찾기"를 눌러 부품을 고르세요. 부품 검색 탭 목록의 "담기 ▾"나 부품 상세에서도 담을 수 있습니다.\n2개 이상 담으면 스펙을 나란히 비교합니다. (최대 ' + PCMP_MAX + '개)' }));
       if (items.length) body.append(el('div', { class: 'cmpwrap' }, partCmpTable(items, false)));
       return;
     }
@@ -5851,8 +6227,8 @@ const PCC = (() => {
   }
   function autoName(b) {
     const one = cat => { const r = b.rows.find(x => x.cat === cat); const it = r && byKey.get(r.key); return it ? shortName(it) : ''; };
-    const gr = b.rows.find(x => x.cat === '그래픽카드'), git = gr && byKey.get(gr.key);
-    const gpu = git ? ((git.name.match(/(RTX|GTX|RX|ARC)\s*[A-Z]?\d{3,4}(\s*(Ti|XTX|XT|SUPER|GRE))*/i) || [''])[0] || shortName(git)) : '';
+    const gpu = b.rows.filter(x => x.cat === '그래픽카드').map(x => byKey.get(x.key)).filter(Boolean)
+      .map(git => (git.name.match(/(RTX|GTX|RX|ARC)\s*[A-Z]?\d{3,4}(\s*(Ti|XTX|XT|SUPER|GRE))*/i) || [''])[0] || shortName(git)).join(' + ');   // 12/25: 2종이면 'RTX 5080 + RTX 5060 Ti'
     return [one('CPU'), gpu, numOf(b.sale) ? won(numOf(b.sale)) : ''].filter(Boolean).join(' · ') || '견적';
   }
   // 1.2.2: 새로 저장할 때 견적 이름 입력 (비우면 지금처럼 자동 이름)
@@ -5863,7 +6239,7 @@ const PCC = (() => {
     const done = () => { pop.remove(); saveCurrent(asNew, inp.value); };
     inp.addEventListener('compositionstart', () => { composing = true; }); inp.addEventListener('compositionend', () => { composing = false; });
     inp.addEventListener('keydown', e => { if (e.key === 'Enter' && !composing && !e.isComposing) { e.preventDefault(); done(); } else if (e.key === 'Escape') pop.remove(); });
-    const pop = el('div', { class: 'savepop' }, inp, el('div', { class: 'btnrow', style: 'justify-content:flex-end;margin-top:6px' },
+    const pop = el('div', { class: 'savepop' }, inp, el('div', { class: 'btnrow jend mt6' },
       el('button', { class: 'btn ghost sm', text: '취소', onclick: () => pop.remove() }), el('button', { class: 'btn sm', text: '저장', onclick: done })));
     grp.append(pop); setTimeout(() => inp.focus(), 0);
   }
@@ -5911,29 +6287,35 @@ const PCC = (() => {
 
   function renderSaved() {
     const list = loadSaved();
-    if (state.compare) { renderCompare(list.filter(s => state.compare.includes(s.id))); return; }
+    if (state.compare) { renderCompare(state.compare.map(id => list.find(s => s.id === id)).filter(Boolean)); return; }
     state.pick = (state.pick || []).filter(id => list.some(s => s.id === id));
-    const cmpBtn = el('button', { class: 'btn sm', text: `선택한 견적 비교 (${state.pick.length})`,
+    const cmpBtn = el('button', { class: 'btn sm',
       onclick: () => { if (state.pick.length >= 2) { state.compare = state.pick.slice(0, 4); render(); } } });
-    if (state.pick.length < 2 || state.pick.length > 4) cmpBtn.disabled = true;
     // 1.2.2: 삭제는 견적마다 두 번 누르기 대신 — 고른 견적을 '선택한 견적 삭제'로 한꺼번에, 가운데 확인창
-    const delBtn = el('button', { class: 'btn ghost sm delsel', text: `선택한 견적 삭제 (${state.pick.length})`, onclick: () => {
+    const delBtn = el('button', { class: 'btn ghost sm delsel', onclick: () => {
       const ids = state.pick.slice(), names = list.filter(s => ids.includes(s.id)).map(s => '· ' + s.name);
       confirmBox('견적 삭제', `고른 견적 ${ids.length}개를 지울까요? 지운 견적은 되돌릴 수 없습니다.\n` + names.join('\n'), '삭제', () => {
         storeSaved(loadSaved().filter(x => !ids.includes(x.id))); state.pick = []; render(); showToast(`견적 ${ids.length}개를 지웠습니다.`, 1500);
       });
     } });
-    if (!state.pick.length) delBtn.disabled = true;
-    controls.replaceChildren(el('div', { class: 'btnrow', style: 'align-items:center' }, cmpBtn, delBtn,
-      el('span', { class: 'hint', text: state.pick.length > 4 ? '비교는 4개까지입니다. 삭제는 고른 만큼 한 번에 지울 수 있습니다.' : '2~4개를 골라 비교합니다. 가격은 지금 데이터로 다시 계산합니다.' })));
-    if (!list.length) { body.append(el('div', { class: 'msg', text: '저장한 견적이 없습니다.\n계산기 탭에서 부품을 찾은 뒤 "견적 저장"을 누르면 여기에 모입니다.' })); return; }
+    const pickHint = el('span', { class: 'hint' });
+    // 12/25: 체크할 때마다 견적을 전부 다시 계산하지 않고 버튼 숫자와 안내만 바꿈
+    const syncPick = () => {
+      const k = state.pick.length;
+      cmpBtn.textContent = `선택한 견적 비교 (${k})`; cmpBtn.disabled = k < 2 || k > 4;
+      delBtn.textContent = `선택한 견적 삭제 (${k})`; delBtn.disabled = !k;
+      pickHint.textContent = k > 4 ? '비교는 4개까지입니다. 삭제는 고른 만큼 한 번에 지울 수 있습니다.' : '2~4개를 골라 비교합니다. 먼저 체크한 견적이 왼쪽에 나옵니다. 가격은 지금 데이터로 다시 계산합니다.';
+    };
+    syncPick();
+    controls.replaceChildren(el('div', { class: 'btnrow aic' }, cmpBtn, delBtn, pickHint));
+    if (!list.length) { body.append(el('div', { class: 'msg', text: '저장한 견적이 없습니다.\n계산기 탭에서 부품을 찾은 뒤 "견적 저장"을 누르면 여기에 모입니다.' + (__pccSiteRun ? '\n저장한 견적은 이 브라우저에만 저장됩니다.' : '') })); return; }
     list.forEach(s => {
       const st = buildStats(s.build);
       const chk = el('input', { type: 'checkbox' }); chk.checked = state.pick.includes(s.id);
       chk.addEventListener('change', () => {
         if (chk.checked) state.pick.push(s.id);   // 1.2.2: 삭제도 고른 견적으로 하므로 고르는 개수 제한은 없앰 (비교 버튼은 2~4개일 때만)
         else state.pick = state.pick.filter(x => x !== s.id);
-        render();
+        syncPick();
       });
       const name = editableText(s.name, v => { const L = loadSaved(); const t = L.find(x => x.id === s.id); if (t && v.trim()) { t.name = v.trim(); storeSaved(L); } render(); }, 'grow');
       const priceTxt = [`부품 합계 ${won(st.parts)}` + (st.missing ? ` (가격 없음 ${st.missing})` : '') + (st.asm ? ` + 조립비 ${won(st.asm.fee)}` : ''),
@@ -5946,7 +6328,7 @@ const PCC = (() => {
         el('div', { class: 'sub2' }, `평균 ${avgText(st.avg)} · `,
           el('span', { class: st.bad ? 'bad' : st.warn ? 'warnc' : 'good', text: st.bad ? `호환성 문제 ${st.bad}` + (st.warn ? `, 주의 ${st.warn}` : '') : st.warn ? `호환성 주의 ${st.warn}` : '호환성 이상 없음' }),
           ` · ${fmtDate(s.savedAt)} 저장`),
-        el('div', { class: 'btnrow', style: 'margin-top:4px' },
+        el('div', { class: 'btnrow mt4' },
           el('button', { class: 'btn ghost sm', text: '불러오기', onclick: () => loadIntoBuild(s) }),
           /^https?:/.test(s.url) ? el('a', { class: 'info', href: s.url, target: '_blank', rel: 'noopener noreferrer', title: s.pageTitle || s.url, text: '판매 페이지' }) : null)));
     });
@@ -5962,20 +6344,21 @@ const PCC = (() => {
       el('div', { class: 'notes-box', style: 'max-width:360px' },
         el('div', { class: 'notes-hd' }, el('b', { text: title }), el('button', { class: 'x', text: '×', title: '닫기', onclick: close })),
         el('div', { style: 'padding:4px 0 12px;line-height:1.5;white-space:pre-line;max-height:50vh;overflow-y:auto', text: msg }),
-        el('div', { class: 'btnrow', style: 'justify-content:flex-end' }, el('button', { class: 'btn ghost sm', text: '취소', onclick: close }), okBtn)));
+        el('div', { class: 'btnrow jend' }, el('button', { class: 'btn ghost sm', text: '취소', onclick: close }), okBtn)));
     panel.append(m); document.addEventListener('keydown', key, true); setTimeout(() => okBtn.focus(), 0);
   }
 
-  function renderCompare(items) {
+  function renderCompare(items0) {
+    const items = items0.map(s => ({ ...s, build: { ...s.build, rows: gpuFirst(s.build.rows || []) } }));
     const stats = items.map(s => buildStats(s.build));
-    controls.replaceChildren(el('div', { class: 'btnrow', style: 'align-items:center' },
+    controls.replaceChildren(el('div', { class: 'btnrow aic' },
       el('button', { class: 'btn ghost sm', text: '← 목록으로', onclick: () => { state.compare = null; render(); } }),
       el('button', { class: 'btn sm', text: '비교표 복사', title: '커뮤니티 글쓰기 편집기에 표로 붙여넣기', onclick: () => { copyText(compareText(items, stats), compareHtml(items, stats)); showToast('비교표를 복사했습니다.', 1800); } }),
       el('button', { class: 'btn ghost sm', text: '이미지 복사/저장', title: '견적 비교표·상세 스펙 비교를 이미지로 저장/복사', onclick: () => estShareMenu(items, stats) }),
       el('button', { class: 'btn ghost sm', text: '링크로 공유', title: '견적 비교표·상세 스펙 비교를 만료 없는 링크로', onclick: () => estShareMenu(items, stats, 'link') }),
       el('span', { class: 'hint', text: '초록색: 가장 좋은 값 · 굵은 글씨: 견적마다 다른 부품' })));
-    const t = el('table', { class: 'cmp' });
-    t.append(el('tr', {}, el('th', { text: '' }), ...items.map(s => el('th', { text: s.name }))));
+    const t = el('table', { class: 'cmp estcmp' });
+    t.append(el('tr', {}, el('th', { text: '' }), ...items.map((s, i) => el('th', {}, el('span', { class: 'enm', text: s.name }), el('div', { class: 'mvrow' }, moveBtns(i, items.length, to => { const ids = items.map(x => x.id); [ids[i], ids[to]] = [ids[to], ids[i]]; state.compare = ids; render(); }))))));
     // 부품 줄
     for (const cat of CAT_ORDER) {
       const cells = stats.map(st => st.rows.filter(r => r.cat === cat));
@@ -5985,7 +6368,8 @@ const PCC = (() => {
       t.append(el('tr', {}, el('th', { text: cat }), ...cells.map(rs => el('td', { class: differ ? 'diff' : '' }, ...(rs.length ? rs.map(r => {
         const it = byKey.get(r.key), p = rowPrice(r);
         const nm = it.name + (r.opt && r.cat !== 'SSD' && !it.name.includes(r.opt) ? ' ' + r.opt : '') + rowQty(r);
-        return el('div', { class: 'cp' }, el('div', { class: 'cn', text: nm }),
+        const gn = cat === '그래픽카드' && rs.length > 1 ? el('span', { class: 'gtag' + (r === rs[0] ? '' : ' sub2'), text: r === rs[0] ? '주' : '보조' }) : null;   // 12/25
+        return el('div', { class: 'cp' }, el('div', { class: 'cn' }, gn, gn ? ' ' : null, nm),
           el('div', { class: 'cs', text: [p == null ? '가격 없음' : won(p), it.cat !== '케이스' && (it.perf || it.rec) ? `성능 ${it.perf || '-'} · 추천 ${it.rec || '-'}` : ''].filter(Boolean).join(' · ') }));
       }) : [el('span', { text: '없음' })])))));
     }
@@ -6139,7 +6523,7 @@ const PCC = (() => {
     const close = () => m.remove();
     const specItems = estSpecItems(stats);
     const act = (txt, fn, ghost) => el('button', { class: ghost ? 'btn ghost sm' : 'btn sm', text: txt, onclick: () => { close(); fn(); } });
-    const sec = (title, desc, ...btns) => el('div', { style: 'margin-bottom:12px' }, el('b', { text: title }), el('div', { class: 'hint', style: 'margin:2px 0 6px', text: desc }), el('div', { class: 'btnrow' }, ...btns));
+    const sec = (title, desc, ...btns) => el('div', { class: 'mb12' }, el('b', { text: title }), el('div', { class: 'hint', style: 'margin:2px 0 6px', text: desc }), el('div', { class: 'btnrow' }, ...btns));
     const m = el('div', { class: 'notes-modal', onclick: e => { if (e.target === m) close(); } },
       el('div', { class: 'notes-box' },
         el('div', { class: 'notes-hd' }, el('b', { text: link ? '견적 비교 링크로 공유' : '견적 비교 이미지 복사/저장' }), el('button', { class: 'x', text: '×', title: '닫기', onclick: close })),
@@ -6166,14 +6550,14 @@ const PCC = (() => {
     const box = el('div', { class: 'answer compat' });
     const link = it => el('button', { class: 'info', text: it.name, title: '상세 보기', onclick: () => { state.selected = it; render(); } });
     if (ans.kind === 'compat') {
-      box.append(el('div', { class: 'sec', style: 'margin-top:0', text: '호환성 검사' }));
+      box.append(el('div', { class: 'sec', text: '호환성 검사' }));
       ans.parts.forEach(p => box.append(el('div', { class: 'ans-part' }, el('span', { class: 'cat', text: p.it.cat }), link(p.it))));
       const checks = ans.checks;
       if (!checks.length) box.append(el('div', { class: 'hint', text: '이 두 부품 사이에는 검사할 항목이 없습니다. (예: CPU-메인보드, 메인보드-램, 케이스-그래픽카드, 파워-그래픽카드)' }));
       checks.forEach(x => box.append(el('div', { class: 'ci ' + x.level },
         el('span', { class: 'ic', text: x.level === 'bad' ? '✗' : x.level === 'warn' ? '!' : x.level === 'note' ? 'i' : '✓' }),
         el('div', {}, el('div', { class: 'ct', text: x.title }), x.detail ? el('div', { class: 'cd', text: x.detail }) : null))));
-      box.append(el('div', { class: 'hint', style: 'margin-top:6px', text: '다른 제품을 뜻했다면 제품 이름을 더 자세히 적어 주세요.' }));
+      box.append(el('div', { class: 'hint mt6', text: '다른 제품을 뜻했다면 제품 이름을 더 자세히 적어 주세요.' }));
       return box;
     }
     if (!ans.part) { box.append(el('div', { class: 'hint', text: `"${ans.rest || '(제품 이름 없음)'}"에 해당하는 제품을 찾지 못했습니다. 제품 이름을 함께 적어 주세요.` })); return box; }
@@ -6181,7 +6565,7 @@ const PCC = (() => {
     box.append(el('div', { class: 'ans-part' }, el('span', { class: 'cat', text: it.cat }), link(it), ans.part.guess ? el('span', { class: 'tag', text: '추정' }) : null));
     if (!ans.fields.length) box.append(el('div', { class: 'hint', text: '이 제품에는 물어본 항목이 없습니다. "상세"에서 전체 스펙을 확인하세요.' }));
     else box.append(el('table', {}, ans.fields.map(([h, v]) => el('tr', {}, el('th', { text: h }), el('td', { text: v })))));
-    if (ans.part.others && ans.part.others.length) box.append(el('div', { class: 'hint', style: 'margin-top:6px' }, '다른 후보: ',
+    if (ans.part.others && ans.part.others.length) box.append(el('div', { class: 'hint mt6' }, '다른 후보: ',
       ...ans.part.others.flatMap((o, i) => [i ? ' · ' : '', link(o)])));
     return box;
   }
@@ -6202,7 +6586,7 @@ const PCC = (() => {
       el('button', { class: 'btn ghost sm', text: '이미지 파일', onclick: () => fileIn.click() }),
       ocrShots.length ? el('button', { class: 'btn ghost sm', text: `선택한 이미지${ocrShots.length > 1 ? ' (' + ocrShots.length + ')' : ''}`, title: '이 페이지에서 OCR에 넣은 이미지 (다른 페이지로 가거나 새로고침하면 사라짐)', onclick: () => openShots() }) : '',
       // 1.1.30: 안내 문구는 부품이 없을 때만 보이고, 담은 뒤에는 (i)로 접음
-      build.rows.length ? el('button', { class: 'tipbtn', title: '도움말 보기', text: 'ⓘ', onclick: () => { state.showTips = !state.showTips; render(); } }) : '',
+      build.rows.length ? el('button', { class: 'tipbtn ginfo', title: '도움말 보기', text: 'i', onclick: () => { state.showTips = !state.showTips; render(); } }) : '',
       !build.rows.length || state.showTips ? el('span', { class: 'hint onlymouse', text: '또는 캡처(Win+Shift+S) 후 여기서 Ctrl+V' }) : '',
       !build.rows.length || state.showTips ? el('span', { class: 'hint onlytouch', text: '휴대폰: 판매 페이지를 캡처한 뒤 "이미지 파일"로 고르세요' }) : '', fileIn);
     const taLabel = el('div', { class: 'hint', text: build.rows.length && !state.showTips && build.text.trim() ? '' : build.text.trim() ? '읽은 글자 (틀린 글자를 고치고 "부품 찾기"를 다시 누르거나, 아래 부품의 "읽은 글자"를 눌러 한 줄씩 고칠 수 있습니다)' : build.rows.length ? '더할 부품을 붙여넣고 "추가로 찾기"를 누르세요. ("부품 찾기"는 입력한 글 전체로 견적을 새로 만듭니다)' : '' });
@@ -6214,12 +6598,12 @@ const PCC = (() => {
     const actRow = build.rows.length ? el('div', { class: 'btnrow actrow', style: 'margin-top:10px;padding-top:10px;border-top:1px solid #e5e7eb;align-items:center' },
       viewSeg(false),
       el('label', { class: 'chk', title: '부품마다 가점·감점·이슈 보이기/숨기기' }, evalChk, '가감점 표시'),
-      el('button', { class: 'linkbtn' + (state.showRecGuide ? ' on' : ''), text: 'ⓘ 추천 점수 기준', title: '부품 하나하나의 추천 점수(10~0점) 기준 보기', onclick: () => { state.showRecGuide = !state.showRecGuide; render(); } }),
+      el('button', { class: 'linkbtn' + (state.showRecGuide ? ' on' : ''), title: '부품 하나하나의 추천 점수(10~0점) 기준 보기', onclick: () => { state.showRecGuide = !state.showRecGuide; render(); } }, el('span', { class: 'ginfo', text: 'i' }), el('span', { class: 'lt', text: '추천 점수 기준' })),
       // 1.2.2: 저장 뒤에도 줄이 바뀌지 않게 — 견적 이름은 버튼에 마우스를 올리면, 버튼 글자는 짧게
       (() => { const sv = savedById(build.savedId); return el('span', { class: 'savegrp', title: sv ? '저장한 견적: ' + sv.name : '' },
         sv ? el('button', { class: 'btn ghost sm', text: '새로 저장', title: '지금 견적을 새 견적으로 하나 더 저장', onclick: e => askSaveName(e.currentTarget, true) }) : null,
         el('button', { class: 'btn ghost sm', text: sv ? '덮어쓰기' : '견적 저장', title: sv ? '저장한 견적 "' + sv.name + '"에 덮어쓰기' : '지금 견적 저장 ("저장한 견적" 탭에서 비교)', onclick: e => sv ? saveCurrent(false) : askSaveName(e.currentTarget, false) })); })(),
-      state.showRecGuide ? el('div', { style: 'flex-basis:100%' }, recGuideBox(new Set(checkRows().filter(r => r.it && r.it.cat !== '케이스').map(r => PCC.recGuideOf(r.it.rec))), '추천 점수 기준 — 부품 하나의 점수 (10점 만점, 2점 단위, 진한 줄은 지금 견적에 있는 점수)')) : null) : '';
+      state.showRecGuide ? el('div', { class: 'fb100' }, recGuideBox(new Set(checkRows().filter(r => r.it && r.it.cat !== '케이스').map(r => PCC.recGuideOf(r.it.rec))), '추천 점수 기준 — 부품 하나의 점수 (10점 만점, 2점 단위, 진한 줄은 지금 견적에 있는 점수)')) : null) : '';
     if (state.inFold && build.rows.length) {
       // 1.1.30: 접힌 입력 영역 — 한 줄 요약 + 사진 추가·다시 입력·추가로 찾기
       const lines = build.text.split('\n').filter(l => l.trim() && !/^-{3,}$/.test(l.trim())).length;
@@ -6235,12 +6619,16 @@ const PCC = (() => {
         findBtn, addBtn,
         el('button', { class: 'btn ghost', text: '부품 직접 추가', onclick: () => { state.mode = 'search'; render(); } }),
         el('button', { class: 'btn ghost', text: '비우기', onclick: clearBuild }),
-        build.rows.length ? el('button', { class: 'btn ghost sm', style: 'margin-left:auto', text: '접기', onclick: () => { state.inFold = true; render(); } }) : null),
+        build.rows.length ? el('button', { class: 'btn ghost sm mla', text: '접기', onclick: () => { state.inFold = true; render(); } }) : null),
         actRow);
     }
 
     if (!build.rows.length && !build.misses.length) {
       body.append(el('div', { class: 'msg', text: '사양을 붙여넣고 "부품 찾기"를 누르면 견적표가 만들어집니다. 잘못 찾은 부품은 줄마다 다른 후보로 바꿀 수 있습니다.' }));
+      // 12/24: 웹 버전 로딩 화면에 있던 안내(금방 지나가 못 읽던 것)를 빈 계산기 안내로 옮김
+      if (__pccSiteRun) body.append(el('div', { class: 'msg pt0' },
+        el('div', { text: '사양표 이미지는 붙여넣거나(Ctrl+V) "이미지 파일"로 올리고, 글자로 된 사양은 그대로 붙여넣으면 됩니다.' }),
+        el('div', {}, '완본체 판매 페이지에서 바로 읽으려면 ', el('a', { href: UPDATE_URL, target: '_blank', rel: 'noopener', style: 'color:#375623;font-weight:600', text: '스크립트 설치' }), '를 이용하세요.')));
       return;
     }
     build.rows.forEach((row, idx) => body.append(renderPart(row, idx)));
@@ -6258,7 +6646,7 @@ const PCC = (() => {
         saveBuild(); render();
       };
       body.append(el('div', { class: 'miss', style: picks.length || (mi && mi.why) ? 'flex-wrap:wrap' : '' },
-        el('span', { text: '찾지 못함:', style: 'flex:none' }),
+        el('span', { text: '찾지 못함:', class: 'fnone' }),
         editableText(line, v => editMissText(idx, v), 'grow'),
         el('button', { class: 'btn ghost sm', text: '검색', onclick: () => { state.mode = 'search'; state.query = PCC.parseLine(line).text; render(); if (searchInput) { searchInput.value = state.query; renderSearchResults(); } } }),
         el('button', { class: 'x', title: '지우기', text: '×', onclick: () => { drop(); saveBuild(); render(); } }),
@@ -6272,24 +6660,46 @@ const PCC = (() => {
         el('b', { text: '없음:' }),
         lack.map(c => el('button', { class: 'lackchip', title: c + ' 부품 검색에서 골라 담기', text: c, onclick: () => { if (state.cat !== c) { state.filters = []; state.fEdit = null; state.fPop = false; } state.cat = c; state.selected = null; state.query = ''; state.mode = 'search'; render(); } })),
         el('span', { class: 'hint', text: build.misses.length ? '위 "찾지 못함" 줄에 있을 수 있습니다' : '판매 페이지에 적혀 있지 않거나 읽지 못한 부품' }))); }
-    const sc = renderScore(); if (sc) body.append(sc);   // 평균 점수를 호환성 검사 위에 크게
+    const checks = PCC.checkBuild(checkRows(), { psu: build.psu });   // 점수 칸의 건수와 호환성 검사 칸이 같은 결과를 씀
+    const sc = renderScore(checks); if (sc) body.append(sc);   // 평균 점수를 호환성 검사 위에 크게
     const pq = renderPowerLine(); if (pq) body.append(pq);   // 파워 계산 한 줄 요약 (자세한 건 '파워 계산' 탭)
-    body.append(renderCompat());
+    body.append(renderCompat(checks));
     body.append(renderSum());
     const scoreChk = el('input', { type: 'checkbox' }); scoreChk.checked = GM_getValue('pcc_export_eval', true) !== false;
     scoreChk.addEventListener('change', () => GM_setValue('pcc_export_eval', scoreChk.checked));
     const act = k => () => exportAction(k, scoreChk.checked);
     body.append(el('div', { class: 'sum', style: 'border-top:none;padding-top:0' },
       // 1.2.2: 버튼 글자를 줄이고('~로 복사' 뺌) 크게, 3칸 격자로
-      el('div', { class: 'sec', style: 'margin-top:4px', text: '내보내기' }),
-      el('div', { class: 'hint', style: 'margin:-2px 0 6px', text: '표·텍스트·마크다운·상세 스펙은 누르면 바로 복사됩니다.' }),
-      el('div', { class: 'expgrid' },
-        el('button', { class: 'btn ghost', text: '표', title: '표로 복사 — 커뮤니티 글쓰기 편집기에 표로 붙여넣기', onclick: act('html') }),
-        el('button', { class: 'btn ghost', text: '텍스트', title: '텍스트로 복사', onclick: act('plain') }),
-        el('button', { class: 'btn ghost', text: '마크다운', title: '마크다운으로 복사', onclick: act('md') }),
-        el('button', { class: 'btn ghost', text: '상세 스펙', title: '견적 부품의 시트 스펙 전체를 표로 복사', onclick: () => { copyText(specText(specRows(), true), specHtml(specRows(), true)); showToast('상세 스펙(전체 항목)을 표로 복사했습니다.', 1800); } }),
-        el('button', { class: 'btn ghost key', text: '이미지', title: '견적·상세 스펙 이미지 저장/복사', onclick: () => openImageMenu('est', scoreChk.checked, true) }),
-        el('button', { class: 'btn ghost key', text: '링크 공유', title: '만료 없는 견적 링크', onclick: () => openImageMenu('est', scoreChk.checked, true, 'link') })),
+      el('div', { class: 'sec mt4', text: '내보내기' }),
+      el('div', { class: 'hint', style: 'margin:-2px 0 6px', text: '텍스트·마크다운은 누르면 바로 복사되고, 표·이미지·링크는 견적·상세 스펙 중 골라 만듭니다.' }),
+      // 12/24: 표·이미지·링크 공유를 같은 방식으로 — 누르면 그 줄 바로 아래 [견적 | 상세 스펙 | 둘 다] (창을 띄우지 않음, 다시 누르면 접힘)
+      (() => {
+        const em = state.expMenu || null;
+        const tog = k => () => { state.expMenu = em === k ? null : k; render(); };
+        const mbtn = (k, label, title, cls) => el('button', { class: 'btn ghost' + (cls ? ' ' + cls : '') + (em === k ? ' on' : ''), title, onclick: tog(k) }, label, el('span', { class: 'caret', text: em === k ? '▴' : '▾' }));
+        const three = (f, labels) => ['est', 'spec', 'both'].map((w, n) => el('button', { class: 'btn ghost sm', text: labels[n], onclick: () => f(w) }));
+        const canCopy = !!(window.ClipboardItem && navigator.clipboard && navigator.clipboard.write) && !isTouch;
+        let menu = null;
+        if (em === 'tbl') menu = el('div', { class: 'tblmenu' }, three(w => exportAction(w === 'est' ? 'html' : w === 'spec' ? 'htmlspec' : 'htmlboth', scoreChk.checked), ['견적 표', '상세 스펙 표', '둘 다']));
+        if (em === 'img') {
+          const how = canCopy && GM_getValue('pcc_img_how', 'save') === 'copy' ? 'copy' : 'save';
+          const hs = (v, t) => el('button', { class: how === v ? 'on' : '', text: t, onclick: () => { GM_setValue('pcc_img_how', v); render(); } });
+          menu = el('div', { class: 'tblmenu' },
+            canCopy ? el('div', { class: 'tmhd' }, el('span', { class: 'hint', text: '이미지를' }), el('div', { class: 'seg sm' }, hs('save', '저장'), hs('copy', '복사'))) : null,
+            three(w => imageOut(w, how, scoreChk.checked, true), ['견적', '상세 스펙', '둘 다']),
+            el('div', { class: 'hint tmft', text: how === 'copy' ? "'둘 다'는 한 장으로 이어 붙여 복사합니다." : "'둘 다'는 두 장으로 저장합니다." }));
+        }
+        if (em === 'link') menu = el('div', { class: 'tblmenu' },
+          three(w => shareLink(false, w, true), ['견적', '상세 스펙', '둘 다']),
+          el('div', { class: 'hint tmft', text: '링크를 열면 보여줄 내용을 고르세요. 만료 없는 링크를 만들어 복사합니다.' }));
+        return el('div', { class: 'expgrid' },
+          mbtn('tbl', '표', '표로 복사 — 견적 표 / 상세 스펙 표 / 둘 다'),
+          el('button', { class: 'btn ghost', text: '텍스트', title: '텍스트로 복사', onclick: act('plain') }),
+          el('button', { class: 'btn ghost', text: '마크다운', title: '마크다운으로 복사', onclick: act('md') }),
+          em === 'tbl' ? menu : null,
+          el('div', { class: 'expkey' }, mbtn('img', '이미지', canCopy ? '견적·상세 스펙 이미지 저장/복사' : '견적·상세 스펙 이미지 저장', 'key'), mbtn('link', '링크 공유', '만료 없는 견적 링크', 'key')),
+          em === 'img' || em === 'link' ? menu : null);
+      })(),
       // 12/24: 내보내기 옵션을 줄마다 — '점수·가감점·이슈 포함' 아래에 하위 옵션 두 개를 └ 들여쓰기로. 상위를 끄면 하위는 흐리게·비활성(체크 상태는 기억)
       (() => {
         const sub = (key, def, text, title) => { const g = el('input', { type: 'checkbox' }); const v = GM_getValue(key, def); g.checked = def ? v !== false : !!v; g.addEventListener('change', () => GM_setValue(key, g.checked));
@@ -6321,7 +6731,7 @@ const PCC = (() => {
     const it = byKey.get(row.key);
     if (!it) return el('div', { class: 'miss' }, el('span', { text: '데이터에서 사라진 부품: ' + row.key.split('|')[1] }),
       el('button', { class: 'x', text: '×', onclick: () => { build.rows.splice(idx, 1); saveBuild(); render(); } }));
-    const cand = el('select', { class: 'cand', title: '다른 후보로 바꾸기' },
+    const cand = el('select', { class: 'cand', title: (byKey.get(row.key) || {}).name || '다른 후보로 바꾸기' },
       row.cands.map(k => byKey.get(k)).filter(Boolean).map(c => el('option', { value: keyOf(c), selected: keyOf(c) === row.key, text: c.name })));
     cand.addEventListener('change', () => {
       const n = byKey.get(cand.value); const p = PCC.parseLine(row.line || '');
@@ -6348,9 +6758,8 @@ const PCC = (() => {
     }
     if (it.cat === '그래픽카드') {
       // 그래픽카드 개수: 담은 메인보드의 x16 모양 슬롯 수까지 (보드가 없거나 슬롯 정보가 없으면 2개까지)
-      const mb = build.rows.map(r => byKey.get(r.key)).find(x => x && x.cat === '메인보드');
-      const slots = mb ? ((mb.specs.find(([k]) => k === 'PCIe 슬롯') || [])[1] || '').match(/x16/gi) : null;
-      const max = Math.max(row.count || 1, slots && slots.length ? slots.length : 2);
+      const gs = gpuRowsOf(), max = Math.max(row.count || 1, gpuMax() - gs.filter(r => r !== row).reduce((a, r) => a + (r.count || 1), 0));   // 12/25: 다른 그래픽카드 줄까지 합쳐 한도 안에서
+      if (gs.length > 1) { const mg = PCC.mainGpu(gs.map(r => ({ it: byKey.get(r.key), r }))); const main = mg && mg.r === row; sub.append(el('span', { class: 'gtag' + (main ? '' : ' sub2'), title: main ? '평균 점수·견적 판정에 쓰는 그래픽카드' : '평균 점수·견적 판정에서는 빠지고, 가격·전력·호환 검사에는 들어갑니다', text: main ? '주' : '보조' })); }
       if (max > 1) {
         const cs = el('select', { title: '그래픽카드 개수 (듀얼 그래픽카드)' }, Array.from({ length: max }, (_, i) => i + 1).map(n => el('option', { value: n, selected: n === (row.count || 1), text: n + '개' })));
         cs.addEventListener('change', () => { row.count = Number(cs.value); saveBuild(); render(); });
@@ -6385,7 +6794,7 @@ const PCC = (() => {
     priceEl.addEventListener('click', () => {
       // 1.2.0: 부품 가격 직접 입력도 '45만'처럼 한글 단위 + 조합 중 Enter 처리 (Esc는 취소)
       const box = wonInput({ cls: 'priceinput', placeholder: '가격 (예: 45만)', value: p != null ? String(Math.round(p)) : '', focus: true,
-        onCommit: (raw, v) => { row.custom = String(raw).trim() ? v : null; saveBuild(); render(); }, onCancel: () => render() });
+        onCommit: (raw, v) => { row.custom = String(raw).trim() ? v : null; saveBuild(); render(); }, onCancel: () => box.replaceWith(priceEl) });
       priceEl.replaceWith(box);
     });
     // 1.2.2: 웹 넓은 화면은 상세를 오른쪽 칸(점수·합계 자리)에 띄우고, 그 밖에서는 상세 화면으로 이동
@@ -6393,14 +6802,17 @@ const PCC = (() => {
     sub.prepend(el('button', { class: 'info', text: '상세', onclick: () => { if (isWide()) { state.buildSide = keyOf(it) === state.buildSide ? null : keyOf(it); render(); } else { state.selected = it; render(); } } }),
       ...(/^https:\/\//.test(it.link) ? [el('a', { class: 'info', href: it.link, target: '_blank', rel: 'noopener noreferrer', title: '다나와 상품 페이지 (새 탭)', text: '다나와' })] : []));
     // 성능·추천 점수 (10점 만점): 낮은 부품이 바로 보이게 색으로 구분
+    // 12/24: 점수·가격(·원래 가격)은 한 묶음 — 좁은 화면에서 줄이 넘치면 묶음째 다음 줄 오른쪽으로 (가격만 왼쪽으로 떨어지지 않게)
+    const ptail = el('span', { class: 'ptail' });
     if (it.cat !== '케이스' && (it.perf || it.rec)) {
       const lv = v => { const n = parseFloat(v); return isNaN(n) ? '' : n < 5 ? 'lo' : n < 7 ? 'mid' : 'hi'; };
-      sub.append(el('span', { class: 'scorebox', title: '시트의 성능 / 추천 점수 (10점 만점)' },
+      ptail.append(el('span', { class: 'scorebox', title: '시트의 성능 / 추천 점수 (10점 만점)' },
         el('span', { class: 'sc ' + lv(it.perf), text: '성능 ' + (it.perf || '-') }),
         el('span', { class: 'sc ' + lv(it.rec), text: '추천 ' + (it.rec || '-') })));
     }
-    sub.append(priceEl);
-    if (row.custom != null) sub.append(el('button', { class: 'info', text: '원래 가격', title: '직접 입력한 가격 지우기', onclick: () => { row.custom = null; saveBuild(); render(); } }));
+    ptail.append(priceEl);
+    sub.append(ptail);
+    if (row.custom != null) ptail.append(el('button', { class: 'info', text: '원래 가격', title: '직접 입력한 가격 지우기', onclick: () => { row.custom = null; saveBuild(); render(); } }));
     // 판매 정보가 없으면 대체 후보 제안
     let altBox = null;
     if (p == null) {
@@ -6414,7 +6826,7 @@ const PCC = (() => {
       el('div', { class: 'top' }, el('span', { class: 'cat', text: it.cat }), cand,
         row.check ? el('button', { class: 'tag', style: 'border:none;cursor:pointer;flex:none', title: '이름이 비슷한 제품이 있어 확실하지 않습니다. 후보 목록에서 맞는지 확인하세요. (누르면 표시를 지움)', text: '확인 필요', onclick: () => { row.check = false; saveBuild(); render(); } }) : null,
         el('button', { class: 'x', title: '견적에서 빼기', text: '×', onclick: () => { build.rows.splice(idx, 1); saveBuild(); render(); } })),
-      sub, ...below, suggestBox(row, idx), lowRecWarn(it), GM_getValue('pcc_show_eval', false) ? partEvalLines(it) : null, altBox, row.line ? el('div', { class: 'src' }, el('span', { text: '읽은 글자: ', style: 'flex:none' }), editableText(row.line, v => editRowText(idx, v), 'grow'),
+      sub, ...below, suggestBox(row, idx), lowRecWarn(it), GM_getValue('pcc_show_eval', false) ? partEvalLines(it) : null, altBox, row.line ? el('div', { class: 'src' }, el('span', { text: '읽은 글자: ', class: 'fnone' }), editableText(row.line, v => editRowText(idx, v), 'grow'),
         el('span', { class: 'edhint', text: '✎' })) : null);
   }
 
@@ -6424,7 +6836,7 @@ const PCC = (() => {
     const have = new Set(build.rows.map(r => (byKey.get(r.key) || {}).cat || r.cat));
     return ['CPU', '메인보드', 'RAM', '그래픽카드', 'SSD', '파워서플라이', '케이스', 'CPU쿨러'].filter(c => !have.has(c));
   }
-  function renderScore() {
+  function renderScore(checks) {
     const avg = PCC.averageScores(checkRows());
     if (avg.perf === null && avg.rec === null) return null;
     const tile = (label, v) => el('div', { class: 'stile' }, el('div', { class: 'sl', text: label }),
@@ -6441,11 +6853,11 @@ const PCC = (() => {
       hold ? el('div', { class: 'vl', text: `기본 부품을 모두 담으면 판정합니다. 지금 담은 부품만 보면 '${v.title}'` +
         (lack.includes('그래픽카드') ? ' · 반본체(그래픽카드 따로 구매)면 그래픽카드를 담아 확인해 보세요' : '') +
         (lack.includes('CPU쿨러') ? ' · CPU 기본 쿨러를 쓰는 구성이면 쿨러는 없어도 됩니다' : '') }) : null,
-      v.zero.length ? el('div', { class: 'vl vz', text: `⚠ 0점 부품: ${v.zero.join(', ')} — 교체 권장` }) : null,
+      v.zero.length ? el('div', { class: 'vl vz' }, el('i', { class: 'wi' }, '!'), `0점 부품: ${v.zero.join(', ')} — 교체 권장`) : null,
       !hold && v.weak.length ? el('div', { class: 'vl', text: '아쉬운 점: ' + v.weak.join(', ') }) : null,
       !hold && v.notes.length ? el('div', { class: 'vl', text: '참고: ' + v.notes.join(', ') }) : null,
       // 1.2.2: 호환성 문제·주의가 있으면 판정 아래에 같이 알림 (판정은 추천 점수 기준이라 따로 봐야 함)
-      (() => { const st = buildStats(build); return st.bad || st.warn ? el('div', { class: 'vl ' + (st.bad ? 'vz' : 'vw'), text: `⚠ 호환성 ${st.bad ? `문제 ${st.bad}건` : ''}${st.bad && st.warn ? ', ' : ''}${st.warn ? `주의 ${st.warn}건` : ''} — 아래 호환성 검사를 꼭 확인` }) : null; })()) : null;
+      (() => { const st = { bad: checks.filter(x => x.level === 'bad').length, warn: checks.filter(x => x.level === 'warn').length }; return st.bad || st.warn ? el('div', { class: 'vl ' + (st.bad ? 'vz' : 'vw') }, el('i', { class: 'wi' }, '!'), `호환성 ${st.bad ? `문제 ${st.bad}건` : ''}${st.bad && st.warn ? ', ' : ''}${st.warn ? `주의 ${st.warn}건` : ''} — 아래 호환성 검사를 꼭 확인` ) : null; })()) : null;
     return el('div', { class: 'sum scores', title: '시트 계산기와 같이 케이스를 뺀 부품의 평균 (10점 만점)' },
       el('div', { class: 'sgrid2' }, tile('평균 성능', avg.perf), tile('평균 추천', avg.rec)), vbox);   // 1.2.2: '케이스를 뺀 부품의 평균 점수' 안내 줄은 뺌 (다 아는 내용)
   }
@@ -6489,30 +6901,40 @@ const PCC = (() => {
     const PCATS = ['전체', 'CPU', '그래픽카드', '메인보드', 'CPU쿨러', '케이스', '파워서플라이', 'RAM', 'SSD', '시스템팬'];
     state.pwCat = state.pwCat || '전체';
     const sel = { get value() { return state.pwCat || '전체'; } };
-    const ms = miniSearch({ cats: PCATS, cur: state.pwCat, q: state.pwQ, placeholder: '부품 이름 (예: 9800X3D, 5070)',
+    const ms = miniSearch({ cats: PCATS, cur: state.pwCat, q: state.pwQ, placeholder: '부품 이름 (예: 9800X3D)',
       onCat: c => { state.pwCat = c; draw(); }, onInput: v => { state.pwQ = v; draw(); } });
     const inp = ms.inp;
+    { const sb = ms.node.querySelector('.sbox'), row = el('div', { class: 'pwsrow' }); sb.replaceWith(row);   // 12/25: 검색창 옆 '자세히 찾기'
+      row.append(sb, el('button', { class: 'btn ghost sm pwfind', title: '부품 검색 탭에서 점수·가격·조건을 보고 골라 담기', text: '자세히 찾기', onclick: () => enterPwMode(state.pwCat, false) })); }
     const list = el('div', { class: 'pwlist' });
     const draw = () => {
       list.replaceChildren();
       const q = inp.value.trim(); if (!q) return;
       const rs = PCC.search(db, q, sel.value === '전체' ? null : sel.value).sort((a, b) => (minPrice(a) === null) - (minPrice(b) === null)).slice(0, 8);
       if (!rs.length) { list.append(el('div', { class: 'hint', text: '검색 결과가 없습니다.' })); return; }
-      rs.forEach(it => list.append(el('div', { class: 'btnrow', style: 'align-items:center;justify-content:space-between;margin:2px 0' },
-        el('span', { style: 'flex:1' }, el('span', { class: 'cat', text: it.cat }), ' ' + it.name), el('button', { class: 'btn sm', text: '담기', onclick: () => { state.pwQ = ''; addQuiet(it); } }))));
+      rs.forEach(it => list.append(el('div', { class: 'btnrow aic jsb my2' },
+        el('span', { class: 'f1' }, el('span', { class: 'cat', text: it.cat }), ' ' + it.name), el('button', { class: 'btn sm', text: '담기', onclick: () => { state.pwQ = ''; addQuiet(it); } }))));
     };
     setTimeout(draw, 0);
     return el('details', { class: 'pwpick', open: !checkRows().length || !!state.pwQ },
       el('summary', { text: '부품 바로 담기' }),
-      el('div', { style: 'margin-top:6px' }, ms.node), list,
-      el('div', { class: 'hint', text: '여기서 담은 부품은 계산기 탭 견적에도 들어갑니다. CPU·메인보드·파워서플라이처럼 하나만 담는 부품은 같은 종류가 있으면 바뀝니다.' }));
+      el('div', { class: 'mt6' }, ms.node), list,
+      el('div', { class: 'hint', text: '여기서 담은 부품은 계산기 탭 견적에도 들어갑니다.\nCPU·메인보드·파워서플라이처럼 하나만 담는 부품은 같은 종류가 있으면 바뀌고, 다른 그래픽카드가 있으면 바꿀지 추가할지 물어봅니다.' }));
+  }
+  // 12/25: 빠진 CPU·그래픽카드 — 누르면 그 분류로 고정된 추가 모드
+  function powerLack() {
+    const have = new Set(checkRows().map(r => r.it.cat)), lack = ['CPU', '그래픽카드'].filter(c => !have.has(c));
+    if (!lack.length) return '';
+    return el('div', { class: 'lackcats pwlack' }, el('b', { text: '없음:' }),
+      lack.map(c => el('button', { class: 'lackchip', title: c + ' 골라 담고 돌아오기', text: c, onclick: () => enterPwMode(c, true) })),
+      el('span', { class: 'hint', text: lack.includes('그래픽카드') ? '눌러서 담기 · 내장 그래픽 구성이면 그래픽카드 비워 두기' : '눌러서 담기' }));
   }
   function renderPowerTab() {
-    controls.replaceChildren(el('div', { class: 'hint', text: '계산기 탭에 담은 견적으로 예상 소비 전력과 파워 용량을 계산합니다. 팬·HDD를 더 달 계획이면 아래 옵션에 넣어 주세요.' }), powerPicker());
+    controls.replaceChildren(el('div', { class: 'hint', text: '계산기 탭에 담은 견적으로 예상 소비 전력과 파워 용량을 계산합니다.\n팬·HDD를 더 달 계획이면 아래 옵션에 넣어 주세요.' }), powerPicker(), powerLack());
     const p = renderPower();
     if (p) { body.append(p); return; }
     body.append(el('div', { class: 'msg', text: '견적에 CPU나 그래픽카드가 없습니다. 위 "부품 바로 담기"로 담거나 계산기 탭에서 견적을 만들어 주세요.' }),
-      el('div', { class: 'btnrow', style: 'justify-content:center;margin-top:8px' }, el('button', { class: 'btn sm', text: '계산기로 가기', onclick: () => { state.mode = 'build'; render(); } })));
+      el('div', { class: 'btnrow jc mt8' }, el('button', { class: 'btn sm', text: '계산기로 가기', onclick: () => { state.mode = 'build'; render(); } })));
   }
   // 계산기 탭의 한 줄 요약: 예상 소비 전력 · 권장 용량 · 담은 파워 판정 → 누르면 파워 계산 탭
   function renderPowerLine() {
@@ -6538,7 +6960,7 @@ const PCC = (() => {
     const pw = psuR ? PCC.psuWatt(psuR.it) : null;
     const t = PCC.psuTier(pc, pw);
     const [mn, rc, sw] = pc.tiers;
-    const box = el('div', { class: 'sum power' }, el('div', { class: 'sec', style: 'margin-top:0', text: '파워 계산' }));
+    const box = el('div', { class: 'sum power' }, el('div', { class: 'sec', text: '파워 계산' }));
     const det = el('details', isWide() ? { open: '' } : {}, el('summary', {}, '예상 최대 소비 전력 ', el('b', { class: 'pload', text: pc.load + 'W' }), el('span', { class: 'muted', text: ' (부품별 내역)' })));
     pc.parts.forEach(([n, w, d]) => det.append(el('div', { class: 'pline' }, el('span', { text: n }), el('span', { class: 'muted', text: d }), el('b', { text: w + 'W' }))));
     box.append(det);
@@ -6553,13 +6975,19 @@ const PCC = (() => {
     const curIdx = !t || t === 'low' ? -1 : t === 'min' ? 0 : pc.merged ? 1 : t === 'rec' ? 1 : 2;
     if (curIdx >= 0 && tiles[curIdx]) { tiles[curIdx].classList.add('cur'); tiles[curIdx].prepend(el('span', { class: 'pcur', text: `현재 견적 ${pw}W` })); }
     box.append(el('div', { class: 'ptiles', style: `grid-template-columns:repeat(${tiles.length},1fr)` }, tiles));
-    if (v) box.append(el('div', { class: 'hint', text: `권장 용량은 ${v.maker}가 발표한 ${v.maker === 'NVIDIA' ? 'RTX ' + v.chip : v.chip} 권장 파워(${v.w}W)를 기준으로 합니다${v.est ? ' (공식 값을 찾지 못해 같은 전력대 기준으로 추정)' : ''}. 그래픽카드 제품마다(오버클럭 모델 등) 더 높게 권장하기도 하니 제품 페이지도 확인해 주세요.` }));
+    if (v) box.append(el('div', { class: 'hint', text: `권장 용량은 ${v.maker}가 발표한 ${v.maker === 'NVIDIA' ? 'RTX ' + v.chip : v.chip} 권장 파워(${v.w}W)를 기준으로 합니다${v.est ? ' (공식 값을 찾지 못해 같은 전력대 기준으로 추정)' : ''}.\n그래픽카드 제품마다(오버클럭 모델 등) 더 높게 권장하기도 하니 제품 페이지도 확인해 주세요.` }));
     if (pw) {
       const rate = Math.round(pc.load / pw * 100);
       const msg = { low: ['bad', `담은 파워 ${pw}W → 용량 부족 (사용 가능 ${mn.w}W 이상 필요)`], min: ['warnc', `담은 파워 ${pw}W → 사용 가능 (부하율 약 ${rate}%, 권장 ${rc.w}W보다 작음)`],
         rec: ['good', `담은 파워 ${pw}W → 권장 이상 (부하율 약 ${rate}%)`], sweet: ['good', `담은 파워 ${pw}W → 스윗스팟 (부하율 약 ${rate}%, 효율이 좋은 구간)`] }[t];
       box.append(el('div', { class: 'pnow ' + msg[0], text: msg[1] }));
     }
+    // 12/25: 권장 용량 이상 파워 찾기 → 일반 부품 검색 (추가 모드 아님)
+    box.append(el('button', { class: 'btn ghost sm pwpsu', text: `권장 ${rc.w}W 이상 파워 찾기 →`, onclick: () => {
+      Object.assign(state, { query: '', cat: '파워서플라이', filters: [{ h: '정격 출력', op: 'range', min: String(rc.w), max: '' }], fEdit: null, fPop: false, fQ: '', sort: 'auto', minPrice: '', maxPrice: '', side: null, selected: null, mode: 'search' });
+      if (searchInput) searchInput.value = '';
+      panel.scrollTop = 0; render();
+    } }));
     // 옵션: 추가 팬, HDD, 그래픽카드 최대 제한 전력
     const num = (key, min) => {
       const i = el('input', { type: 'number', step: '1', min: String(min), max: '20', value: String(po[key] || 0) });
@@ -6585,14 +7013,13 @@ const PCC = (() => {
       el('label', {}, sysN ? '그 외 추가 팬 ' : '추가 팬 ', num('fans', 0), '개'),
       el('label', {}, 'HDD ', num('hdd', 0), '개'),
       el('label', {}, gChk, ' 그래픽카드 최대 제한 전력 기준')));
-    box.append(el('div', { class: 'hint', text: (caseFans ? `팬갈이로 케이스 기본 팬을 떼면 남겨 쓸 개수만 넣어 주세요(0이면 전부 뗌). ` : '') + (sysN ? `견적에 담은 시스템팬 ${sysN}개는 자동으로 들어가니, '그 외 추가 팬'에는 견적에 없는 팬만 넣어 주세요.` : `시스템팬을 견적에 담으면 자동으로 셉니다. 견적에 없는 팬은 '추가 팬'에 넣어 주세요.`) }),
+    box.append(el('div', { class: 'hint', text: (caseFans ? `팬갈이로 케이스 기본 팬을 떼면 남겨 쓸 개수만 넣어 주세요(0이면 전부 뗌).\n` : '') + (sysN ? `견적에 담은 시스템팬 ${sysN}개는 자동으로 들어가니, '그 외 추가 팬'에는 견적에 없는 팬만 넣어 주세요.` : `시스템팬을 견적에 담으면 자동으로 셉니다. 견적에 없는 팬은 '추가 팬'에 넣어 주세요.`) }),
       el('div', { class: 'hint', text: '팬 미포함 수랭 쿨러는 라디에이터 크기만큼 팬을 단 기준(360 → 3개)으로 셉니다.' }));
     return box;
   }
 
-  function renderCompat() {
-    const res = PCC.checkBuild(checkRows(), { psu: build.psu });
-    const box = el('div', { class: 'sum compat' }, el('div', { class: 'sec', style: 'margin-top:0', text: '호환성 검사' }));
+  function renderCompat(res) {
+    const box = el('div', { class: 'sum compat' }, el('div', { class: 'sec', text: '호환성 검사' }));
     if (!res.length) { box.append(el('div', { class: 'hint', text: '검사할 수 있는 부품 조합이 아직 없습니다. (CPU·메인보드·케이스·파워 등을 담으면 검사합니다)' })); return box; }
     // 12/24: 제목 끝 '(상단)'과 설명 앞 '상단: '이 겹치면 '360mm 수랭 (상단): …'으로 합쳐 표시 (내보내기와 같은 정리)
     const tidy = x => { const m = String(x.title).match(/^(.+?):\s(.*)\s\(([^()·,]+)\)$/); return m && x.detail && x.detail.startsWith(m[3] + ': ') ? { ...x, title: `${m[1]} (${m[3]}): ${m[2]}`, detail: x.detail.slice(m[3].length + 2) } : x; };
@@ -6608,7 +7035,7 @@ const PCC = (() => {
       ok.forEach(x => det.append(item(x)));
       box.append(det);
     }
-    box.append(el('div', { class: 'hint', style: 'margin-top:6px', text: '시트의 스펙으로 확인한 결과입니다.' }));
+    box.append(el('div', { class: 'hint mt6', text: '시트의 스펙으로 확인한 결과입니다.' }));
     return box;
   }
 
@@ -6630,7 +7057,14 @@ const PCC = (() => {
     const box = el('span', { class: 'wonbox' }, i);
     let composing = false, enterWait = false, closed = false;
     const showPrev = () => { const v = i.value; prev.textContent = /[억만천]/.test(v) && parseWon(v) ? '= ' + parseWon(v).toLocaleString('ko-KR') + '원' : ''; };
-    const commit = () => { if (closed) return; closed = true; setTimeout(() => onCommit && onCommit(i.value, parseWon(i.value)), 0); };
+    const commit = () => {
+      if (closed) return;
+      if (i.value.trim() === String(value).trim()) {   // 12/25: 값이 그대로면 저장·다시 그리기를 하지 않음 (누르던 다른 버튼이 씹히지 않게)
+        if (focus) { closed = true; if (onCancel) onCancel(); } else i.blur();
+        return;
+      }
+      closed = true; setTimeout(() => onCommit && onCommit(i.value, parseWon(i.value)), 0);
+    };
     i.addEventListener('compositionstart', () => { composing = true; });
     i.addEventListener('compositionend', () => { composing = false; showPrev(); if (enterWait) { enterWait = false; commit(); } });
     i.addEventListener('input', showPrev);
@@ -6655,9 +7089,10 @@ const PCC = (() => {
     const missing = build.rows.filter(r => rowPrice(r) == null).length;
     const n = parseWon;
     const sale = n(build.sale), disc = n(build.discount), real = Math.max(0, sale - disc);
-    const box = el('div', { class: 'sum' });
-    const money = (key) => wonInput({ placeholder: key === 'discount' ? '예: 10만' : (total ? `예: ${Math.max(1, Math.round(total / 10000))}만` : '예: 150만'),   // 12/24: 판매가 예시는 지금 견적 총합 근처로 value: build[key] ? n(build[key]).toLocaleString('ko-KR') : '',   // 1.1.31: '493만'처럼 한글 단위도
-      onCommit: (raw, v) => { build[key] = String(v); saveBuild(); render(); }, onCancel: () => render() });
+    const box = el('div', { class: 'sum totals' });
+    const money = (key) => wonInput({ placeholder: key === 'discount' ? '예: 10만' : (total ? `예: ${Math.max(1, Math.round(total / 10000))}만` : '예: 150만'),   // 12/24: 판매가 예시는 지금 견적 총합 근처로
+      value: n(build[key]) ? n(build[key]).toLocaleString('ko-KR') : '',   // 1.1.31: '493만'처럼 한글 단위도
+      onCommit: (raw, v) => { build[key] = v ? String(v) : ''; saveBuild(); render(); }, onCancel: () => render() });
     // 1.2.2: 조립비를 켜고 꺼도 줄 수·굵기가 바뀌지 않게 — 부품 합계 / 조립비 / OS 설치 / 총합 네 줄 고정, 끈 항목은 흐리게
     box.append(el('div', { class: 'line' }, el('span', { text: '부품 합계' }), el('span', { text: won(parts) })));
     // 조립비: 쿨러 종류로 자동 (싱글공랭·듀얼공랭·수랭), 금액은 눌러서 직접 바꿀 수 있음
@@ -6665,7 +7100,7 @@ const PCC = (() => {
     const asmChk = el('input', { type: 'checkbox' }); asmChk.checked = !!asm;
     asmChk.addEventListener('change', () => { build.asm = asmChk.checked; GM_setValue('pcc_asm_default', asmChk.checked); saveBuild(); render(); });
     const feeIn = wonInput({ value: asmV.fee.toLocaleString('ko-KR'), title: '눌러서 금액 바꾸기 (비우면 기본 금액)',
-      onCommit: (raw, v) => { build.asmCustom = !v || v === asmV.base ? null : v; saveBuild(); render(); }, onCancel: () => render() });
+      onCommit: (raw, v) => { build.asmCustom = !/\d/.test(raw) || v === asmV.base ? null : v; saveBuild(); render(); }, onCancel: () => render() });
     if (!asm) { feeIn.input.disabled = true; feeIn.classList.add('off'); }
     box.append(el('div', { class: 'line' + (asm ? '' : ' off') }, el('label', { class: 'asm' }, asmChk, ' ' + asmV.label), feeIn));
     const osChk = el('input', { type: 'checkbox' }); osChk.checked = !!build.asmOs; osChk.disabled = !asm;
@@ -6700,7 +7135,7 @@ const PCC = (() => {
   function renderDetail(it) {
     // 1.1.31: 순서 — 분류·제품명 → 가격 → 점수 → 핵심 버튼(견적에 담기·비교에 담기). 이미지·복사·공유는 오른쪽 위 작은 버튼
     const d = el('div', { class: 'detail' },
-      el('div', { class: 'btnrow dtop', style: 'justify-content:space-between;align-items:center' },
+      el('div', { class: 'btnrow dtop jsb aic' },
         el('button', { class: 'back', 'data-act': 'back', text: '← 돌아가기' }),
         // 1.2.2: 이미지 저장·복사·링크 공유를 '내보내기 ▾' 하나로 (누르면 바로 아래 펼침)
         el('span', { class: 'dsub expmenu' }, (() => {
@@ -6709,15 +7144,15 @@ const PCC = (() => {
           menu.append(item('이미지 저장', '이 부품의 전체 스펙을 이미지 파일로 저장', () => partSpecImage(it, 'save')),
             (window.ClipboardItem && navigator.clipboard && navigator.clipboard.write && !isTouch) ? item('이미지 복사', '이 부품의 전체 스펙 이미지를 클립보드에 복사', () => partSpecImage(it, 'copy')) : '',
             item('링크 공유', '만료 없는 부품 상세 스펙 링크', () => partLink(it)));
-          const btn = el('button', { class: 'btn ghost xs', text: '내보내기 ▾', title: '이미지 저장·복사, 링크 공유' });
+          const btn = el('button', { class: 'btn ghost xs', title: '이미지 저장·복사, 링크 공유' }, '내보내기', el('span', { class: 'caret', text: '▾' }));
           const away = e => { if (!e.composedPath().includes(wrap)) { menu.hidden = true; document.removeEventListener('pointerdown', away, true); } };
           btn.addEventListener('click', e => { e.stopPropagation(); menu.hidden = !menu.hidden; if (!menu.hidden) document.addEventListener('pointerdown', away, true); });
           const wrap = el('span', { style: 'position:relative;display:inline-block' }, btn, menu);
           return wrap; })())),
       el('div', {}, el('span', { class: 'cat', text: it.cat })), el('h2', { text: it.name }));
-    const mainBtns = el('div', { class: 'btnrow dmain' },
+    const mainBtns = state.pwMode ? el('div', { class: 'btnrow dmain' }, pwBtn(it, true)) : el('div', { class: 'btnrow dmain' },
       el('button', { class: 'btn', text: '견적에 담기', onclick: () => addToBuild(it) }),
-      el('button', { class: 'btn ghost', text: inPartCmp(it) ? '비교에서 빼기' : '비교에 담기', onclick: e => { togglePartCmp(it); e.target.textContent = inPartCmp(it) ? '비교에서 빼기' : '비교에 담기'; showToast(inPartCmp(it) ? `부품 비교에 담았습니다 (${loadPartCmp().length}개)` : '부품 비교에서 뺐습니다.', 1500); } }));
+      state.cmpMode ? cmpBtn(it, true) : el('button', { class: 'btn ghost', text: inPartCmp(it) ? '비교에서 빼기' : '비교에 담기', onclick: e => { togglePartCmp(it); e.target.textContent = inPartCmp(it) ? '비교에서 빼기' : '비교에 담기'; showToast(inPartCmp(it) ? `부품 비교에 담았습니다 (${loadPartCmp().length}개)` : '부품 비교에서 뺐습니다.', 1500); } }));
     const onePrice = it.cat !== 'RAM' && it.prices.length === 1;
     // 1.1.31: '다나와 최저가'를 누르면 다나와로 (링크가 없으면 다나와 검색)
     const dnUrl = /^https:\/\//.test(it.link) ? it.link : 'https://search.danawa.com/dsearch.php?query=' + encodeURIComponent(it.name);
@@ -6742,7 +7177,7 @@ const PCC = (() => {
         oc.append(el('a', { class: 'samefrom', href: 'https://search.danawa.com/dsearch.php?query=' + encodeURIComponent(it.name + ' ' + p.opt), target: '_blank', rel: 'noopener noreferrer', text: '다나와 검색' }));
         t.append(el('tr', { style: want && want === String(p.opt).replace(/\s/g, '').toUpperCase() ? 'background:rgba(255,200,0,.12)' : null }, oc, pc, sc));
       });
-      d.append(t, el('div', { class: 'hint', style: 'padding:6px 0', text: PCC.isPkg(it) ? '1세트 기준 가격입니다. (용량 옆 괄호가 세트 구성)' : '1개 기준 가격입니다.' }), PCC.isPkg(it) ? pkgNote() : '');
+      d.append(t, el('div', { class: 'hint py6', text: PCC.isPkg(it) ? '1세트 기준 가격입니다. (용량 옆 괄호가 세트 구성)' : '1개 기준 가격입니다.' }), PCC.isPkg(it) ? pkgNote() : '');
     } else {
       const t = el('table', { class: 'prices' });
       it.prices.forEach(p => t.append(el('tr', {}, el('th', { text: p.opt || (it.prices.length === 1 ? '가격' : optLabel(it.cat)) }), el('td', { class: 'num', text: won(p.price) }))));
@@ -6764,7 +7199,7 @@ const PCC = (() => {
     //   설명은 기본 접힘(항목을 누르면 그 항목만, 오른쪽 위 '설명 모두 보기'로 한꺼번에), '없음'은 옅은 회색
     { const groups = evals.map(([k, v]) => {
         const kind = k === '가점 요소' ? '가점' : k === '감점 요소' ? '감점' : '';
-        let items = kind ? PCC.explainItems(db, it, kind) : [];
+        let items = PCC.explainItems(db, it, kind || '이슈');
         if (!items.length) items = String(v || '').split(',').map(t => t.trim()).filter(t => t && !/^(없음|-)$/.test(t)).map(t => ({ t, d: '' }));
         return { k, cls: kind === '가점' ? 'plus' : kind === '감점' ? 'minus' : 'issue', mark: kind === '가점' ? '+' : kind === '감점' ? '−' : '!', items };
       });
@@ -6780,7 +7215,7 @@ const PCC = (() => {
         if (!g.items.length) box.append(el('div', { class: 'evnone', text: '없음' }));
         g.items.forEach(x => {
           const b = el('div', { class: 'evb ' + g.cls + (x.d ? ' hasd' : '') + (x.d && state.evalOpen ? ' open' : '') },
-            el('div', { class: 'evt' }, el('span', { class: 'evm', text: g.mark }), x.t, x.d ? el('span', { class: 'evc' }, el('span', { class: 'evo', text: '설명' }), el('span', { class: 'evx', text: '접기' }), el('i', { text: '▾' })) : null),   // 12/24: 펼침 표시를 '설명 ▾' 알약 버튼으로(잘 안 보이던 작은 ▾ 대체)
+            el('div', { class: 'evt' }, el('span', { class: 'evm', text: g.mark }), x.t, x.d ? el('span', { class: 'evc' }, el('span', { class: 'evo', text: '설명' }), el('span', { class: 'evx', text: '접기' }), (() => { const i = el('i'); setHTML(i, '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6l4 4 4-4"/></svg>'); return i; })()) : null),   // 12/24: 펼침 표시를 '설명 ▾' 알약 버튼으로(잘 안 보이던 작은 ▾ 대체)
             x.d ? el('div', { class: 'evd', text: x.d }) : null);
           if (x.d) { b.title = '눌러서 설명 보기/접기'; b.addEventListener('click', () => b.classList.toggle('open')); blocks.push(b); }
           box.append(b);
@@ -6792,11 +7227,11 @@ const PCC = (() => {
     // 스펙: 견적 공유 '전체 항목'과 같은 정리본 (시트 원래 칸 + 새 정보를 주는 검색용 항목만, 합친 칸은 나눈 항목으로). 검색 조건은 그대로 모든 항목 사용 (1.1.21~)
     const specRows = PCC.specPairsFor(it, {}, true).slice(3);
     if (specRows.length) {
-      d.append(el('div', { class: 'sec', text: '스펙' })); const t = el('table', {});
+      d.append(el('div', { class: 'sec', text: '스펙' })); const t = el('table', { class: 'spect' });
       specRows.forEach(([k, v]) => t.append(el('tr', {}, el('th', { text: k }), el('td', { style: slotStyle(k), text: slotLines(k, v) || '-' }))));
       d.append(t);
     }
-    if (it.cat === 'RAM' && spec(it, '다이')) d.append(el('div', { class: 'hint', style: 'padding:6px 0', text: '다이 정보는 유통사·제조사 공지나 수율을 보고 판단한 값이라 실제 제품과 다를 수 있습니다.' }));
+    if (it.cat === 'RAM' && spec(it, '다이')) d.append(el('div', { class: 'hint py6', text: '다이 정보는 유통사·제조사 공지나 수율을 보고 판단한 값이라 실제 제품과 다를 수 있습니다.' }));
     const capQ = it.cat === 'RAM' ? capFilter() : '';
     if (capQ) d.append(el('a', { class: 'link', href: 'https://search.danawa.com/dsearch.php?query=' + encodeURIComponent(it.name + ' ' + capQ), target: '_blank', rel: 'noopener noreferrer', text: `다나와에서 ${capQ} 검색` }));
     else if (/^https:\/\//.test(it.link)) d.append(el('a', { class: 'link', href: it.link, target: '_blank', rel: 'noopener noreferrer', text: '다나와에서 보기' }));
@@ -6823,7 +7258,7 @@ const PCC = (() => {
     Object.assign(toast.style, { left: 'auto', top: 'auto', right: '24px', bottom: '24px', transform: 'none' });   // 1.1.31: 알림은 오른쪽 아래 (탭을 가리지 않게)
     const hb = root.querySelector('header .hbtns'), st = hb && hb.querySelector('[data-act=settings]');
     if (st) { hb.insertBefore(el('button', { 'data-act': 'sheet', title: '원본 구글 시트 열기 (사본 만들기)', text: '원본 시트' }), st); st.remove(); }   // 설정(화면 버튼·위치·꾸미기·단축키·그리즈포크 업데이트)은 웹 버전에 해당 없음   // 웹 버전: 넓은 화면에서는 가운데에 넓게, 열자마자 계산기 화면
-    root.append(el('style', { text: '@media (min-width: 900px) { .panel { width: 860px; right: calc((100vw - 860px) / 2); box-shadow: 0 0 24px rgba(0,0,0,.18); } .panel.wide { width: min(980px, 100vw); right: max(0px, calc((100vw - 980px) / 2)); } }' }));   // 1.1.30: 넓은 화면(비교표)이 창 왼쪽 밖으로 밀리던 것
+    root.append(el('style', { text: '.panel.web, .panel.web.wide { width: 100vw; right: 0; box-shadow: none; }' }));   // 12/24: 웹 버전은 어느 폭에서든 화면을 꽉 채움 (예전 900~1079px의 860px 고정 → 폴드8 펼침 양옆 빈칸)   // 1.1.30: 넓은 화면(비교표)이 창 왼쪽 밖으로 밀리던 것
     openPanel();
   }
   applyFab();
