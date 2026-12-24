@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기 (베타)
 // @namespace    https://github.com/PC-CAL/PC-PARTS-DATA/beta
-// @version      1.3.0.14
+// @version      1.3.0.15
 // @updateURL    https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @downloadURL  https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
@@ -358,7 +358,7 @@ const PCC = (() => {
     // 1.2.0: '감점 설명' 탭 → (분류|구분|문구) 설명 지도. 제품명이 적힌 줄이 우선, 빈칸이면 그 분류 전체
     const explain = new Map();
     if (raw['감점 설명']) for (const r of parseCsv(raw['감점 설명']).slice(2)) {
-      const cat = norm(r[0]), term = norm(r[1]), text = norm(r[2]), only = norm(r[3]), kind = norm(r[4]) === '가점' ? '가점' : '감점';
+      const cat = norm(r[0]), term = norm(r[1]), text = norm(r[2]), only = norm(r[3]), kind = norm(r[4]) === '가점' ? '가점' : norm(r[4]) === '이슈' ? '이슈' : '감점';   // 12/24: '이슈' 구분 추가
       if (!cat || !term || !text) continue;
       explain.set(cat + '|' + kind + '|' + term + (only ? '|' + only : ''), text);
     }
@@ -1166,12 +1166,13 @@ const PCC = (() => {
 
   // 1.2.0: 가점·감점 항목 설명 — [{t: 문구, d: 설명}] (설명이 없거나 문구와 같으면 d는 빈칸)
   function explainItems(db, it, kind) {
-    const v = String((kind === '가점' ? it.plus : it.minus) || '');
+    const v = String((kind === '가점' ? it.plus : kind === '이슈' ? it.issue : it.minus) || '');   // 12/24: '이슈'도 — 따로 쓴 설명이 없으면 같은 문구의 감점 설명을 씀
     if (!v || /^\s*(없음|-)\s*$/.test(v)) return [];
     const ex = (db && db.explain) || new Map();
     return v.split(',').map(t => t.trim()).filter(t => t && !/^(없음|-)$/.test(t)).map(t => {
       const t0 = t.replace(/\s*\(\d{3}mm\)/, '');   // 1.2.2: 'E-ATX(277mm) 보드로…' 설명이 없으면 'E-ATX 보드로…' 설명
-      const d = ex.get(it.cat + '|' + kind + '|' + t + '|' + it.name) || ex.get(it.cat + '|' + kind + '|' + t) || ex.get(it.cat + '|' + kind + '|' + t0) || '';
+      const look = k => ex.get(it.cat + '|' + k + '|' + t + '|' + it.name) || ex.get(it.cat + '|' + k + '|' + t) || ex.get(it.cat + '|' + k + '|' + t0) || '';
+      const d = look(kind) || (kind === '이슈' ? look('감점') : '');
       return { t, d: d && d !== t ? d : '' };
     });
   }
@@ -3942,8 +3943,7 @@ const PCC = (() => {
     };
     line('+', 'plus', '가점', withCTail(it, PCC.explainItems(db, it, '가점')));
     line('−', 'minus', '감점', PCC.explainItems(db, it, '감점'));
-    const iss = String(it.issue || '').split(',').map(t => t.trim()).filter(t => t && !/^(없음|-)$/.test(t));
-    line('!', 'iss', '이슈', iss.map(t => ({ t, d: '' })));
+    line('!', 'iss', '이슈', PCC.explainItems(db, it, '이슈'));
     return box.children.length ? box : null;
   }
   // 1.2.0: 추천 2·0점 부품 경고 줄 — '⚠ 기준 문구 · 이유: 감점 요소 앞 1~2개' (4점은 표시 안 함)
@@ -6971,7 +6971,7 @@ const PCC = (() => {
     //   설명은 기본 접힘(항목을 누르면 그 항목만, 오른쪽 위 '설명 모두 보기'로 한꺼번에), '없음'은 옅은 회색
     { const groups = evals.map(([k, v]) => {
         const kind = k === '가점 요소' ? '가점' : k === '감점 요소' ? '감점' : '';
-        let items = kind ? PCC.explainItems(db, it, kind) : [];
+        let items = PCC.explainItems(db, it, kind || '이슈');
         if (!items.length) items = String(v || '').split(',').map(t => t.trim()).filter(t => t && !/^(없음|-)$/.test(t)).map(t => ({ t, d: '' }));
         return { k, cls: kind === '가점' ? 'plus' : kind === '감점' ? 'minus' : 'issue', mark: kind === '가점' ? '+' : kind === '감점' ? '−' : '!', items };
       });
