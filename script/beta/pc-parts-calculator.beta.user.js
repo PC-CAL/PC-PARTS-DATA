@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기 (베타)
 // @namespace    https://github.com/PC-CAL/PC-PARTS-DATA/beta
-// @version      1.3.0.15
+// @version      1.3.0.16
 // @updateURL    https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @downloadURL  https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
@@ -541,7 +541,9 @@ const PCC = (() => {
 
   const VENDORS = /(?<![가-힣A-Za-z])(피씨디렉트|제이씨현|대원씨티에스|이엠텍|인텍앤컴퍼니|아이보라|코잇|디앤디컴|에즈윈|웨이코스|STCOM|서린|파인인포|아스크텍|도우정보|명인일렉트로닉스)(?![가-힣A-Za-z])/gi;
   function parseLine(line) {
-    const rawLine = norm(line);
+    // 12/25: '1테라'·'2T' → TB, '500기가' → GB, 붙여 쓴 삼성 SSD('990PRO') → '990 PRO'
+    const rawLine = norm(line).replace(/(?<![\d.])([1248])\s*테라(?:\s*바이트)?/g, '$1TB').replace(/(?<![\d.a-z])([1248])T(?![a-z0-9가-힣])/gi, '$1TB')
+      .replace(/(?<![\d.])(8|16|24|32|48|64|96|128|250|256|500|512)\s*기가(?!\s*바이트)/g, '$1GB').replace(/(?<![a-z0-9])(8[67]0|9[6789]0|9100)(pro|evo)(?![a-z])/gi, '$1 $2');
     let cat = '', hinted = false;
     const lab = rawLine.match(LABEL);
     if (lab) {   // "파워 : …"처럼 앞에 부품 종류가 적혀 있으면 그걸 우선
@@ -1060,17 +1062,19 @@ const PCC = (() => {
     if (opt.caseKeep != null && opt.caseKeepFor === cs.name) return Math.max(0, Math.min(all, Math.round(Number(opt.caseKeep) || 0)));
     return opt.noCaseFans ? 0 : all;
   }
+  // 짧은 그래픽카드 이름 (RTX 5060 Ti)
+  const gpuTag = it => ((it.name.match(/(RTX|GTX|RX|ARC)\s*[A-Z]?\d{3,4}(\s*(Ti|XTX|XT|SUPER|GRE)\b)*/i) || [])[0] || it.name).trim();
   function psuCalc(rows, opt) {
     opt = opt || {};
     const one = cat => rows.find(r => r.it && r.it.cat === cat);
-    const cpuR = one('CPU'), gpuR = one('그래픽카드'), mbR = one('메인보드'), coolR = one('CPU쿨러'), caseR = one('케이스'), ramR = one('RAM');
+    const cpuR = one('CPU'), gpuRs = rows.filter(r => r.it && r.it.cat === '그래픽카드'), gpuR = mainGpu(rows), gpuN = gpuRs.reduce((a, r) => a + (r.count || 1), 0), mbR = one('메인보드'), coolR = one('CPU쿨러'), caseR = one('케이스'), ramR = one('RAM');
     const parts = [];   // [이름, W, 설명]
     if (cpuR) { const w = firstW(spec(cpuR.it, '소비 전력 / 권장 전원부')); if (w) parts.push(['CPU', w, '최대 소비 전력']); }
-    if (gpuR) {
+    for (const gpuR of gpuRs) {
       const t = spec(gpuR.it, '소비 전력(최대 제한 전력)'), base = firstW(t), mx = Number((String(t).match(/\((\d+)\s*W\)/i) || [])[1]) || null;
       const useMax = !!(opt.gpuMax && mx), w = useMax ? mx : base;
       const n = gpuR.count || 1;   // 듀얼 그래픽카드면 합산
-      if (w) parts.push(['그래픽카드', w * n, (useMax ? '최대 제한 전력' : '기본 전력') + (n > 1 ? ` ${w}W × ${n}개` : '')]);
+      if (w) parts.push([gpuRs.length > 1 ? `그래픽카드 (${gpuR === mainGpu(rows) ? '주' : '보조'})` : '그래픽카드', w * n, (gpuRs.length > 1 ? gpuTag(gpuR.it) + ' · ' : '') + (useMax ? '최대 제한 전력' : '기본 전력') + (n > 1 ? ` ${w}W × ${n}개` : '')]);
     }
     if (mbR) { const c = spec(mbR.it, '칩셋') || mbR.it.name; const hi = /\b[XZ]\d{3}/i.test(c); parts.push(['메인보드', hi ? PSU_W.mbHigh : PSU_W.mbLow, hi ? 'X·Z 칩셋' : 'B·A·H 칩셋']); }
     if (ramR) {
@@ -1108,7 +1112,7 @@ const PCC = (() => {
     const size = w => PSU_SIZES.find(x => x >= w) || Math.ceil(w / 100) * 100;
     const tiers = PSU_TIERS.map(([key, label, pct]) => ({ key, label, pct, need: Math.round(load * (1 + pct / 100)), w: size(load * (1 + pct / 100)) }));
     // 권장: 그래픽카드 칩셋 제조사 공식 권장 파워를 우선 (단, '사용 가능'보다 작으면 사용 가능 용량으로)
-    const vr = gpuR && (gpuR.count || 1) === 1 ? gpuPsuRec(gpuR.it) : null;   // 제조사 권장 파워는 1개 기준이라 듀얼이면 쓰지 않음
+    const vr = gpuR && gpuN === 1 ? gpuPsuRec(gpuR.it) : null;   // 제조사 권장 파워는 1개 기준이라 듀얼이면 쓰지 않음
     if (vr) {
       const w = Math.max(vr.w, tiers[0].w);
       Object.assign(tiers[1], { w, need: w, vendor: vr, raised: w > vr.w });
@@ -1157,9 +1161,19 @@ const PCC = (() => {
     return pw >= sw.need ? 'sweet' : pw >= rc.need ? 'rec' : pw >= mn.need ? 'min' : 'low';
   }
 
+  // 12/25: 서로 다른 그래픽카드 2종 — 성능 점수가 높은 쪽이 '주', 나머지는 '보조' (점수·판정은 주만, 가격·전력·호환 검사는 모두)
+  function mainGpu(rows) {
+    return rows.filter(r => r.it && r.it.cat === '그래픽카드').reduce((a, r) => (!a || (scoreNum(r.it.perf) ?? -1) > (scoreNum(a.it.perf) ?? -1) ? r : a), null);
+  }
+  const noSubGpu = rows => { const g = mainGpu(rows); return rows.filter(r => !r.it || r.it.cat !== '그래픽카드' || r === g); };
+  // 그래픽카드를 꽂을 수 있는 슬롯: x16 모양 + 우측이 뚫린 짧은 슬롯. '4.0 x16(@4) [7]' → { gen: 4, lanes: 4, pos: 7 }
+  function gpuSlots(mb) {
+    return [...String(mb ? spec(mb, 'PCIe 슬롯') : '').matchAll(/(\d)\.0\s*x(\d+)((?:\([^)]*\))*)\s*(?:\[(\d+)\])?/g)]
+      .filter(m => m[2] === '16' || /뚫/.test(m[3])).map(m => ({ gen: Number(m[1]), lanes: Number((m[3].match(/@(\d+)/) || [])[1] || m[2]), pos: Number(m[4]) || 0 }));
+  }
   function averageScores(rows) {
     // 시트 계산기와 같이 케이스는 빼고(점수 없음) 나머지 부품의 평균
-    const rs = rows.filter(r => r.it && r.it.cat !== '케이스');
+    const rs = noSubGpu(rows).filter(r => r.it && r.it.cat !== '케이스');
     const avg = key => { const v = rs.map(r => scoreNum(r.it[key])).filter(x => x !== null); return v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length * 100) / 100 : null; };
     return { perf: avg('perf'), rec: avg('rec'), n: rs.length };
   }
@@ -1187,7 +1201,7 @@ const PCC = (() => {
   };
   const CAT_SHORT = { 'RAM': '램', '파워서플라이': '파워', 'CPU쿨러': '쿨러' };
   function buildVerdict(rows) {
-    const rs = rows.filter(r => r.it && r.it.cat !== '케이스').map(r => ({ it: r.it, v: scoreNum(r.it.rec) })).filter(x => x.v !== null);
+    const rs = noSubGpu(rows).filter(r => r.it && r.it.cat !== '케이스').map(r => ({ it: r.it, v: scoreNum(r.it.rec) })).filter(x => x.v !== null);
     if (!rs.length) return null;
     const avg = averageScores(rows).rec;
     const n = k => rs.filter(x => x.v === k).length, n0 = n(0), n2 = n(2), n4 = n(4);
@@ -1444,9 +1458,11 @@ const PCC = (() => {
     const R = [];
     const add = (level, title, detail) => R.push({ level, title, detail: detail || '' });
     const one = cat => (rows.find(r => r.it && r.it.cat === cat) || {}).it;
-    const cpu = one('CPU'), mb = one('메인보드'), gpu = one('그래픽카드'), psu = one('파워서플라이'), cs = one('케이스'), cool = one('CPU쿨러');
+    const cpu = one('CPU'), mb = one('메인보드'), gpu = (mainGpu(rows) || {}).it, psu = one('파워서플라이'), cs = one('케이스'), cool = one('CPU쿨러');
     const ramRows = rows.filter(r => r.it && r.it.cat === 'RAM'), ramRow = ramRows[0], ram = ramRow && ramRow.it;   // 1.1.30: 램이 여러 줄이면 개수는 합쳐서, 규격·속도는 줄마다
     const ssds = rows.filter(r => r.it && r.it.cat === 'SSD').map(r => r.it);
+    // 12/25: 그래픽카드 여러 장 — 주 카드부터 한 장씩 펼친 목록
+    const gpuRows = rows.filter(r => r.it && r.it.cat === '그래픽카드'), gpus = gpuRows.slice().sort((a, b) => (b.it === gpu) - (a.it === gpu)).flatMap(r => Array(r.count || 1).fill(r.it));
 
     // CPU ↔ 메인보드 소켓
     if (cpu && mb) {
@@ -1575,6 +1591,28 @@ const PCC = (() => {
         }
       }
     }
+    // 12/25: 보조 그래픽카드 길이 + 그래픽카드 2장 슬롯 (슬롯 한 칸 = 20.32mm)
+    if (cs && gpus.length > 1) {
+      const max = mm(spec(cs, '그래픽카드 최대 길이')) || mm(spec(cs, '그래픽카드'));
+      for (const g of new Set(gpus.filter(x => x !== gpu))) { const len = mm(spec(g, '가로 길이')); if (len && max && len > max) add('bad', '보조 그래픽카드가 케이스에 안 들어감', `${gpuTag(g)} ${len}mm, 케이스 최대 ${max}mm`); }
+    }
+    if (mb && gpus.length > 1) {
+      const slots = gpuSlots(mb);
+      if (slots.length && gpus.length > slots.length) add('bad', '그래픽카드를 꽂을 슬롯이 부족함', `그래픽카드 ${gpus.length}개, 메인보드에 그래픽카드를 꽂을 수 있는 슬롯 ${slots.length}개`);
+      else if (slots.length && gpus.length === 2) {
+        const bw = x => 2 ** x.gen * x.lanes, first = slots.reduce((a, x) => (bw(x) > bw(a) ? x : a)), U = 20.32;
+        const t1 = mm(spec(gpus[0], '두께')) || 0, t2 = mm(spec(gpus[1], '두께')) || 0;
+        const rest = slots.filter(x => x !== first), fit = rest.filter(x => !x.pos || !first.pos || (x.pos > first.pos ? (x.pos - first.pos) * U >= t1 : (first.pos - x.pos) * U >= t2));
+        const at = (fit.length ? fit : rest).reduce((a, x) => (bw(x) > bw(a) ? x : a)), where = at.pos ? `${at.pos}번 슬롯` : '두 번째 슬롯';
+        if (!fit.length) add('warn', '그래픽카드 2장의 간격이 부족함', `주 그래픽카드 두께 ${t1}mm가 ${where}을 가려, 보조 그래픽카드를 꽂으려면 라이저 케이블 등이 필요할 수 있습니다.`);
+        else {
+          const cn = cs && !/^\s*수직/.test(spec(cs, 'PCIe 슬롯')) ? Number((String(spec(cs, 'PCIe 슬롯')).match(/^\s*(\d+)/) || [])[1] || 0) : 0, use = Math.max(1, Math.ceil(t2 / U - 0.1));
+          if (cn && at.pos && at.pos + use - 1 > cn) add('warn', '보조 그래픽카드가 케이스 슬롯 범위를 벗어남', `${where}부터 ${use}칸을 차지하는데 케이스 PCIe 슬롯은 ${cn}칸입니다. 아래쪽 파워 덮개·하단 팬과 닿을 수 있어 확인해 주세요.`);
+          const x8 = /^지원/.test(spec(mb, 'x8/x8 지원')) && at.gen === first.gen && at.lanes >= 8;
+          add('note', '그래픽카드 2장 구성', x8 ? `이 메인보드는 x8/x8을 지원해 두 장이 PCIe ${at.gen}.0 x8씩 나눠 동작합니다. (보조: ${where})` : `보조 그래픽카드는 ${where}에서 PCIe ${at.gen}.0 x${at.lanes} 속도로 동작합니다.`);
+        }
+      }
+    }
     // 케이스 ↔ 쿨러 (케이스 동봉 수랭은 이미 장착돼 있어 장착 검사 생략)
     if (cool && cs && cool.bundleOf === cs.name) add('ok', `케이스 동봉 수랭 쿨러 (미리 장착, 라디 장착 검사 생략)`);
     else if (cool) {
@@ -1699,15 +1737,35 @@ const PCC = (() => {
       if (pw && pc.ready) {
         const [mn, rc, sw] = pc.tiers, t = psuTier(pc, pw), rate = Math.round(pc.load / pw * 100);
         // 그래픽카드 칩셋 공식 권장 파워(5080 850W 등) 이상이면 빨간 경고 대신 주의 (12/7: 270K Plus + 5080 + 850W가 741W×1.15=852W로 '부족'이던 문제)
-        const gr = gpuPsuRec(gpu);
+        const gr = gpus.length > 1 ? null : gpuPsuRec(gpu);   // 공식 권장 파워는 한 장 기준
         if (t === 'low' && gr && pw >= gr.w) add('warn', '파워 용량 여유가 적음', `예상 최대 소비 ${pc.load}W, 파워 ${pw}W (부하율 약 ${rate}%) → ${gr.maker} 공식 권장(${gr.chip} ${gr.w}W${gr.est ? ' 추정' : ''})은 충족하지만, CPU와 그래픽카드를 동시에 최대로 쓰면 여유가 적습니다. 권장 ${rc.w}W`);
         else if (t === 'low') add('bad', '파워 용량 부족', `예상 최대 소비 ${pc.load}W → 최소 ${mn.w}W 이상 필요 (파워 ${pw}W)`);
         else if (t === 'min') add('warn', '파워 용량 여유가 적음', `예상 최대 소비 ${pc.load}W, 파워 ${pw}W (부하율 약 ${rate}%) → 사용은 가능하지만 권장 ${rc.w}W보다 작습니다.`);
         else add('ok', `파워 용량 ${t === 'sweet' ? '충분 · 스윗스팟' : '충분'} (예상 ${pc.load}W / ${pw}W, 부하율 약 ${rate}%)`);
       }
     }
+    // 12/25: 그래픽카드 여러 장 — 전력 큰 카드부터 12V-2x6 케이블을 쓰고, 모자라면 8핀 변환 젠더로, 8핀은 모두 더해서 비교
+    if (psu && gpus.length > 1) {
+      const wOf = g => firstW(spec(g, '소비 전력(최대 제한 전력)')) || 0, p8 = psuPcie(spec(psu, 'PCIe 8핀 케이블')), h = String(spec(psu, '12V-2x6 케이블') || '');
+      const none = /없음|별매/.test(h), hw = Number((h.match(/(\d{3})\s*W/) || [])[1] || 0), cnt = none ? 0 : Number((h.match(/(\d+)\s*개/) || [])[1] || 0), known = none || cnt > 0;
+      let left = cnt, need = 0; const adapt = [], weakH = [], how = [];
+      for (const g of gpus.slice().sort((a, b) => wOf(b) - wOf(a))) {
+        const port = spec(g, '전원 포트'), w = wOf(g), n8 = Number((port.match(/8핀\s*(\d+)\s*개/) || [])[1] || 0), nh = /12V-2x6|12VHPWR/i.test(port) ? Number((port.match(/12V[^,]*?(\d+)\s*개/) || [])[1] || 1) : 0;
+        if (nh) {
+          if (!known || left >= nh) { left -= nh; if (hw && hw * nh < w) weakH.push(`${gpuTag(g)} ${w}W`); how.push(`${gpuTag(g)}: 12V-2x6 ${nh}개`); }
+          else { const k = Math.max(2, Math.ceil(w / 150)); need += k; adapt.push(gpuTag(g)); how.push(`${gpuTag(g)}: 변환 젠더(8핀 ${k}개)`); }
+        } else if (n8) { need += n8; how.push(`${gpuTag(g)}: 8핀 ${n8}개`); }
+      }
+      const det = how.join(' / ') + ` · 파워 12V-2x6 ${known ? cnt + '개' : '정보 미상'}, 8핀 ${p8.known ? p8.n + '개' : '정보 미상'}`;
+      if (p8.known && need > p8.n) add('bad', `그래픽카드 ${gpus.length}장 전원 케이블 부족`, det);
+      else if (weakH.length) add('warn', '12V-2x6 케이블 용량이 그래픽카드보다 낮음', `케이블 ${hw}W, ${weakH.join(', ')} · ${det}`);
+      else if (adapt.length) add('warn', `12V-2x6 케이블이 모자라 ${adapt.join(', ')}은(는) 변환 젠더 사용`, det);
+      else if (!known || (need && !p8.known)) add('note', '그래픽카드 전원 케이블 정보 미상', det);
+      else if (need && p8.n - p8.y < need) add('note', `그래픽카드 ${gpus.length}장 전원 연결 가능 (Y자 케이블 사용)`, det);
+      else add('ok', `그래픽카드 ${gpus.length}장 전원 연결 가능 (${how.join(' / ')})`);
+    }
     // 파워 케이블: 그래픽카드 전원
-    if (psu && gpu) {
+    else if (psu && gpu) {
       const port = spec(gpu, '전원 포트'), gw = firstW(spec(gpu, '소비 전력(최대 제한 전력)')) || 0;
       const p8 = psuPcie(spec(psu, 'PCIe 8핀 케이블')), h = spec(psu, '12V-2x6 케이블');
       const need8 = Number((port.match(/8핀\s*(\d+)\s*개/) || [])[1] || 0);
@@ -2798,7 +2856,7 @@ const PCC = (() => {
     for (let i = 0; i < 5; i++) { s = A[n % 62] + s; n = Math.floor(n / 62); }
     return s + A[h2 % 62];
   }
-  return { explainItems, buildVerdict, VERDICT, REC_GUIDE, recGuideOf, fanCount, fanUnits, fanBundles, fanUni, fanSize, caseFanSlots, caseFanPlaces, fanPosSplit, radInfo, FAN_POS, compareRows, partId, specPairsFor, ramCapText, SPEC_KEYS, BIOS_MARK, SHEET_ID, SUMMARY_TAB, PARTS, GPU_CHIP_ORDER, gpuChipRank, pkgSticks, sticksFor, FIELD_META, rankOf, ramCapView, coolerSocketOk, m2Heatsinks, laneClass, chipRank, LANE_ORDER, askSpec, averageScores, checkBuild, psuCalc, caseKeepOf, psuTier, psuWatt, gpuPsuRec, PSU_W, mbForm, isPkg, ramPack, PKG_STICKS, cpuSocket, radFits, psuEps, psuPcie, fetchAll, buildDb, search, parseCsv, num, matchText, matchLine, parseLine, looksLikePart, wordsToText };
+  return { mainGpu, gpuSlots, gpuTag, explainItems, buildVerdict, VERDICT, REC_GUIDE, recGuideOf, fanCount, fanUnits, fanBundles, fanUni, fanSize, caseFanSlots, caseFanPlaces, fanPosSplit, radInfo, FAN_POS, compareRows, partId, specPairsFor, ramCapText, SPEC_KEYS, BIOS_MARK, SHEET_ID, SUMMARY_TAB, PARTS, GPU_CHIP_ORDER, gpuChipRank, pkgSticks, sticksFor, FIELD_META, rankOf, ramCapView, coolerSocketOk, m2Heatsinks, laneClass, chipRank, LANE_ORDER, askSpec, averageScores, checkBuild, psuCalc, caseKeepOf, psuTier, psuWatt, gpuPsuRec, PSU_W, mbForm, isPkg, ramPack, PKG_STICKS, cpuSocket, radFits, psuEps, psuPcie, fetchAll, buildDb, search, parseCsv, num, matchText, matchLine, parseLine, looksLikePart, wordsToText };
 })();
 
 // ===== 화면 =====
@@ -3637,6 +3695,14 @@ const PCC = (() => {
     .expgrid .expkey { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }   /* 이미지·링크 공유는 둘째 줄 2칸 */
     /* 12/24 비교 추가 모드 */
     .cmpbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0 0 8px; padding: 6px 8px 6px 12px; background: #eef6ea; border: 1px solid #b7cfa6; border-radius: var(--r-md); font-size: var(--fs-md); }
+    /* 12/25 파워 계산 탭: 자세히 찾기·없음 칩·파워 찾기, 그래픽카드 주/보조 표시 */
+    .pwsrow { display: flex; gap: 6px; align-items: stretch; } .pwsrow .sbox { flex: 1 1 0; min-width: 0; } .pwsrow .pwfind { flex: none; min-height: 32px; white-space: nowrap; }
+    .lackcats.pwlack { border-bottom: 0; padding: 8px 0 0; } .pwlack .hint { font-size: 12px; margin: 0 0 0 4px; }
+    .power .pwpsu { display: block; margin: 2px 0 8px; min-height: 28px; }
+    .gtag { align-self: center; font-size: var(--fs-xs); font-weight: 600; color: #375623; background: #eef6ea; border: 1px solid #b7cfa6; border-radius: var(--r-pill); padding: 0 7px; } .gtag.sub2 { color: #57606a; background: #f6f8fa; border-color: #d0d7de; }
+    .askbox .btnrow { flex-wrap: wrap; }
+    .pwpick .pwlist + .hint { margin-top: 6px; }
+    @media (max-width: 480px) { .item:has(.pwadd) { flex-wrap: wrap; row-gap: 4px; } .item:has(.pwadd) .nm { flex: 1 1 45%; } .item:has(.pwadd) .scorebox { order: 2; flex: 1 1 55%; } .item:has(.pwadd) .qadd { order: 3; align-self: center; margin-left: auto; } }
     .cmpbar .cmpt { flex: 1 1 auto; min-width: 0; font-weight: 600; color: #2d5016; }
     .cmpbar .cmpn { flex: none; margin-left: auto; }
     .catgrid .chip.lock { opacity: .4; cursor: not-allowed; }
@@ -3896,13 +3962,49 @@ const PCC = (() => {
     saveBuild(); render();
   }
   // 화면은 그대로 두고 견적에만 담기 (부품 비교·파워 계산 탭용)
-  function addQuiet(it) {
-    const one = !['RAM', 'SSD', '시스템팬'].includes(it.cat);   // CPU·보드·그래픽카드·파워·케이스·쿨러는 한 개만: 같은 종류가 있으면 바꿈
+  function addQuiet(it) { putPart(it, render); }
+  // 12/25: 그래픽카드는 여러 장 담을 수 있음 (서로 다른 2종 포함). 한도 = 메인보드에서 그래픽카드를 꽂을 수 있는 슬롯 수 (보드가 없으면 2)
+  const gpuRowsOf = () => build.rows.filter(r => r.cat === '그래픽카드' && byKey.get(r.key));
+  function gpuMax() {
+    const mb = build.rows.map(r => byKey.get(r.key)).find(x => x && x.cat === '메인보드'), n = mb ? PCC.gpuSlots(mb).length : 0;
+    return n || 2;
+  }
+  // 견적에 담기 (한 개만 담는 분류는 바꿈, 그래픽카드는 같은 제품이면 +1, 다른 제품이면 물어봄). done: 담은 뒤 할 일
+  function putPart(it, done) {
+    const fin = msg => {
+      const pf = r => { const x = byKey.get(r.key); return (x && parseFloat(x.perf)) || 0; };
+      build.rows.sort((a, b) => CAT_ORDER.indexOf(a.cat) - CAT_ORDER.indexOf(b.cat) || (a.cat === '그래픽카드' ? pf(b) - pf(a) : 0));
+      saveBuild(); showToast(msg, 1800); done();
+    };
+    if (it.cat === '그래픽카드') {
+      const g = gpuRowsOf(), tot = g.reduce((a, r) => a + (r.count || 1), 0), max = gpuMax(), same = g.find(r => r.key === keyOf(it));
+      if (same) {
+        if (tot >= max) { showToast(`이미 담은 그래픽카드입니다. (이 견적은 최대 ${max}개)`, 2200); return; }
+        same.count = (same.count || 1) + 1; fin(`같은 그래픽카드를 하나 더 담았습니다 (${same.count}개)`); return;
+      }
+      if (g.length) {
+        const swap = r => () => { const old = byKey.get(r.key); build.rows[build.rows.indexOf(r)] = makeRow(it); fin(`그래픽카드를 바꿨습니다: ${PCC.gpuTag(old)} → ${PCC.gpuTag(it)}`); };
+        askChoice('그래픽카드가 이미 있습니다', `담긴 것: ${g.map(r => byKey.get(r.key).name + ((r.count || 1) > 1 ? ' × ' + r.count : '')).join('\n')}\n새로 담을 것: ${it.name}` + (tot >= max ? `\n\n메인보드에 그래픽카드를 꽂을 슬롯이 ${max}개라 더 추가할 수 없습니다.` : ''),
+          [...g.map(r => [g.length > 1 ? `${PCC.gpuTag(byKey.get(r.key))} 대신 담기` : '바꾸기', swap(r)]), ...(tot < max ? [[`${tot + 1}번째 그래픽카드로 추가`, () => { build.rows.push(makeRow(it)); fin(`그래픽카드를 추가했습니다 (모두 ${tot + 1}개)`); }]] : [])]);
+        return;
+      }
+    }
+    const one = !['RAM', 'SSD', '시스템팬', '그래픽카드'].includes(it.cat);   // CPU·보드·파워·케이스·쿨러는 한 개만: 같은 종류가 있으면 바꿈
     const k = one ? build.rows.findIndex(r => r.cat === it.cat) : -1;
-    const row = makeRow(it);
-    if (k >= 0) build.rows[k] = row; else build.rows.push(row);
-    build.rows.sort((a, b) => CAT_ORDER.indexOf(a.cat) - CAT_ORDER.indexOf(b.cat));
-    saveBuild(); showToast(`견적에 담았습니다: ${it.name}` + (k >= 0 ? ` (기존 ${it.cat} 바꿈)` : ''), 1800); render();
+    if (k >= 0) build.rows[k] = makeRow(it); else build.rows.push(makeRow(it));
+    fin(`견적에 담았습니다: ${it.name}` + (k >= 0 ? ` (기존 ${it.cat} 바꿈)` : ''));
+  }
+  // 버튼 여러 개로 고르는 창 (취소·Esc·바깥 누르면 닫힘)
+  function askChoice(title, msg, btns) {
+    const old = root.querySelector('.notes-modal'); if (old) old.remove();
+    const close = () => { m.remove(); document.removeEventListener('keydown', key, true); };
+    const key = e => { if (e.key === 'Escape') { e.preventDefault(); close(); } };
+    const m = el('div', { class: 'notes-modal', onclick: e => { if (e.target === m) close(); } },
+      el('div', { class: 'notes-box askbox', style: 'max-width:380px' },
+        el('div', { class: 'notes-hd' }, el('b', { text: title }), el('button', { class: 'x', text: '×', title: '닫기', onclick: close })),
+        el('div', { style: 'padding:4px 0 12px;line-height:1.5;white-space:pre-line;max-height:50vh;overflow-y:auto', text: msg }),
+        el('div', { class: 'btnrow jend' }, el('button', { class: 'btn ghost sm', text: '취소', onclick: close }), btns.map(([t, fn], i) => el('button', { class: 'btn sm' + (i === btns.length - 1 ? '' : ' ghost'), text: t, onclick: () => { close(); fn(); } })))));
+    panel.append(m); document.addEventListener('keydown', key, true);
   }
   // 12/24: 케이스 가점 'NGbps Type-C 지원'에 지금 견적의 메인보드 기준 꼬리말 — 보드 헤더가 더 느리면 '(현재 조합: 10Gbps로 동작)', 헤더가 없으면 '사용 불가'
   //   점수·시트 값은 그대로, 표시할 때만 붙임. 보드가 없거나 속도가 같거나 빠르면 붙이지 않음
@@ -4006,7 +4108,29 @@ const PCC = (() => {
       lock ? el('button', { class: 'linkbtn cmpfree', title: '분류 고정을 풀고 다른 분류도 비교표에 담기', text: '다른 분류', onclick: () => { state.cmpMode.free = true; render(); } }) : null,
       el('button', { class: 'btn sm cmpn', text: `비교표 보기 (현재 ${loadPartCmp().length}개)`, onclick: () => { exitCmpMode(); state.mode = 'parts'; render(); } }));
   }
+  // ----- 12/25 파워 계산 추가 모드: 파워 계산 탭 '자세히 찾기'·'없음' 칩 → 부품 검색 탭에서 골라 담고 바로 돌아옴 -----
+  //   비교 추가 모드(state.cmpMode)와 따로 둠. 일반 검색 상태는 들어갈 때 보관, 나올 때 되돌림
+  function enterPwMode(cat, lock) {
+    if (state.cmpMode) exitCmpMode();
+    const snap = {}; CMP_SNAP.forEach(k => { snap[k] = state[k]; });
+    state.pwMode = { snap, lock: !!lock };
+    Object.assign(state, { query: '', cat: cat || '전체', filters: [], fEdit: null, fPop: false, fQ: '', sort: 'auto', minPrice: '', maxPrice: '', side: null, selected: null, mode: 'search' });
+    if (searchInput) searchInput.value = '';
+    panel.scrollTop = 0; render();
+  }
+  function exitPwMode() {
+    if (!state.pwMode) return;
+    const snap = state.pwMode.snap; state.pwMode = null;
+    Object.assign(state, snap);
+    if (searchInput) searchInput.value = state.query || '';
+  }
+  const backToPower = () => { exitPwMode(); state.selected = null; state.mode = 'power'; panel.scrollTop = 0; render(); };
+  const pwBtn = (it, big) => el('button', { class: big ? 'btn' : 'qadd cmpadd pwadd', title: '견적에 담고 파워 계산 탭으로 돌아가기', text: '+ 담고 돌아가기', onclick: e => { e.stopPropagation(); putPart(it, () => { state.pwQ = ''; backToPower(); }); } });
+  const pwBar = () => el('div', { class: 'cmpbar pwbar' },
+    el('span', { class: 'cmpt', text: `파워 계산에 담을 ${state.cat !== '전체' ? state.cat : '부품'} 선택 중 · 담으면 바로 돌아갑니다` }),
+    el('button', { class: 'btn sm cmpn', text: '파워 계산으로 돌아가기', onclick: backToPower }));
   function quickAdd(it) {
+    if (state.pwMode) return pwBtn(it);
     if (state.cmpMode) return cmpBtn(it);
     return el('button', { class: 'qadd', title: '견적에 담기 / 비교에 담기 고르기', onclick: e => {
       e.stopPropagation();
@@ -4022,6 +4146,7 @@ const PCC = (() => {
     } }, '담기', el('span', { class: 'caret', text: '▾' }));
   }
   function addToBuild(it) {
+    if (it.cat === '그래픽카드') { putPart(it, () => { state.mode = 'build'; state.selected = null; render(); }); return; }
     build.rows.push(makeRow(it));
     build.rows.sort((a, b) => CAT_ORDER.indexOf(a.cat) - CAT_ORDER.indexOf(b.cat));
     saveBuild(); state.mode = 'build'; state.selected = null; render();
@@ -5216,7 +5341,7 @@ const PCC = (() => {
     else if (t.dataset.act === 'settings') openSettings();
     else if (t.dataset.act === 'sheet') window.open('https://docs.google.com/spreadsheets/d/' + PCC.SHEET_ID + '/copy', '_blank', 'noopener');   // 사본 만들기 화면으로 (편집 권한 요청 방지)
     else if (t.dataset.act === 'back') { state.selected = null; render(); }
-    else if (t.dataset.mode) { if (state.cmpMode && t.dataset.mode !== 'search') exitCmpMode(); if (t.dataset.mode !== state.mode) panel.scrollTop = 0; state.mode = t.dataset.mode; state.selected = null; state.specView = false; state.buildSide = null; render(); }
+    else if (t.dataset.mode) { if (state.cmpMode && t.dataset.mode !== 'search') exitCmpMode(); if (state.pwMode && t.dataset.mode !== 'search') exitPwMode(); if (t.dataset.mode !== state.mode) panel.scrollTop = 0; state.mode = t.dataset.mode; state.selected = null; state.specView = false; state.buildSide = null; render(); }
     else if (t.dataset.cat) { if (state.cat !== t.dataset.cat) { state.filters = []; state.fEdit = null; state.fPop = false; } state.cat = t.dataset.cat; state.selected = null; render(); }
     else if (t.dataset.idx !== undefined) {
       const it = currentResults[Number(t.dataset.idx)];
@@ -5269,6 +5394,7 @@ const PCC = (() => {
   function render() {
     setTimeout(setHdTabs, 0);
     syncBundles();
+    if (state.pwMode && state.mode !== 'search') { const sel = state.selected; exitPwMode(); state.selected = sel; }   // 다른 길로 탭을 떠나도 추가 모드는 풀림
     root.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.mode === state.mode));
     const scriptVer = (typeof GM_info !== 'undefined' && GM_info.script && GM_info.script.version) ? `스크립트 v${GM_info.script.version}` : '';
     // 위쪽 정보: 항목마다 줄바꿈 없이, 줄은 항목 사이에서만 넘어감 (1줄: 스크립트·데이터 버전, 2줄: 다나와 갱신·불러온 시각)
@@ -5369,14 +5495,13 @@ const PCC = (() => {
     clr.hidden = !searchInput.value;
     if (!searchInput._clr) { searchInput._clr = true; searchInput.addEventListener('input', () => { const b = root.querySelector('.sclear'); if (b) b.hidden = !searchInput.value; }); }
     const sbox = el('div', { class: 'sbox' }, el('span', { class: 'sicon', text: '⌕' }), searchInput, clr);
-    const lockCat = state.cmpMode && !state.cmpMode.free && state.cat !== '전체' ? state.cat : null;   // 12/24 비교 추가 모드: 고정된 분류 말고는 잠금
+    const lockCat = (state.pwMode ? state.pwMode.lock : state.cmpMode && !state.cmpMode.free) && state.cat !== '전체' ? state.cat : null;   // 12/24 비교 추가 모드: 고정된 분류 말고는 잠금
     const chips = el('div', { class: 'chips catgrid' + (lockCat ? ' locked' : '') }, CATS.map(c => lockCat && c !== lockCat
-      ? el('button', { class: 'chip lock', disabled: true, title: `비교표에 ${lockCat}를 담는 중이라 다른 분류는 잠겨 있습니다`, text: c })
+      ? el('button', { class: 'chip lock', disabled: true, title: `${state.pwMode ? '파워 계산' : '비교표'}에 ${lockCat} 담는 중이라 다른 분류는 잠겨 있습니다`, text: c })
       : el('button', { class: 'chip' + (c === state.cat ? ' on' : ''), 'data-cat': c, text: c })));
     // 정렬·가격 조건 (추천 목록)
-    const sortSel = el('select', { class: 'sortsel' }, [['auto', String(state.query || '').trim() ? '관련순' : '기본 (추천 점수순)'],   // 12/24: 검색어 없을 때 목록 머리말(추천 점수순)과 맞춤
-       ['rec', '추천 점수순'], ['perf', '성능 점수순'], ['price', '낮은 가격순']]
-      .map(([v, t]) => el('option', { value: v, text: t, selected: (state.sort || 'auto') === v ? '' : null })));
+    //   12/25: 검색어가 없으면 기본이 곧 추천 점수순이라 한 줄로 합침, 검색어가 있으면 '관련순'이 맨 위에 더 있음
+    const sortSel = el('select', { class: 'sortsel' }); fillSort(sortSel);
     sortSel.addEventListener('change', () => { state.sort = sortSel.value; renderSearchResults(); });
     // 1.2.2: 가격은 '최소 ~ 최대' 범위 (조건 목록의 '가격'은 뺌)
     //   '150만'·'1500만'처럼 한글 단위도 (Enter·칸 벗어나면 적용, 입력 중 '= …원' 미리 보기)
@@ -5387,12 +5512,21 @@ const PCC = (() => {
     onlyChk.addEventListener('change', () => { state.onlyPriced = onlyChk.checked; renderSearchResults(); });
     // 1.1.31: 필터는 왼쪽, 정렬은 오른쪽 끝
     const opts = el('div', { class: 'sopts' }, el('div', { class: 'sleft' }, maxIn, el('label', { class: 'hint' }, onlyChk, '판매 중인 제품만')), sortSel);
-    controls.replaceChildren(state.cmpMode ? cmpBar() : '', sbox, chips, opts, state.cat !== '전체' ? renderFilters() : '');
+    controls.replaceChildren(state.pwMode ? pwBar() : state.cmpMode ? cmpBar() : '', sbox, chips, opts, state.cat !== '전체' ? renderFilters() : '');
     renderSearchResults();
     // 1.2.0: 검색창 커서는 탭에 처음 들어올 때만 (분류·필터·정렬을 바꿀 때마다 커서를 주면 휴대폰 키보드가 매번 올라옴), 터치 화면은 처음에도 안 줌
     if (!searchShown) { searchShown = true; let touch = false; try { touch = matchMedia('(pointer: coarse)').matches; } catch (e) { } if (!touch) setTimeout(() => searchInput.focus(), 0); }
   }
-  function renderSearchResults() { renderSearchResults0(); markSideCur(); }
+  function fillSort(sel) {
+    if (!sel) return;
+    const q = !!String(state.query || '').trim(), cur = state.sort || 'auto', want = q ? 'q' : 'e';
+    if (sel.dataset.k !== want) {
+      sel.dataset.k = want;
+      sel.replaceChildren(...[...(q ? [['auto', '관련순'], ['rec', '추천 점수순']] : [['auto', '추천 점수순']]), ['perf', '성능 점수순'], ['price', '낮은 가격순']].map(([v, t]) => el('option', { value: v, text: t })));
+    }
+    sel.value = !q && cur === 'rec' ? 'auto' : cur;
+  }
+  function renderSearchResults() { fillSort(root.querySelector('.sortsel')); renderSearchResults0(); markSideCur(); }
   function renderSearchResults0() {
     [...body.children].forEach(n => { if (!n.classList.contains('err')) n.remove(); });
     const cat = state.cat === '전체' ? '' : state.cat;
@@ -6030,8 +6164,8 @@ const PCC = (() => {
   }
   function autoName(b) {
     const one = cat => { const r = b.rows.find(x => x.cat === cat); const it = r && byKey.get(r.key); return it ? shortName(it) : ''; };
-    const gr = b.rows.find(x => x.cat === '그래픽카드'), git = gr && byKey.get(gr.key);
-    const gpu = git ? ((git.name.match(/(RTX|GTX|RX|ARC)\s*[A-Z]?\d{3,4}(\s*(Ti|XTX|XT|SUPER|GRE))*/i) || [''])[0] || shortName(git)) : '';
+    const gpu = b.rows.filter(x => x.cat === '그래픽카드').map(x => byKey.get(x.key)).filter(Boolean)
+      .map(git => (git.name.match(/(RTX|GTX|RX|ARC)\s*[A-Z]?\d{3,4}(\s*(Ti|XTX|XT|SUPER|GRE))*/i) || [''])[0] || shortName(git)).join(' + ');   // 12/25: 2종이면 'RTX 5080 + RTX 5060 Ti'
     return [one('CPU'), gpu, numOf(b.sale) ? won(numOf(b.sale)) : ''].filter(Boolean).join(' · ') || '견적';
   }
   // 1.2.2: 새로 저장할 때 견적 이름 입력 (비우면 지금처럼 자동 이름)
@@ -6552,9 +6686,8 @@ const PCC = (() => {
     }
     if (it.cat === '그래픽카드') {
       // 그래픽카드 개수: 담은 메인보드의 x16 모양 슬롯 수까지 (보드가 없거나 슬롯 정보가 없으면 2개까지)
-      const mb = build.rows.map(r => byKey.get(r.key)).find(x => x && x.cat === '메인보드');
-      const slots = mb ? ((mb.specs.find(([k]) => k === 'PCIe 슬롯') || [])[1] || '').match(/x16/gi) : null;
-      const max = Math.max(row.count || 1, slots && slots.length ? slots.length : 2);
+      const gs = gpuRowsOf(), max = Math.max(row.count || 1, gpuMax() - gs.filter(r => r !== row).reduce((a, r) => a + (r.count || 1), 0));   // 12/25: 다른 그래픽카드 줄까지 합쳐 한도 안에서
+      if (gs.length > 1) { const mg = PCC.mainGpu(gs.map(r => ({ it: byKey.get(r.key), r }))); const main = mg && mg.r === row; sub.append(el('span', { class: 'gtag' + (main ? '' : ' sub2'), title: main ? '평균 점수·견적 판정에 쓰는 그래픽카드' : '평균 점수·견적 판정에서는 빠지고, 가격·전력·호환 검사에는 들어갑니다', text: main ? '주' : '보조' })); }
       if (max > 1) {
         const cs = el('select', { title: '그래픽카드 개수 (듀얼 그래픽카드)' }, Array.from({ length: max }, (_, i) => i + 1).map(n => el('option', { value: n, selected: n === (row.count || 1), text: n + '개' })));
         cs.addEventListener('change', () => { row.count = Number(cs.value); saveBuild(); render(); });
@@ -6699,6 +6832,8 @@ const PCC = (() => {
     const ms = miniSearch({ cats: PCATS, cur: state.pwCat, q: state.pwQ, placeholder: '부품 이름 (예: 9800X3D)',
       onCat: c => { state.pwCat = c; draw(); }, onInput: v => { state.pwQ = v; draw(); } });
     const inp = ms.inp;
+    { const sb = ms.node.querySelector('.sbox'), row = el('div', { class: 'pwsrow' }); sb.replaceWith(row);   // 12/25: 검색창 옆 '자세히 찾기'
+      row.append(sb, el('button', { class: 'btn ghost sm pwfind', title: '부품 검색 탭에서 점수·가격·조건을 보고 골라 담기', text: '자세히 찾기', onclick: () => enterPwMode(state.pwCat, false) })); }
     const list = el('div', { class: 'pwlist' });
     const draw = () => {
       list.replaceChildren();
@@ -6712,10 +6847,18 @@ const PCC = (() => {
     return el('details', { class: 'pwpick', open: !checkRows().length || !!state.pwQ },
       el('summary', { text: '부품 바로 담기' }),
       el('div', { class: 'mt6' }, ms.node), list,
-      el('div', { class: 'hint', text: '여기서 담은 부품은 계산기 탭 견적에도 들어갑니다.\nCPU·메인보드·파워서플라이처럼 하나만 담는 부품은 같은 종류가 있으면 바뀝니다.' }));
+      el('div', { class: 'hint', text: '여기서 담은 부품은 계산기 탭 견적에도 들어갑니다.\nCPU·메인보드·파워서플라이처럼 하나만 담는 부품은 같은 종류가 있으면 바뀌고, 다른 그래픽카드가 있으면 바꿀지 추가할지 물어봅니다.' }));
+  }
+  // 12/25: 빠진 CPU·그래픽카드 — 누르면 그 분류로 고정된 추가 모드
+  function powerLack() {
+    const have = new Set(checkRows().map(r => r.it.cat)), lack = ['CPU', '그래픽카드'].filter(c => !have.has(c));
+    if (!lack.length) return '';
+    return el('div', { class: 'lackcats pwlack' }, el('b', { text: '없음:' }),
+      lack.map(c => el('button', { class: 'lackchip', title: c + ' 골라 담고 돌아오기', text: c, onclick: () => enterPwMode(c, true) })),
+      el('span', { class: 'hint', text: lack.includes('그래픽카드') ? '눌러서 담기 · 내장 그래픽 구성이면 그래픽카드 비워 두기' : '눌러서 담기' }));
   }
   function renderPowerTab() {
-    controls.replaceChildren(el('div', { class: 'hint', text: '계산기 탭에 담은 견적으로 예상 소비 전력과 파워 용량을 계산합니다.\n팬·HDD를 더 달 계획이면 아래 옵션에 넣어 주세요.' }), powerPicker());
+    controls.replaceChildren(el('div', { class: 'hint', text: '계산기 탭에 담은 견적으로 예상 소비 전력과 파워 용량을 계산합니다.\n팬·HDD를 더 달 계획이면 아래 옵션에 넣어 주세요.' }), powerPicker(), powerLack());
     const p = renderPower();
     if (p) { body.append(p); return; }
     body.append(el('div', { class: 'msg', text: '견적에 CPU나 그래픽카드가 없습니다. 위 "부품 바로 담기"로 담거나 계산기 탭에서 견적을 만들어 주세요.' }),
@@ -6767,6 +6910,12 @@ const PCC = (() => {
         rec: ['good', `담은 파워 ${pw}W → 권장 이상 (부하율 약 ${rate}%)`], sweet: ['good', `담은 파워 ${pw}W → 스윗스팟 (부하율 약 ${rate}%, 효율이 좋은 구간)`] }[t];
       box.append(el('div', { class: 'pnow ' + msg[0], text: msg[1] }));
     }
+    // 12/25: 권장 용량 이상 파워 찾기 → 일반 부품 검색 (추가 모드 아님)
+    box.append(el('button', { class: 'btn ghost sm pwpsu', text: `권장 ${rc.w}W 이상 파워 찾기 →`, onclick: () => {
+      Object.assign(state, { query: '', cat: '파워서플라이', filters: [{ h: '정격 출력', op: 'ge', v: String(rc.w) }], fEdit: null, fPop: false, fQ: '', sort: 'auto', minPrice: '', maxPrice: '', side: null, selected: null, mode: 'search' });
+      if (searchInput) searchInput.value = '';
+      panel.scrollTop = 0; render();
+    } }));
     // 옵션: 추가 팬, HDD, 그래픽카드 최대 제한 전력
     const num = (key, min) => {
       const i = el('input', { type: 'number', step: '1', min: String(min), max: '20', value: String(po[key] || 0) });
@@ -6922,7 +7071,7 @@ const PCC = (() => {
           const wrap = el('span', { style: 'position:relative;display:inline-block' }, btn, menu);
           return wrap; })())),
       el('div', {}, el('span', { class: 'cat', text: it.cat })), el('h2', { text: it.name }));
-    const mainBtns = el('div', { class: 'btnrow dmain' },
+    const mainBtns = state.pwMode ? el('div', { class: 'btnrow dmain' }, pwBtn(it, true)) : el('div', { class: 'btnrow dmain' },
       el('button', { class: 'btn', text: '견적에 담기', onclick: () => addToBuild(it) }),
       state.cmpMode ? cmpBtn(it, true) : el('button', { class: 'btn ghost', text: inPartCmp(it) ? '비교에서 빼기' : '비교에 담기', onclick: e => { togglePartCmp(it); e.target.textContent = inPartCmp(it) ? '비교에서 빼기' : '비교에 담기'; showToast(inPartCmp(it) ? `부품 비교에 담았습니다 (${loadPartCmp().length}개)` : '부품 비교에서 뺐습니다.', 1500); } }));
     const onePrice = it.cat !== 'RAM' && it.prices.length === 1;

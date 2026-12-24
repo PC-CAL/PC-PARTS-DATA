@@ -197,7 +197,7 @@
           var it = byIdE.get(q[0]); if (!it) { lost++; return null; }
           var opt = q[2] || '', p = opt ? it.prices.find(function (z) { return z.opt === opt; }) : it.prices[0], v = p ? p.price : null;
           if (it.cat === 'RAM' && p) { if (q[3] === 'same' && p.sameSpec != null) v = p.sameSpec; if (v != null) v *= (q[1] || 1); }
-          if ((it.cat === '그래픽카드' || it.cat === '시스템팬') && v != null) v *= (q[1] || 1);
+          if ((it.cat === '그래픽카드' || it.cat === '시스템팬' || it.cat === 'SSD') && v != null) v *= (q[1] || 1);
           return { it: it, count: q[1] || 1, opt: opt, price: v };
         }).filter(Boolean);
         var parts = rows.reduce(function (a, r) { return a + (r.price || 0); }, 0), total = parts + (x.a || 0), real = Math.max(0, (x.s || 0) - (x.d || 0));
@@ -272,7 +272,7 @@
       var p = r.o ? it.prices.find(function (x) { return x.opt === r.o; }) : it.prices[0];
       if (!p) return null; var v = p.price;
       if (it.cat === 'RAM') { if (r.rm === 'same' && p.sameSpec != null) v = p.sameSpec; if (v != null) v *= (r.c || 1); }
-      if ((it.cat === '그래픽카드' || it.cat === '시스템팬') && v != null) v *= (r.c || 1);   // 1.1.26: 듀얼 그래픽카드·시스템팬 여러 개 (공유 당시 가격과 같은 기준)
+      if ((it.cat === '그래픽카드' || it.cat === '시스템팬' || it.cat === 'SSD') && v != null) v *= (r.c || 1);   // 1.1.26: 듀얼 그래픽카드·시스템팬 여러 개 (공유 당시 가격과 같은 기준)
       return v;
     };
     var html = '<table><tr><th>분류</th><th>제품</th><th>개수</th><th class="n">공유 당시</th><th class="n">지금</th><th class="sc">성능</th><th class="sc">추천</th></tr>';
