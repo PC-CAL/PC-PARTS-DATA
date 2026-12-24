@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기 (베타)
 // @namespace    https://github.com/PC-CAL/PC-PARTS-DATA/beta
-// @version      1.3.0.1
+// @version      1.3.0.2
 // @updateURL    https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @downloadURL  https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
@@ -3207,18 +3207,9 @@ const PCC = (() => {
     .detail .dnlink { color: #1a7f37; text-decoration: underline; text-underline-offset: 2px; font-weight: 400; font-size: 12px; } .detail .dnlink:hover { color: #116329; }
     .detail .dmain { margin: 12px 0 4px; } .detail .dmain .btn { flex: 1; justify-content: center; }
     .layout-split { display: block; } .side[hidden] { display: none; }
-    @media (min-width: 1080px) {
+    /* 12/24: 넓은 화면 2단 배치는 900px부터 (폴드8 펼침 933 등). 위쪽 머리(제목·탭 한 줄)는 탭 글자가 잘리지 않게 1080px부터 */
+    @media (min-width: 850px) {
       .panel.web, .panel.web.wide { inset: 0; width: 100vw; height: 100vh; right: 0; background: #f3f4f6; box-shadow: none; }
-      .panel.web header { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "t tabs b" "m tabs b"; column-gap: 24px; align-items: center;
-        min-height: 60px; box-sizing: border-box; padding: 6px max(16px, calc((100vw - 1280px) / 2)) 0; }
-      .panel.web header .row { display: contents; }
-      .panel.web header h1 { grid-area: t; flex: none; align-self: end; margin-top: 2px; }
-      .panel.web header .meta { grid-area: m; margin: 2px 0 6px; align-self: start; }
-      .panel.web header .hbtns { grid-area: b; margin: 0; }
-      .panel.web header { padding-bottom: 6px; }
-      .panel.web header .tabs { grid-area: tabs; align-self: center; margin: 0; justify-self: center; width: 100%; max-width: 680px; gap: 4px; background: rgba(0,0,0,.18); padding: 4px; border-radius: 999px; box-sizing: border-box; }
-      .panel.web header .tabs button { border-radius: 999px; background: transparent; padding: 7px 10px; }
-      .panel.web header .tabs button:hover { background: rgba(255,255,255,.12); } .panel.web header .tabs button.on { background: #fff; color: #375623; }
       .panel.web .notice, .panel.web .controls, .panel.web .body { width: 100%; max-width: 960px; margin: 0 auto; box-sizing: border-box; background: #fff; }
       .panel.web[data-view=build] .notice, .panel.web[data-view=build] .controls, .panel.web[data-view=build] .body { max-width: 1280px; }
       .panel.web[data-view=parts] .controls, .panel.web[data-view=parts] .body, .panel.web[data-view=saved] .controls, .panel.web[data-view=saved] .body { max-width: 1400px; }
@@ -3241,6 +3232,19 @@ const PCC = (() => {
       .panel.web .rcol.cards { background: none; border: none; border-radius: 0; display: flex; flex-direction: column; gap: 12px; padding-bottom: 2px; }
       .panel.web .rcol.cards > * { background: #fff; border: 1px solid #e5e7eb !important; border-radius: 10px; margin: 0 !important; flex: none; }
       .panel.web .rcol.cards > .sum { padding: 12px 14px !important; }
+    }
+    @media (min-width: 850px) and (max-width: 1079px) { .panel.web .layout-split { grid-template-columns: minmax(0, 1fr) 340px; gap: 16px; } .panel.web.sideon .notice, .panel.web.sideon .controls, .panel.web.sideon .body { width: calc(100vw - 32px - 364px); } .panel.web .side { width: 340px; } }
+    @media (min-width: 1080px) {
+      .panel.web header { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "t tabs b" "m tabs b"; column-gap: 24px; align-items: center;
+        min-height: 60px; box-sizing: border-box; padding: 6px max(16px, calc((100vw - 1280px) / 2)) 0; }
+      .panel.web header .row { display: contents; }
+      .panel.web header h1 { grid-area: t; flex: none; align-self: end; margin-top: 2px; }
+      .panel.web header .meta { grid-area: m; margin: 2px 0 6px; align-self: start; }
+      .panel.web header .hbtns { grid-area: b; margin: 0; }
+      .panel.web header { padding-bottom: 6px; }
+      .panel.web header .tabs { grid-area: tabs; align-self: center; margin: 0; justify-self: center; width: 100%; max-width: 680px; gap: 4px; background: rgba(0,0,0,.18); padding: 4px; border-radius: 999px; box-sizing: border-box; }
+      .panel.web header .tabs button { border-radius: 999px; background: transparent; padding: 7px 10px; }
+      .panel.web header .tabs button:hover { background: rgba(255,255,255,.12); } .panel.web header .tabs button.on { background: #fff; color: #375623; }
     }
     .panel, .notes, .detail { word-break: keep-all; overflow-wrap: break-word; }   /* 1.1.31: 한글 단어 중간에서 줄바꿈하지 않게 */
     input:focus, textarea:focus, select:focus { outline: 2px solid #375623; outline-offset: -1px; border-color: #375623; }
@@ -3597,6 +3601,11 @@ const PCC = (() => {
 
   const $ = s => root.querySelector(s);
   const panel = $('.panel'), body = $('.body'), meta = $('.meta'), controls = $('.controls'), fab = $('.fab'), noticeBox = $('.notice');
+  // 12/24 베타 시험: 웹 베타 '환경 > 스크립트 패널: 오른쪽 560'이면 넓은 터치 화면(850px 이상)에서도 스크립트 패널을 오른쪽 560px로 (판매 페이지가 왼쪽에 보임)
+  if (!__pccSiteRun && window.__pccBetaPanel === 'side') {
+    panel.classList.add('sidepanel');
+    root.append(Object.assign(document.createElement('style'), { textContent: '@media (min-width: 850px) { .panel.sidepanel, .panel.sidepanel.wide { width: 560px !important; right: 0 !important; box-shadow: -8px 0 24px rgba(0,0,0,.2) !important; } }' }));   // el()은 아직 정의 전
+  }
   const el = (tag, props = {}, ...kids) => {
     const n = document.createElement(tag);
     for (const [k, v] of Object.entries(props)) {
@@ -5132,7 +5141,7 @@ const PCC = (() => {
 
   // 1.1.31: 웹 버전 넓은 화면(1080px~) — 계산기 탭을 좌우 2단으로
   //   왼쪽: 입력 영역 + 담은 부품(찾지 못함 포함) / 오른쪽(고정): 점수·파워·호환성·합계·내보내기
-  const WIDE_MQ = __pccSiteRun && window.matchMedia ? window.matchMedia('(min-width: 1080px)') : null;
+  const WIDE_MQ = __pccSiteRun && window.matchMedia ? window.matchMedia('(min-width: 850px)') : null;
   if (WIDE_MQ) { const f = () => { if (!panel.hidden) render(); }; WIDE_MQ.addEventListener ? WIDE_MQ.addEventListener('change', f) : WIDE_MQ.addListener(f); }
   const isWide = () => !!(WIDE_MQ && WIDE_MQ.matches);
   // 부품 검색 탭: 오른쪽 고정 칸에 고른 부품 상세 (목록은 그대로 두고 오른쪽만 바꿈)
@@ -6830,7 +6839,7 @@ const PCC = (() => {
     Object.assign(toast.style, { left: 'auto', top: 'auto', right: '24px', bottom: '24px', transform: 'none' });   // 1.1.31: 알림은 오른쪽 아래 (탭을 가리지 않게)
     const hb = root.querySelector('header .hbtns'), st = hb && hb.querySelector('[data-act=settings]');
     if (st) { hb.insertBefore(el('button', { 'data-act': 'sheet', title: '원본 구글 시트 열기 (사본 만들기)', text: '원본 시트' }), st); st.remove(); }   // 설정(화면 버튼·위치·꾸미기·단축키·그리즈포크 업데이트)은 웹 버전에 해당 없음   // 웹 버전: 넓은 화면에서는 가운데에 넓게, 열자마자 계산기 화면
-    root.append(el('style', { text: '@media (min-width: 900px) { .panel { width: 860px; right: calc((100vw - 860px) / 2); box-shadow: 0 0 24px rgba(0,0,0,.18); } .panel.wide { width: min(980px, 100vw); right: max(0px, calc((100vw - 980px) / 2)); } }' }));   // 1.1.30: 넓은 화면(비교표)이 창 왼쪽 밖으로 밀리던 것
+    root.append(el('style', { text: '.panel.web, .panel.web.wide { width: 100vw; right: 0; box-shadow: none; }' }));   // 12/24: 웹 버전은 어느 폭에서든 화면을 꽉 채움 (예전 900~1079px의 860px 고정 → 폴드8 펼침 양옆 빈칸)   // 1.1.30: 넓은 화면(비교표)이 창 왼쪽 밖으로 밀리던 것
     openPanel();
   }
   applyFab();

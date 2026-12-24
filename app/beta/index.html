@@ -107,6 +107,7 @@
 
   if (inFrame) {
     const mode = q.get('mode') === 'script' ? 'script' : 'web', touch = q.get('touch') === '1';
+    window.__pccBetaPanel = q.get('spanel') === 'side' ? 'side' : 'full';   // 스크립트 패널: 넓은 터치 화면에서 전체 / 오른쪽 560
     if (mode === 'script') mockShop();
     run(mode, touch);
     return;
@@ -132,10 +133,14 @@
     if (e.dev !== 'pc') g2.append(mk('↻ 회전', e.rot, () => apply({ ...e, rot: !e.rot })));
     const g3 = document.createElement('div'); g3.className = 'grp'; g3.append(Object.assign(document.createElement('span'), { className: 'lb', textContent: '터치' }),
       ...[['auto', '자동'], ['on', '켬'], ['off', '끔']].map(([k, t]) => mk(t, e.touch === k, () => apply({ ...e, touch: k }), k === 'auto' ? 'PC 전체가 아니면 터치로' : '')));
+    const g4 = document.createElement('div'); g4.className = 'grp';
+    if (e.mode === 'script') g4.append(Object.assign(document.createElement('span'), { className: 'lb', textContent: '스크립트 패널' }),
+      mk('화면 전체', e.spanel !== 'side', () => apply({ ...e, spanel: 'full' }), '지금 동작: 터치 화면이면 패널이 화면 전체'),
+      mk('오른쪽 560', e.spanel === 'side', () => apply({ ...e, spanel: 'side' }), '시험: 850px 이상 터치 화면에서 패널을 오른쪽 560px로 (판매 페이지가 왼쪽에 보임)'));
     const info = Object.assign(document.createElement('span'), { className: 'info' });
     const me = Object.assign(document.createElement('span'), { className: 'info', textContent: `이 기기: ${innerWidth}×${innerHeight} (배율 ${Math.round(devicePixelRatio * 100) / 100})`, title: '지금 이 브라우저 창의 CSS 크기 — 실제 폰·폴드에서 열어 보고 프리셋과 비교' });
     if (!isDefault(e)) { const [w, h] = size(e); info.textContent = (w ? `${w}×${h}` : '창 전체') + (touchOn(e) ? ' · 터치' : '') + ' · 견적·설정은 웹 버전과 같은 저장소'; }
-    bar.append(g1, g2, g3, info, Object.assign(document.createElement('span'), { className: 'sp' }), me,
+    bar.append(g1, g2, g3, g4, info, Object.assign(document.createElement('span'), { className: 'sp' }), me,
       mk('기본으로', false, () => apply({ mode: 'web', dev: 'pc', touch: 'auto', w: e.w, h: e.h, rot: false }), '웹 · PC 전체'),
       ...(isDefault(e) ? [mk('닫기', false, () => { bar.hidden = true; btn.hidden = false; })] : [mk('다시 불러오기', false, () => { const f = document.querySelector('#stage iframe'); if (f) f.contentWindow.location.reload(); })]));
   }
@@ -157,7 +162,7 @@
   const stage = document.createElement('div'); stage.id = 'stage';
   const dev = document.createElement('div'); dev.className = 'dev' + (w ? '' : ' pc');
   const f = document.createElement('iframe');
-  f.src = location.pathname + '?frame=1&mode=' + env.mode + (touchOn(env) ? '&touch=1' : '') + '&t=' + Date.now();
+  f.src = location.pathname + '?frame=1&mode=' + env.mode + (touchOn(env) ? '&touch=1' : '') + (env.spanel === 'side' ? '&spanel=side' : '') + '&t=' + Date.now();
   const fit = () => { stage.style.top = bar.offsetHeight + 'px'; if (!w) { f.style.width = (innerWidth - 18) + 'px'; f.style.height = (innerHeight - bar.offsetHeight - 42) + 'px'; } };
   if (w) { f.style.width = w + 'px'; f.style.height = h + 'px'; }
   dev.append(f); stage.append(dev); document.body.append(stage);
