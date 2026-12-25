@@ -3915,19 +3915,19 @@ const PCC = (() => {
     @media (min-width: 850px) and (max-width: 1079px) { .panel:is(.web,.split2) .detail > .pic { width: 108px; height: 108px; } }
     @media (max-width: 480px) { .detail > .pic { width: 104px; height: 104px; } table.cmp .picr .pic { width: 96px; height: 96px; } }
     /* 사진이 있는 검색 목록 — PC: 번호 | 사진 | 이름 | 가격(아래에 점수) | 담기 */
-    .item.haspic { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto auto; grid-template-areas: 'th nm pr qa' 'th nm mt qa'; column-gap: 12px; row-gap: 2px; align-items: center; padding-top: 7px; padding-bottom: 7px; }
-    .item.haspic.ranked { grid-template-columns: 22px 44px minmax(0, 1fr) auto auto; grid-template-areas: 'rk th nm pr qa' 'rk th nm mt qa'; }
+    .item.haspic { --tw: 44px; display: grid; grid-template-columns: var(--tw) minmax(0, 1fr) auto auto; grid-template-areas: 'th nm pr qa' 'th nm mt qa'; column-gap: 12px; row-gap: 2px; align-items: center; padding-top: 7px; padding-bottom: 7px; }
+    .item.haspic.ranked { grid-template-columns: 22px var(--tw) minmax(0, 1fr) auto auto; grid-template-areas: 'rk th nm pr qa' 'rk th nm mt qa'; }
     .item.haspic .rk { grid-area: rk; text-align: right; color: #8b949e; font-size: var(--fs-sm); font-weight: 700; margin-right: -4px; }
     .item.haspic .nm { grid-area: nm; min-width: 0; line-height: 1.35; text-wrap: pretty; } .item.haspic .pr { grid-area: pr; justify-self: end; align-self: end; line-height: 1.3; } .item.haspic .qadd { grid-area: qa; align-self: center; margin: 0; }
     .item.haspic .meta { grid-area: mt; justify-self: end; align-self: start; display: inline-flex; gap: 4px; align-items: center; white-space: nowrap; } .item.haspic .scorebox { padding: 0; } .item.haspic .meta .xv { color: #57606a; font-size: var(--fs-sm); }
     .item.haspic.nometa .pr { grid-row: 1 / 3; align-self: center; }
-    .item .th { grid-area: th; display: block; width: 44px; height: 44px; box-sizing: border-box; border: 1px solid #e5e7eb; border-radius: var(--r-sm); background: #f6f8fa; overflow: hidden; } .item .th:has(img) { background: #fff; }
-    .item .th img { width: 100%; height: 100%; object-fit: contain; display: block; }
+    .item .th { grid-area: th; display: block; width: var(--tw); height: 44px; box-sizing: border-box; border: 1px solid #e5e7eb; border-radius: var(--r-sm); background: #f6f8fa; overflow: hidden; } .item .th:has(img) { background: #fff; }
+    .item .th img { width: 100%; height: 100%; object-fit: contain; display: block; } .panel.web .item.haspic.bar { --tw: 68px; } .panel.web .item.bar .th img { object-fit: cover; }
     /* 휴대폰·펼친 폴드(2단): 이름을 맨 위에 한 줄로 넓게, 아래에 사진 | 가격·점수 | 담기 */
     @media (max-width: 480px), (min-width: 850px) and (max-width: 1079px) {
-      .item.haspic { grid-template-columns: 48px minmax(0, 1fr) auto; grid-template-areas: 'nm nm nm' 'th pr qa' 'th mt qa'; column-gap: 10px; row-gap: 0; padding-top: 6px; padding-bottom: 7px; }
-      .item.haspic.ranked { grid-template-columns: 20px 48px minmax(0, 1fr) auto; grid-template-areas: 'rk nm nm nm' '. th pr qa' '. th mt qa'; }
-      .item.haspic .rk { align-self: start; line-height: 1.6; margin-right: 0; text-align: left; } .item.haspic .nm { margin-bottom: 3px; } .item .th { width: 48px; height: 48px; }
+      .item.haspic { --tw: 48px; grid-template-columns: var(--tw) minmax(0, 1fr) auto; grid-template-areas: 'nm nm nm' 'th pr qa' 'th mt qa'; column-gap: 10px; row-gap: 0; padding-top: 6px; padding-bottom: 7px; }
+      .item.haspic.bar, .panel.web .item.haspic.bar { --tw: 72px; } .item.bar .th img { object-fit: cover; } .item.haspic.ranked { grid-template-columns: 20px var(--tw) minmax(0, 1fr) auto; grid-template-areas: 'rk nm nm nm' '. th pr qa' '. th mt qa'; }
+      .item.haspic .rk { align-self: start; line-height: 1.6; margin-right: 0; text-align: left; } .item.haspic .nm { margin-bottom: 3px; } .item .th { height: 48px; }
       .item.haspic .pr, .item.haspic .meta { justify-self: start; } .item.haspic .pr { align-self: end; margin-bottom: 1px; } .item.haspic .meta { margin-top: 1px; } .item.haspic.nometa .pr { grid-row: 2 / 4; margin: 0; }
     }
   </style>
@@ -4013,7 +4013,7 @@ const PCC = (() => {
   }
   // 검색 목록용 작은 사진: 칸 크기가 정해져 있어 사진이 늦거나 없어도 줄이 흔들리지 않음. 화면 근처에 왔을 때만 받음
   function thumb(it) {
-    const c = pcodeOf(it), box = el('span', { class: 'th' + (it.cat === 'RAM' || it.cat === 'SSD' ? ' bar' : '') });
+    const c = pcodeOf(it), box = el('span', { class: 'th' });
     const put = () => {
       const u = imgUrl(c); if (!u) return;
       const im = el('img', { alt: '', loading: 'lazy', decoding: 'async', referrerpolicy: 'no-referrer', width: '48', height: '48' });
@@ -4024,9 +4024,10 @@ const PCC = (() => {
   }
   // 사진이 있는 목록 줄 (추천순·이름 검색·'검색어+항목' 공용). meta = 분류·점수·항목 값 (가격 아래)
   //   이름 끝의 짧은 낱말(1TB, II, W 등)은 앞 낱말과 붙여서 혼자 다음 줄로 떨어지지 않게
+  //   RAM·SSD만 있는 목록은 사진 칸을 옆으로 넓힘 (막대 모양이라 정사각 칸에서는 가늘게 보임. 섞인 목록은 가격 줄이 어긋나지 않게 그대로)
   function picItem(it, i, num, ...meta) {
-    const p = minPrice(it), ms = meta.filter(Boolean);
-    return el('div', { class: 'item haspic' + (num ? ' ranked' : '') + (ms.length ? '' : ' nometa'), 'data-idx': String(i) },
+    const p = minPrice(it), ms = meta.filter(Boolean), bar = currentResults.every(x => x.cat === 'RAM' || x.cat === 'SSD');
+    return el('div', { class: 'item haspic' + (num ? ' ranked' : '') + (ms.length ? '' : ' nometa') + (bar ? ' bar' : ''), 'data-idx': String(i) },
       num ? el('span', { class: 'rk', text: num }) : null, thumb(it), el('span', { class: 'nm', text: it.name.replace(/ (\S{1,5})$/, '\u00a0$1') }),
       el('span', { class: 'pr' + (p === null ? ' muted' : ''), text: p === null ? '가격 없음' : (it.prices.length > 1 ? won(p) + '~' : won(p)) }),
       ms.length ? el('span', { class: 'meta' }, ...ms) : null, quickAdd(it));
