@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기 (베타)
 // @namespace    https://github.com/PC-CAL/PC-PARTS-DATA/beta
-// @version      1.4.3.3
+// @version      1.4.3.4
 // @updateURL    https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @downloadURL  https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
@@ -3921,14 +3921,23 @@ const PCC = (() => {
     .item.haspic .nm { grid-area: nm; min-width: 0; line-height: 1.35; text-wrap: pretty; } .item.haspic .pr { grid-area: pr; justify-self: end; align-self: end; line-height: 1.3; } .item.haspic .qadd { grid-area: qa; align-self: center; margin: 0; }
     .item.haspic .meta { grid-area: mt; justify-self: end; align-self: start; display: inline-flex; gap: 4px; align-items: center; white-space: nowrap; } .item.haspic .scorebox { padding: 0; } .item.haspic .meta .xv { color: #57606a; font-size: var(--fs-sm); }
     .item.haspic.nometa .pr { grid-row: 1 / 3; align-self: center; }
-    .item .th { grid-area: th; display: block; width: var(--tw); height: 44px; box-sizing: border-box; border: 1px solid #e5e7eb; border-radius: var(--r-sm); background: #f6f8fa; overflow: hidden; } .item .th:has(img) { background: #fff; }
-    .item .th img { width: 100%; height: 100%; object-fit: contain; display: block; } .panel.web .item.haspic.bar { --tw: 68px; } .panel.web .item.bar .th img { object-fit: cover; }
+    .item .th { grid-area: th; display: flex; align-items: center; justify-content: center; padding: 2px; width: var(--tw); height: 44px; box-sizing: border-box; border: 1px solid #e5e7eb; border-radius: var(--r-sm); background: #f6f8fa; overflow: hidden; } .item .th:has(img) { background: #fff; }
+    .item .th img { width: 100%; height: 100%; object-fit: contain; display: block; } .panel.web .item.haspic.bar { --tw: 68px; } .panel.web .item.bar .th { padding: 0; } .panel.web .item.bar .th img { width: 54px; height: 54px; flex: none; }
     /* 휴대폰·펼친 폴드(2단): 이름을 맨 위에 한 줄로 넓게, 아래에 사진 | 가격·점수 | 담기 */
     @media (max-width: 480px), (min-width: 850px) and (max-width: 1079px) {
       .item.haspic { --tw: 48px; grid-template-columns: var(--tw) minmax(0, 1fr) auto; grid-template-areas: 'nm nm nm' 'th pr qa' 'th mt qa'; column-gap: 10px; row-gap: 0; padding-top: 6px; padding-bottom: 7px; }
-      .item.haspic.bar, .panel.web .item.haspic.bar { --tw: 72px; } .item.bar .th img { object-fit: cover; } .item.haspic.ranked { grid-template-columns: 20px var(--tw) minmax(0, 1fr) auto; grid-template-areas: 'rk nm nm nm' '. th pr qa' '. th mt qa'; }
+      .item.haspic.bar, .panel.web .item.haspic.bar { --tw: 72px; } .item.bar .th { padding: 0; } .item.bar .th img, .panel.web .item.bar .th img { width: 58px; height: 58px; flex: none; } .item.haspic.ranked { grid-template-columns: 20px var(--tw) minmax(0, 1fr) auto; grid-template-areas: 'rk nm nm nm' '. th pr qa' '. th mt qa'; }
       .item.haspic .rk { align-self: start; line-height: 1.6; margin-right: 0; text-align: left; } .item.haspic .nm { margin-bottom: 3px; } .item .th { height: 48px; }
       .item.haspic .pr, .item.haspic .meta { justify-self: start; } .item.haspic .pr { align-self: end; margin-bottom: 1px; } .item.haspic .meta { margin-top: 1px; } .item.haspic.nometa .pr { grid-row: 2 / 4; margin: 0; }
+    }
+    /* PC: 마우스를 올린 줄을 옅게 강조, 이름은 최대 두 줄 (오른쪽 가격·점수 두 줄과 높이를 맞춤) */
+    @media (hover: hover) and (pointer: fine) { .item:hover { background: var(--tc-b1); } }
+    @media (min-width: 481px) and (max-width: 849px), (min-width: 1080px) { .item.haspic .nm { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; } }
+    /* 2단 중간 폭(펼친 폴드 등): 가격 범위 · 판매 중인 제품만 · 정렬을 한 줄에 */
+    @media (min-width: 850px) and (max-width: 1079px) {
+      .panel:is(.web,.split2) .sopts { flex-wrap: nowrap; gap: 8px; align-items: flex-start; } .panel:is(.web,.split2) .sopts .sleft { flex: 1 1 0; min-width: 0; flex-wrap: nowrap; gap: 8px; align-items: flex-start; } .panel:is(.web,.split2) .sopts label { min-height: 28px; }
+      .panel:is(.web,.split2) .sopts .prange { flex: 0 1 240px; min-width: 0; flex-wrap: nowrap; align-items: flex-start; } .panel:is(.web,.split2) .sopts .prange > .hint { line-height: 28px; } .panel:is(.web,.split2) .sopts .wonbox { flex: 1 1 0; min-width: 0; margin: 0; }
+      .panel:is(.web,.split2) .sopts .prange .maxprice { width: 100%; min-width: 0; } .panel:is(.web,.split2) .sopts .sortsel { flex: none; }
     }
   </style>
   <button class="fab" title="완본체 계산기 열기" hidden>완본체 계산기</button>
@@ -4028,7 +4037,7 @@ const PCC = (() => {
   function picItem(it, i, num, ...meta) {
     const p = minPrice(it), ms = meta.filter(Boolean), bar = currentResults.every(x => x.cat === 'RAM' || x.cat === 'SSD');
     return el('div', { class: 'item haspic' + (num ? ' ranked' : '') + (ms.length ? '' : ' nometa') + (bar ? ' bar' : ''), 'data-idx': String(i) },
-      num ? el('span', { class: 'rk', text: num }) : null, thumb(it), el('span', { class: 'nm', text: it.name.replace(/ (\S{1,5})$/, '\u00a0$1') }),
+      num ? el('span', { class: 'rk', text: num }) : null, thumb(it), el('span', { class: 'nm', text: it.name.replace(/ (\S{1,5})$/, '\u00a0$1'), onmouseenter: e => { const n = e.currentTarget; n.title = n.scrollHeight > n.clientHeight + 2 ? it.name : ''; } }),
       el('span', { class: 'pr' + (p === null ? ' muted' : ''), text: p === null ? '가격 없음' : (it.prices.length > 1 ? won(p) + '~' : won(p)) }),
       ms.length ? el('span', { class: 'meta' }, ...ms) : null, quickAdd(it));
   }
@@ -5785,7 +5794,8 @@ const PCC = (() => {
     //   '150만'·'1500만'처럼 한글 단위도 (Enter·칸 벗어나면 적용, 입력 중 '= …원' 미리 보기)
     const priceIn = (key, ph) => wonInput({ cls: 'maxprice', placeholder: ph, value: state[key] ? Number(state[key]).toLocaleString('ko-KR') : '',
       onCommit: (raw, v) => { state[key] = String(raw).trim() && v ? String(v) : ''; render(); }, onCancel: () => render() });
-    const maxIn = el('span', { class: 'prange' }, priceIn('minPrice', '최소 가격 (원)'), el('span', { class: 'hint', text: '~' }), priceIn('maxPrice', '최대 가격 (원)'));
+    const midW = isWide() && window.innerWidth < 1080;   // 펼친 폴드처럼 2단인데 폭이 좁은 화면
+    const maxIn = el('span', { class: 'prange' }, priceIn('minPrice', midW ? '최소 (원)' : '최소 가격 (원)'), el('span', { class: 'hint', text: '~' }), priceIn('maxPrice', midW ? '최대 (원)' : '최대 가격 (원)'));
     const onlyChk = el('input', { type: 'checkbox' }); onlyChk.checked = state.onlyPriced !== false;
     onlyChk.addEventListener('change', () => { state.onlyPriced = onlyChk.checked; renderSearchResults(); });
     // 1.1.31: 필터는 왼쪽, 정렬은 오른쪽 끝
@@ -5926,6 +5936,11 @@ const PCC = (() => {
     'CPU쿨러': { hide: ['분류', '펌프 RPM', '히트파이프', '팬 사양', '수치', '램 높이', '부가기능', '라디 계열'],
       ops: { '색상': 'has,eq,not', '쿨러 종류': 'eq', '타워': 'eq', '라디 크기': EGL, '히트파이프 개수': GL, '펌프 최대 RPM': GL, '팬 개수': EGL, '팬 크기': EGL, '리버스팬 개수': EG, '쿨러 높이': GL, '수랭 호스': GL,
         '램 최대 높이': 'ge', '라디 길이': GL, '라디 두께': GL, '팬 두께': GL, '라디+팬 두께': GL, '부가기능 태그': HAN, '주의사항': 'has' } }
+  };
+  const FILTER_EX = {
+    'CPU': '코어 수 이상 8 · 소비 전력 이하 120', '메인보드': '칩셋 이상 B650 · M.2 전체 슬롯 수 이상 4', 'RAM': '클럭 이상 6000 · CL 이하 30', '그래픽카드': 'VRAM 용량 이상 16 · 가로 길이 이하 300',
+    'SSD': '디램 같음 탑재 · 순차 읽기 이상 7000', '파워서플라이': '정격 출력 이상 850 · 80PLUS 등급 이상 골드', '케이스': '그래픽카드 최대 길이 이상 350 · 공랭 쿨러 최대 높이 이상 165',
+    'CPU쿨러': '라디 크기 이상 360 · 쿨러 높이 이하 160', '시스템팬': '최대 풍량 이상 70 · 최대 소음 이하 30'
   };
   function opsFor(cat, h) {
     if (/^@/.test(h)) return ['ge', 'le'];
@@ -6287,7 +6302,7 @@ const PCC = (() => {
       el('button', { class: 'fadd' + (state.fPop ? ' on' : ''), onclick: () => { state.fPop = !state.fPop; state.fQ = ''; render(); } }, state.fPop ? '조건 고르기 닫기' : '+ 조건 추가'),
       el('button', { class: 'finfo ginfo', text: 'i', title: '스펙 조건 도움말', onclick: openFilterHelp })));
     if (state.fPop) box.append(filterPopover(cols));
-    if (!state.filters.length && !state.fPop) box.append(el('div', { class: 'fhint', text: '예) 칩셋 이상 B650 · M.2 전체 슬롯 수 이상 4' }));
+    if (!state.filters.length && !state.fPop) box.append(el('div', { class: 'fhint', text: '예) ' + (FILTER_EX[state.cat] || FILTER_EX['메인보드']) }));
     return box;
   }
   // 조건 문구: "M.2: 4개 이상", "칩셋: X870E", "레인 공유 분류: M.2와 메인 슬롯 공유 제외"
