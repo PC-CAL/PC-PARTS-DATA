@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기 (베타)
 // @namespace    https://github.com/PC-CAL/PC-PARTS-DATA/beta
-// @version      1.5.1.3
+// @version      1.5.1.4
 // @updateURL    https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @downloadURL  https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
@@ -2875,6 +2875,24 @@ const PCC = (() => {
     return polishSpecs(it, raw).map(([k, v]) => [label.get(k) && k !== '정격 출력' ? label.get(k) : k, String(v || '').trim() || '-']);
   }
 
+  // 12/26: 가점·감점 문구 중 용량·등급·타워 형태마다 기준이 달라, 사양이 같아도 한쪽만 적히거나 반대로 적히는 것들
+  //   (예: 8핀 Y자 2개 = 700W대는 가점, 800W대는 감점). 비교표에서만 빼고 아래 스펙 줄로 비교함. [문구, 같은 내용이 나오는 스펙 줄]
+  //   모든 제품에 같은 기준으로 적힌 문구(디램리스, 전면 C포트 미제공 등)와 신뢰도·이슈·호환성 문구는 빼지 않음
+  const CMP_REL = {
+    '파워서플라이': [[/^Cybenetics (티타늄|플래티넘|골드|실버|브론즈) 인증$/, '사이베네틱스 효율'], [/^Cybenetics 인증 없음$/, 'Cybenetics 인증'], [/^소음 A\+{1,2}로 (매우 )?우수$/, '사이베네틱스 소음'],
+      [/^80PLUS (티타늄|플래티넘|골드|실버|브론즈)$/, '80PLUS 인증'], [/^8핀 (독립 |Y자 )?케이블 \d+개( 제공)?$/, 'PCIe 8핀 케이블'],
+      [/^12V-2x6 (제공|없음|\d+개|케이블 \d+개 제공|최대 출력 \d+W)$/, '12V-2x6 케이블'], [/^((1차|2차|1·2차) )?콘덴서 ((대만제|중국제|홍콩제|홍콩·대만제)( 85℃)?|85℃|스펙 불명)$/, '콘덴서'],
+      [/^(1차|1·2차) 일본제 콘덴서$/, '콘덴서'], [/^(풀모듈러|(세미 )?모듈러 설계|케이블 일체형)$/, '모듈러 여부'], [/^AS \d+(년|개월)$/, 'AS 기간'], [/^MOLEX 케이블 없음$/, 'MOLEX 커넥터']],
+    '메인보드': [[/^\d+레이어 PCB$/, 'PCB'], [/^(M\.2 슬롯 \d+개|M\.2 PCIe 5\.0 지원|5\.0 M\.2 슬롯 \d+개|M\.2 SATA 지원)$/, 'M.2'], [/^ITX 보드$/, '규격'], [/^SATA 포트 \d+개$/, 'SATA'],
+      [/^(썬더볼트[45](·5)? 공식 지원|USB4 지원|후면 USB-C (미)?지원)$/, '후면 USB-C'], [/^전면 USB-C 헤더 지원$/, '전면 USB 헤더'], [/^((\d+(\.\d+)?Gbps )?(듀얼 )?랜포트 지원)$/, '유선랜 속도'],
+      [/^Dr\.MOS 전원부$/, '전원부 성능'], [/^PCIe 5\.0 (미)?지원$/, 'PCIe 슬롯'], [/^램 슬롯 \d+개$/, '램 슬롯'], [/^WIFI (미)?지원$/, 'WIFI 규격']],
+    'RAM': [[/^SK하이닉스 [MA]?다이 확정$/, '다이'], [/^방열판 탑재$/, '방열판'], [/^라이프타임 워런티$/, '보증 기간']],
+    '그래픽카드': [[/^베이퍼챔버 (미)?탑재$/, '베이퍼챔버'], [/^[23]팬 제품(으로 (높은|낮은) 쿨링 성능)?$/, '팬 개수']],
+    'SSD': [[/^(높은|낮은) TBW$/, 'TB당 TBW']],
+    'CPU쿨러': [[/^히트파이프 \d+개$/, '히트파이프'], [/^(2팬|팬 \d+개|(중앙에 )?1[34][05]mm (\d팬|팬) 사용)$/, '팬 사양'], [/^보증(기간 불명| \d+년)$/, '보증 기간']],
+    '시스템팬': [[/^높은 풍량$/, '최대 풍량'], [/^높은 풍압$/, '풍압'], [/^(조용함|시끄러움)$/, '최대 소음']]
+  };
+
   // ----- 부품 비교표 데이터 (스크립트 화면·이미지·공유 페이지 공용, 11/30) -----
   // 결과: [{ label, txt: [...], differ, best: Set(열 번호) }]
   // opts[i]: 견적에 담았던 옵션(램·SSD 용량 등). 있으면 그 옵션 가격으로, 없으면 모든 옵션 중 최저가로 비교
@@ -2898,19 +2916,26 @@ const PCC = (() => {
     row('최저가', items.map(minP), { dir: 'min', score: v => (v == null ? null : Number(v)) }, (p, i) => (p == null ? '가격 없음' : wonF(p) + (optOf(i) ? ` (${optOf(i)})` : items[i].prices.length > 1 ? '~' : '')));
     if (items[0].cat !== '케이스') { row('성능 점수', items.map(it => it.perf), { dir: 'max', score: v => (v == null || v === '' ? null : parseFloat(v)) }); row('추천 점수', items.map(it => it.rec), { dir: 'max', score: v => (v == null || v === '' ? null : parseFloat(v)) }); }
     // 1.2.2: 이슈·가점·감점은 항목 단위로 비교 — 모든 제품에 같은 항목(예: '1차 콘덴서 대만제', 8핀 케이블 2개(Y자·독립 무관))은 강조하지 않고, 다른 항목만 parts[i][j].u로 표시
+    // 스펙 줄 (12/26: 가점·감점에서 뺄 문구를 정하려고 먼저 만듦). 쿨러는 상세 스펙 표에 보증 기간이 없어 비교표에만 붙임
+    const pairs = items.map(it => { const ps = specPairsBody(it, {}, true); if (it.cat === 'CPU쿨러' && !ps.some(([k]) => k === '보증 기간')) ps.push(['보증 기간', it.warranty || '-']); return ps; });
+    const rel = items.length > 1 ? CMP_REL[items[0].cat] || [] : [];
+    // 그 제품의 스펙 줄에 값이 있을 때만 뺌 (빈칸이면 문구를 남겨 정보가 사라지지 않게)
+    const isRel = (t, i) => rel.some(([re, key]) => re.test(t) && pairs[i].some(([k, v]) => k === key && v && v !== '-'));
     const listRow = (label, vals) => {
-      const split = v => String(v || '').split(/,\s*(?![^()]*\))/).map(t => t.trim()).filter(t => t && !/^(없음|-)$/.test(t));
+      let hid = false;
+      const split = (v, i) => String(v || '').split(/,\s*(?![^()]*\))/).map(t => t.trim()).filter(t => t && !/^(없음|-)$/.test(t)).filter(t => { if (label === '이슈' || !isRel(t, i)) return true; hid = true; return false; });
       const norm = t => t.replace(/\s+/g, '').replace(/Y자|독립/g, '').toLowerCase();
       const lists = vals.map(split), sets = lists.map(l => new Set(l.map(norm)));
       const parts = lists.map(l => l.map(t => ({ t, u: items.length > 1 && !sets.every(st => st.has(norm(t))) })));
       const differ = parts.some(p => p.some(x => x.u)) || new Set(sets.map(st => st.size)).size > 1;
       if (onlyDiff && !differ) return;
-      out.push({ label, txt: lists.map(l => l.length ? l.join(', ') : '없음'), differ, best: new Set(), parts, list: true });
+      if (hid && lists.every(l => !l.length)) return;   // 뺀 뒤 모두 비면 줄을 숨김
+      out.push({ label, txt: lists.map(l => l.length ? l.join(', ') : hid ? '-' : '없음'), differ, best: new Set(), parts, list: true });
     };
     listRow('이슈', items.map(it => it.issue)); listRow('가점 요소', items.map(it => it.plus)); listRow('감점 요소', items.map(it => it.minus));
     // 스펙 줄: 상세 스펙 '전체 항목'과 같은 정리본 (검색용으로만 만든 중복 항목은 빼고, 합친 칸은 나눈 항목으로, 1.1.21~)
     //   최고값 표시는 원래 값으로 계산 (정리본은 '8레이어'처럼 단위가 붙음)
-    const pairs = items.map(it => specPairsBody(it, {}, true)), heads = [];
+    const heads = [];
     pairs.forEach(ps => { let at = 0; ps.forEach(([h]) => { if (!h) return; const k = heads.indexOf(h); if (k < 0) heads.splice(at++, 0, h); else at = k + 1; }); });
     heads.forEach(h => {
       const meta = FIELD_META[h], vals = pairs.map(ps => { const x = ps.find(([k]) => k === h); return x && x[1] !== '-' ? x[1] : ''; });
@@ -2920,6 +2945,7 @@ const PCC = (() => {
         '모듈러 여부': v => { const t = String(v || ''); return /풀/.test(t) ? 2 : /세미/.test(t) ? 1 : /일체|일반|논모듈러/.test(t) ? 0 : null; },   // 일반(일체형) < 세미 < 풀
         '80PLUS 인증': v => { const r = rankOf('80PLUS 등급', String(v || '').replace(/\s/g, '')); return r >= 0 ? r : null; },   // 12/25
         'MOLEX 커넥터': v => { const m = String(v || '').match(/(\d+)/); return m ? Number(m[1]) : /없음|X/i.test(String(v)) ? 0 : null; },   // 12/24: 커넥터 수는 많을수록
+        'PCIe 8핀 케이블': v => { const t = String(v || ''), sum = re => [...t.matchAll(re)].reduce((n, m) => n + Number(m[1]), 0), a = sum(/독립\s*(\d+)\s*개/g), y = sum(/Y자\s*(\d+)\s*개/g) + (/12V-2x6\(파워측\)/.test(t) ? 1 : 0); return a + y ? a + y + a / 100 : null; },
         'SATA 전원 커넥터': v => { const m = String(v || '').match(/(\d+)/); return m ? Number(m[1]) : null; },
         '12V-2x6 케이블': v => { const t = String(v || ''); if (/없음|별매/.test(t)) return 0; const w = t.match(/(\d+)\s*W/i); return w ? Number(w[1]) : null; } }[h];
       row(h, vals, meta && meta.type === 'rank' ? { dir: 'max', score: (v, i) => rankOf(h, raw[i]) } : extra ? { dir: 'max', score: (v, i) => { const x = extra(v); return x != null ? x : extra(raw[i]); } } : null);
@@ -6440,7 +6466,7 @@ const PCC = (() => {
       const boxes = items.map(it => picBox(it, () => chk())); tr.append(...boxes.map(b => el('td', {}, b))); chk(); t.append(tr);
     }
     for (const r of PCC.compareRows(items, onlyDiff))   // 비교표 내용은 core.js 공용 (공유 페이지와 같음)
-      t.append(el('tr', { class: r.differ ? 'drow' : '' }, r.label === '추천 점수' ? el('th', {}, r.label + ' ', recInfoBtn(new Set(items.map(it => PCC.recGuideOf(it.rec))))) : el('th', { text: r.label }), ...r.txt.map((v, i) => r.parts ? el('td', { class: ['plist', r.label === '가점 요소' ? 'pl-plus' : 'pl-minus', r.parts[i].length ? '' : 'iss-none'].filter(Boolean).join(' ') }, ...(r.parts[i].length ? r.parts[i].flatMap((x, j) => [j ? ', ' : '', el('span', { class: x.u ? 'uq' : 'cm', text: x.t })]) : ['없음'])) : el('td', { class: [r.best.has(i) ? 'best' : ''].filter(Boolean).join(' '), style: slotStyle(r.label) }, ...cmpCell(r.label, v)))));   // 1.1.31: 이슈 '없음'은 옅게, 있으면 빨강
+      t.append(el('tr', { class: r.differ ? 'drow' : '' }, r.label === '추천 점수' ? el('th', {}, r.label + ' ', recInfoBtn(new Set(items.map(it => PCC.recGuideOf(it.rec))))) : el('th', { text: r.label }), ...r.txt.map((v, i) => r.parts ? el('td', { class: ['plist', r.label === '가점 요소' ? 'pl-plus' : 'pl-minus', r.parts[i].length ? '' : 'iss-none'].filter(Boolean).join(' ') }, ...(r.parts[i].length ? r.parts[i].flatMap((x, j) => [j ? ', ' : '', el('span', { class: x.u ? 'uq' : 'cm', text: x.t })]) : [r.txt[i]])) : el('td', { class: [r.best.has(i) ? 'best' : ''].filter(Boolean).join(' '), style: slotStyle(r.label) }, ...cmpCell(r.label, v)))));   // 1.1.31: 이슈 '없음'은 옅게, 있으면 빨강
     return t;
   }
   // 1.2.0: 파워 계산 '부품 바로 담기'·부품 비교 검색창을 부품 검색 탭과 같은 모양으로 (돋보기·지우기 × + 5×2 분류 칸)
