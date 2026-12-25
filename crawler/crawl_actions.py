@@ -113,30 +113,6 @@ def patch_core(core):
 
         core.DanawaCrawler.SaveDiagnostics = save_diag
 
-        # 진단: 90개 보기가 안 되면 같은 화면에서 60개·30개 보기가 되는지 확인
-        orig_set = core.DanawaCrawler.SetPageSizeTo90
-
-        def set_size(self, browser):
-            try:
-                return orig_set(self, browser)
-            except Exception:
-                try:
-                    print_netlog(browser, "90개 보기")
-                except Exception as e:
-                    print(f"[요청 기록] 읽기 실패: {type(e).__name__}")
-                for n in (60, 30):
-                    try:
-                        before = tuple(self._State(browser)["codes"])
-                        core.Select(browser.find_element(core.By.CSS_SELECTOR, core.NEW_SIZE_CSS)).select_by_value(str(n))
-                        time.sleep(6)
-                        st = self._State(browser)
-                        print(f"[보기 시험] {n}개: 설정={st['size']} 상품={st['count']} 바뀜={tuple(st['codes']) != before}")
-                    except Exception as e:
-                        print(f"[보기 시험] {n}개: {type(e).__name__}")
-                raise
-
-        core.DanawaCrawler.SetPageSizeTo90 = set_size
-
     # 시스템팬(Fan): 케이스·쿨러처럼 이름 + 옵션(1개입·3팩·색상) + 가격으로 저장 → fan_prices.py가 제품별로 묶어 FanPrice.csv
     orig_color = core.DanawaCrawler.IsColorCategory
     orig_cols = core.DanawaCrawler.GetCategoryColumns
@@ -221,6 +197,34 @@ def blocked(crawler, url):
             pass
 
 
+# 12/25: 다나와가 특정 목록에서 '90개 보기'만 고장 나는 일이 있음(응답은 정상인데 화면이 안 바뀜, 60·30개는 정상)
+#   → 90개로 안 되면 그 카테고리만 60개, 30개 보기로 처음부터 다시 받음
+PAGE_SIZES = (90, 60, 30)
+
+
+def crawl_with_fallback(core, crawler, cat, name):
+    base_pages = core.MAX_PAGE_COUNT
+    try:
+        for i, size in enumerate(PAGE_SIZES):
+            core.PAGE_SIZE = size
+            core.MAX_PAGE_COUNT = -(-base_pages * PAGE_SIZES[0] // size)   # 받을 수 있는 상품 수는 90개 보기 때와 같게
+            crawler._codes[name] = []
+            try:
+                if crawler.CrawlingCategory(cat):
+                    if i:
+                        log(f"  {name}: {size}개 보기로 받음")
+                    return True
+            except Exception:
+                traceback.print_exc()
+            for f in Path(core.DATA_PATH).glob("*.partial.csv"):   # 받다 만 파일이 csv 브랜치에 섞여 올라가지 않게
+                f.unlink(missing_ok=True)
+            if i + 1 < len(PAGE_SIZES):
+                log(f"  {name}: {size}개 보기 실패 → {PAGE_SIZES[i + 1]}개 보기로 다시")
+        return False
+    finally:
+        core.PAGE_SIZE, core.MAX_PAGE_COUNT = PAGE_SIZES[0], base_pages
+
+
 def main():
     import danawa_crawler_core as core
     patch_core(core)
@@ -248,10 +252,7 @@ def main():
         t = time.time()
         crawler._codes[name] = []
         log(f"▶ {name} 시작")
-        try:
-            ok = bool(crawler.CrawlingCategory(cat))
-        except Exception:
-            traceback.print_exc(); ok = False
+        ok = crawl_with_fallback(core, crawler, cat, name)
         results[name] = ok
         if ok:
             try:

@@ -182,7 +182,7 @@ jobs:
           # 구글 쪽 일시 오류(Address unavailable·빈 응답)면 1분 뒤 한 번 더 시도
           res=$(call "$note")
           if ! check "$res"; then
-            if [ -z "$res" ] || echo "$res" | grep -qiE "Address unavailable|timed out|Service invoked too many|<html"; then
+            if [ -z "$res" ] || echo "$res" | grep -qiE "Address unavailable|사용할 수 없는 주소|timed out|Service invoked too many|<html"; then
               echo "일시적 오류로 보여 60초 뒤 다시 시도합니다"; sleep 60
               res=$(call "$note (재시도)"); check "$res"
             else exit 1; fi
