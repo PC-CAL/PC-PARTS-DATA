@@ -3939,6 +3939,8 @@ const PCC = (() => {
       .panel:is(.web,.split2) .sopts .prange { flex: 0 1 240px; min-width: 0; flex-wrap: nowrap; align-items: flex-start; } .panel:is(.web,.split2) .sopts .prange > .hint { line-height: 28px; } .panel:is(.web,.split2) .sopts .wonbox { flex: 1 1 0; min-width: 0; margin: 0; }
       .panel:is(.web,.split2) .sopts .prange .maxprice { width: 100%; min-width: 0; } .panel:is(.web,.split2) .sopts .sortsel { flex: none; }
     }
+    /* 휴대폰: 가격 범위 한 줄, '판매 중인 제품만'과 정렬 한 줄 (전에는 세 줄) */
+    @media (max-width: 480px) { .sopts { row-gap: 6px; } .sopts .sleft { display: contents; } .sopts .prange { flex: 0 0 100%; flex-wrap: nowrap; align-items: flex-start; } .sopts .prange > .hint { line-height: 32px; } .sopts .wonbox { flex: 1 1 0; min-width: 0; margin: 0; } .sopts .prange .maxprice { width: 100%; min-width: 0; } .sopts .sortsel { margin-left: auto; } }
   </style>
   <button class="fab" title="완본체 계산기 열기" hidden>완본체 계산기</button>
   <div class="panel" hidden>
@@ -5792,8 +5794,13 @@ const PCC = (() => {
     sortSel.addEventListener('change', () => { state.sort = sortSel.value; renderSearchResults(); });
     // 1.2.2: 가격은 '최소 ~ 최대' 범위 (조건 목록의 '가격'은 뺌)
     //   '150만'·'1500만'처럼 한글 단위도 (Enter·칸 벗어나면 적용, 입력 중 '= …원' 미리 보기)
-    const priceIn = (key, ph) => wonInput({ cls: 'maxprice', placeholder: ph, value: state[key] ? Number(state[key]).toLocaleString('ko-KR') : '',
-      onCommit: (raw, v) => { state[key] = String(raw).trim() && v ? String(v) : ''; render(); }, onCancel: () => render() });
+    //   12/25: 적은 칸만 새로 만들고 목록만 다시 그림 — 필터 줄 전체를 다시 그리면 바로 이어서 누른 다른 가격 칸이 사라져 커서가 풀림
+    const priceIn = (key, ph) => {
+      const again = () => box.replaceWith(priceIn(key, ph));
+      const box = wonInput({ cls: 'maxprice', placeholder: ph, value: state[key] ? Number(state[key]).toLocaleString('ko-KR') : '',
+        onCommit: (raw, v) => { state[key] = String(raw).trim() && v ? String(v) : ''; if (box.isConnected) { again(); renderSearchResults(); } else render(); }, onCancel: again });   // 적다가 분류를 바로 누르면 이미 새 칸이 그려진 뒤라 전체를 다시 그림
+      return box;
+    };
     const midW = isWide() && window.innerWidth < 1080;   // 펼친 폴드처럼 2단인데 폭이 좁은 화면
     const maxIn = el('span', { class: 'prange' }, priceIn('minPrice', midW ? '최소 (원)' : '최소 가격 (원)'), el('span', { class: 'hint', text: '~' }), priceIn('maxPrice', midW ? '최대 (원)' : '최대 가격 (원)'));
     const onlyChk = el('input', { type: 'checkbox' }); onlyChk.checked = state.onlyPriced !== false;
