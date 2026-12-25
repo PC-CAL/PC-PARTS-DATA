@@ -3914,19 +3914,22 @@ const PCC = (() => {
     table.cmp .picr .pic { width: 120px; height: 120px; max-width: 100%; } table.cmp .picr .pic.no { height: auto; justify-content: flex-start; } table.cmp .picr .pic.no::after { content: '사진 없음'; color: #8c959f; font-weight: 400; }
     @media (min-width: 850px) and (max-width: 1079px) { .panel:is(.web,.split2) .detail > .pic { width: 108px; height: 108px; } }
     @media (max-width: 480px) { .detail > .pic { width: 104px; height: 104px; } table.cmp .picr .pic { width: 96px; height: 96px; } }
-    .item.haspic { padding-left: 68px; min-height: 58px; box-sizing: border-box; align-items: center; align-content: center; }
-    .item .th { position: absolute; left: 14px; top: 50%; width: 44px; height: 44px; margin-top: -22px; box-sizing: border-box; border: 1px solid #e5e7eb; border-radius: var(--r-sm); background: #f6f8fa; } .item .th:has(img) { background: #fff; }
-    .item .th img { width: 100%; height: 100%; object-fit: contain; display: block; border-radius: 4px; }
-    .item.rank .th .rk { position: absolute; left: -6px; top: -5px; width: auto; min-width: 18px; height: 17px; padding: 0 4px; box-sizing: border-box; border-radius: 9px; background: rgba(66,74,83,.88); color: #fff; font-size: 11px; line-height: 17px; text-align: center; }
-    .item.haspic .scorebox { padding-left: 0 !important; }
-    @media (max-width: 480px) { .item.haspic { padding-left: 70px; min-height: 66px; } .item .th { left: 12px; width: 48px; height: 48px; margin-top: -24px; } .item.haspic.withsc .pr, .item.haspic.withsc .qadd { align-self: center; } }
-    /* 좁은 화면과 펼친 폴드(2단)는 이름·가격 / 분류·점수 두 줄로 (사진 때문에 이름 칸이 좁아져 세로로 길어지지 않게) */
+    /* 사진이 있는 검색 목록 — PC: 번호 | 사진 | 이름 | 가격(아래에 점수) | 담기 */
+    .item.haspic { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto auto; grid-template-areas: 'th nm pr qa' 'th nm mt qa'; column-gap: 12px; row-gap: 2px; align-items: center; padding-top: 7px; padding-bottom: 7px; }
+    .item.haspic.ranked { grid-template-columns: 22px 44px minmax(0, 1fr) auto auto; grid-template-areas: 'rk th nm pr qa' 'rk th nm mt qa'; }
+    .item.haspic .rk { grid-area: rk; text-align: right; color: #8b949e; font-size: var(--fs-sm); font-weight: 700; margin-right: -4px; }
+    .item.haspic .nm { grid-area: nm; min-width: 0; line-height: 1.35; text-wrap: pretty; } .item.haspic .pr { grid-area: pr; justify-self: end; align-self: end; line-height: 1.3; } .item.haspic .qadd { grid-area: qa; align-self: center; margin: 0; }
+    .item.haspic .meta { grid-area: mt; justify-self: end; align-self: start; display: inline-flex; gap: 4px; align-items: center; white-space: nowrap; } .item.haspic .scorebox { padding: 0; } .item.haspic .meta .xv { color: #57606a; font-size: var(--fs-sm); }
+    .item.haspic.nometa .pr { grid-row: 1 / 3; align-self: center; }
+    .item .th { grid-area: th; display: block; width: 44px; height: 44px; box-sizing: border-box; border: 1px solid #e5e7eb; border-radius: var(--r-sm); background: #f6f8fa; overflow: hidden; } .item .th:has(img) { background: #fff; }
+    .item .th img { width: 100%; height: 100%; object-fit: contain; display: block; }
+    /* 휴대폰·펼친 폴드(2단): 이름을 맨 위에 한 줄로 넓게, 아래에 사진 | 가격·점수 | 담기 */
     @media (max-width: 480px), (min-width: 850px) and (max-width: 1079px) {
-      .item.haspic { flex-wrap: wrap; row-gap: 3px; } .item.haspic > .cat { order: 2; } .item.haspic:has(> .cat)::before { content: ''; order: 2; flex: 0 0 100%; height: 0; margin-bottom: -3px; }
-      .item.haspic:not(:has(.pwadd)) .nm { flex: 1 1 0; min-width: 0; } .item.haspic:not(:has(.pwadd)) .pr { order: 1; } .item.haspic:not(:has(.pwadd)):not(.rank) .qadd { order: 1; }
-      .item.haspic:not(:has(.pwadd)) .scorebox { order: 2; flex: 0 0 100%; } .item.haspic:has(> .cat) .scorebox { flex: 0 1 auto !important; } .item.plus.haspic .pr.nowrap { order: 2; margin-left: 0; }
+      .item.haspic { grid-template-columns: 48px minmax(0, 1fr) auto; grid-template-areas: 'nm nm nm' 'th pr qa' 'th mt qa'; column-gap: 10px; row-gap: 0; padding-top: 6px; padding-bottom: 7px; }
+      .item.haspic.ranked { grid-template-columns: 20px 48px minmax(0, 1fr) auto; grid-template-areas: 'rk nm nm nm' '. th pr qa' '. th mt qa'; }
+      .item.haspic .rk { align-self: start; line-height: 1.6; margin-right: 0; text-align: left; } .item.haspic .nm { margin-bottom: 3px; } .item .th { width: 48px; height: 48px; }
+      .item.haspic .pr, .item.haspic .meta { justify-self: start; } .item.haspic .pr { align-self: end; margin-bottom: 1px; } .item.haspic .meta { margin-top: 1px; } .item.haspic.nometa .pr { grid-row: 2 / 4; margin: 0; }
     }
-    @media (min-width: 850px) and (max-width: 1079px) { .item.rank.haspic:not(:has(.pwadd)) .qadd { order: 1; } }
   </style>
   <button class="fab" title="완본체 계산기 열기" hidden>완본체 계산기</button>
   <div class="panel" hidden>
@@ -4008,16 +4011,25 @@ const PCC = (() => {
     if (c && imgsOld(c)) loadImgs().then(put); else put();
     return box;
   }
-  // 검색 목록용 작은 사진: 왼쪽에 겹쳐 놓고(줄바꿈과 상관없이 같은 자리) 화면 근처에 왔을 때만 받음. num = 순위 번호를 모서리에
-  function thumb(it, num) {
-    const c = pcodeOf(it), box = el('span', { class: 'th' }, num ? el('span', { class: 'rk', text: num }) : null);
+  // 검색 목록용 작은 사진: 칸 크기가 정해져 있어 사진이 늦거나 없어도 줄이 흔들리지 않음. 화면 근처에 왔을 때만 받음
+  function thumb(it) {
+    const c = pcodeOf(it), box = el('span', { class: 'th' + (it.cat === 'RAM' || it.cat === 'SSD' ? ' bar' : '') });
     const put = () => {
       const u = imgUrl(c); if (!u) return;
-      const im = el('img', { alt: '', loading: 'lazy', decoding: 'async', referrerpolicy: 'no-referrer' });
-      im.addEventListener('error', () => im.remove()); im.src = u + '?shrink=160:160'; box.prepend(im);
+      const im = el('img', { alt: '', loading: 'lazy', decoding: 'async', referrerpolicy: 'no-referrer', width: '48', height: '48' });
+      im.addEventListener('error', () => im.remove()); im.src = u + '?shrink=160:160'; box.append(im);
     };
     if (c && imgsOld(c)) loadImgs().then(put); else put();
     return box;
+  }
+  // 사진이 있는 목록 줄 (추천순·이름 검색·'검색어+항목' 공용). meta = 분류·점수·항목 값 (가격 아래)
+  //   이름 끝의 짧은 낱말(1TB, II, W 등)은 앞 낱말과 붙여서 혼자 다음 줄로 떨어지지 않게
+  function picItem(it, i, num, ...meta) {
+    const p = minPrice(it), ms = meta.filter(Boolean);
+    return el('div', { class: 'item haspic' + (num ? ' ranked' : '') + (ms.length ? '' : ' nometa'), 'data-idx': String(i) },
+      num ? el('span', { class: 'rk', text: num }) : null, thumb(it), el('span', { class: 'nm', text: it.name.replace(/ (\S{1,5})$/, '\u00a0$1') }),
+      el('span', { class: 'pr' + (p === null ? ' muted' : ''), text: p === null ? '가격 없음' : (it.prices.length > 1 ? won(p) + '~' : won(p)) }),
+      ms.length ? el('span', { class: 'meta' }, ...ms) : null, quickAdd(it));
   }
   const won = p => (p === null || p === undefined) ? '-' : Math.round(p).toLocaleString('ko-KR') + '원';
   const minPrice = it => { const ps = it.prices.map(p => p.price).filter(p => p !== null); return ps.length ? Math.min(...ps) : null; };
@@ -5826,7 +5838,8 @@ const PCC = (() => {
     if (!currentResults.length) { body.append(more || el('div', { class: 'msg', text: '검색 결과가 없습니다. 단어를 줄이거나 다르게 입력해 보세요.' })); return; }
     currentResults.forEach((it, i) => {
       const p = minPrice(it);
-      body.append(el('div', { class: 'item withsc' + (picsOn() ? ' haspic' : ''), 'data-idx': String(i) }, picsOn() ? thumb(it) : null,
+      if (picsOn()) { body.append(picItem(it, i, '', el('span', { class: 'cat', text: it.cat }), scoreBadges(it))); return; }
+      body.append(el('div', { class: 'item withsc', 'data-idx': String(i) },
         el('span', { class: 'cat', text: it.cat }), el('span', { class: 'nm', text: it.name }), scoreBadges(it),
         el('span', { class: 'pr' + (p === null ? ' muted' : ''), text: p === null ? '가격 없음' : (it.prices.length > 1 ? won(p) + '~' : won(p)) }), quickAdd(it)));
     });
@@ -5867,7 +5880,8 @@ const PCC = (() => {
     body.append(el('div', { class: 'msg', style: 'padding-bottom:4px', text: `${whole ? whole + ' 전체' : `'${m[1].trim()}' 검색 결과`} ${items.length.toLocaleString()}개 · '${col}' 같이 표시${items.length > 300 ? ' (앞 300개)' : ''}` }));
     currentResults.forEach((it, i) => {
       const p = minPrice(it), v = specAll(it, col);
-      body.append(el('div', { class: 'item plus' + (picsOn() ? ' haspic' : ''), 'data-idx': String(i) }, picsOn() ? thumb(it) : null,
+      if (picsOn()) { body.append(picItem(it, i, '', el('span', { class: 'cat', text: it.cat }), el('span', { class: 'xv', text: `${col} ${String(v || '').trim() || '-'}` }))); return; }
+      body.append(el('div', { class: 'item', 'data-idx': String(i) },
         el('span', { class: 'cat', text: it.cat }), el('span', { class: 'nm', text: it.name }),
         el('span', { class: 'pr muted nowrap', text: `${col} ${String(v || '').trim() || '-'}` }),
         el('span', { class: 'pr' + (p === null ? ' muted' : ''), text: p === null ? '가격 없음' : (it.prices.length > 1 ? won(p) + '~' : won(p)) }), quickAdd(it)));
@@ -6323,8 +6337,9 @@ const PCC = (() => {
     const lv = v => { const n = parseFloat(v); return isNaN(n) ? '' : n < 5 ? 'lo' : n < 7 ? 'mid' : 'hi'; };
     currentResults.forEach((it, i) => {
       const p = minPrice(it);
-      body.append(el('div', { class: 'item rank' + (picsOn() ? ' haspic' : ''), 'data-idx': String(i) },
-        picsOn() ? thumb(it, String(i + 1)) : el('span', { class: 'rk', text: String(i + 1) }),
+      if (picsOn()) { body.append(picItem(it, i, String(i + 1), cat ? null : el('span', { class: 'cat', text: it.cat }), scoreBadges(it))); return; }
+      body.append(el('div', { class: 'item rank', 'data-idx': String(i) },
+        el('span', { class: 'rk', text: String(i + 1) }),
         cat ? null : el('span', { class: 'cat', text: it.cat }),
         el('span', { class: 'nm', text: it.name }),
         it.cat !== '케이스' && (it.perf || it.rec) ? el('span', { class: 'scorebox' },
