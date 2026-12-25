@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기 (베타)
 // @namespace    https://github.com/PC-CAL/PC-PARTS-DATA/beta
-// @version      1.4.3.4
+// @version      1.5.0.0
 // @updateURL    https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @downloadURL  https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
@@ -3103,6 +3103,10 @@ const PCC = (() => {
   const NOTES_SHEET_URL = 'https://docs.google.com/spreadsheets/d/' + PCC.SHEET_ID + '/htmlview?gid=1908038046';   // 보기 전용 (편집 권한 요청 버튼 안 뜸)
   // 스크립트 패치노트: 1.0 배포부터 기록 (판올림할 때 맨 위에 ['버전', '추가|수정|삭제', '내용'] 추가)
   const SCRIPT_NOTES = [
+    ['1.5.0', '추가', "제품 사진: 부품 상세·부품 비교·부품 검색 목록에 다나와 제품 사진 표시. 상세와 비교의 사진은 누르면 크게 보기 (설정 '제품 사진'에서 끌 수 있음)"],
+    ['1.5.0', '변경', "부품 검색 목록: 휴대폰과 펼친 폴드는 제품 이름을 맨 위에 넓게 두고 그 아래에 사진·가격·점수·담기, PC는 점수를 가격 아래로 모으고 마우스를 올린 줄을 강조"],
+    ['1.5.0', '변경', "부품 검색 필터: 펼친 폴드는 가격·판매 중·정렬을 한 줄로, 휴대폰은 두 줄로 줄여 목록이 더 보이게 / '+ 조건 추가' 예시를 분류마다 다르게"],
+    ['1.5.0', '수정', "부품 검색에서 최소 가격을 적고 바로 최대 가격 칸을 누르면 커서가 풀려 이어서 적을 수 없던 문제"],
     ['1.4.3', '추가', "테마 색 고르기: 설정에서 초록(기본)·남색·청록·먹색·보라 중에 선택. 내보내는 이미지·표와 공유 링크도 같은 색으로 (웹 버전에도 '설정' 버튼 추가)"],
     ['1.4.3', '수정', "이름에 색이 들어 있고 색 옵션이 없는 제품(예: NOCTUA NH-U12A chromax.black)이 '판매 정보 없음'으로 나와 총합에서 빠지던 문제"],
     ['1.4.3', '수정', "견적 비교의 부품 합계·총합·평균 점수가 연한 회색이라 잘 안 보이던 것을 진한 글자로"],
