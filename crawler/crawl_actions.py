@@ -27,6 +27,31 @@ def log(msg):
     print(f"[{time.strftime('%H:%M:%S')}] {msg}", flush=True)
 
 
+NETLOG = bool(os.environ.get("CATEGORIES", "").strip())   # 일부만 돌릴 때만 요청 기록을 남김
+
+
+def print_netlog(browser, name):
+    # 공개 기록에 남으므로 주소는 호스트·경로까지만, 접속 IP·쿠키·쿼리는 찍지 않음
+    if browser is None:
+        return
+    req = {}
+    for row in browser.get_log("performance"):
+        m = json.loads(row["message"])["message"]
+        q, kind = m.get("params", {}), m.get("method")
+        i = q.get("requestId")
+        if kind == "Network.requestWillBeSent" and q.get("type") in ("XHR", "Fetch"):
+            u = q["request"]["url"].split("?")[0]
+            if "danawa" in u.split("/")[2]:
+                req[i] = {"m": q["request"]["method"], "u": u, "t": q["timestamp"], "r": "응답 없음"}
+        elif i in req and kind == "Network.responseReceived":
+            req[i]["r"] = f"{q['response']['status']} ({q['timestamp'] - req[i]['t']:.1f}초)"
+        elif i in req and kind == "Network.loadingFailed":
+            req[i]["r"] += f" / 실패 {q.get('errorText')} ({q['timestamp'] - req[i]['t']:.1f}초)"
+    print(f"[요청 기록] {name}: 다나와 요청 {len(req)}건")
+    for v in list(req.values())[-12:]:
+        print(f"[요청 기록]   {v['m']} {v['u'][:110]} → {v['r']}")
+
+
 def patch_core(core):
     from selenium import webdriver
 
@@ -41,6 +66,8 @@ def patch_core(core):
             opt.add_argument(a)
         opt.add_experimental_option("prefs", {"intl.accept_languages": "ko-KR,ko"})
         opt.add_experimental_option("excludeSwitches", ["enable-logging"])
+        if NETLOG:
+            opt.set_capability("goog:loggingPrefs", {"performance": "ALL"})
         browser = webdriver.Chrome(options=opt)   # 셀레니움이 크롬 버전에 맞는 드라이버를 알아서 씀
         try:
             # 헤드리스 표시(HeadlessChrome)를 지우고 한국 시간대로 접속
@@ -54,6 +81,19 @@ def patch_core(core):
         return browser
 
     core.DanawaCrawler.CreateBrowser = create_browser
+
+    # 일부 카테고리만 직접 돌릴 때: 오류가 나면 목록 요청에 다나와가 뭐라고 답했는지(응답 코드·걸린 시간) 기록
+    if NETLOG:
+        orig_diag = core.DanawaCrawler.SaveDiagnostics
+
+        def save_diag(self, browser, name, stage, error):
+            try:
+                print_netlog(browser, name)
+            except Exception as e:
+                print(f"[요청 기록] 읽기 실패: {type(e).__name__}")
+            return orig_diag(self, browser, name, stage, error)
+
+        core.DanawaCrawler.SaveDiagnostics = save_diag
 
     # 시스템팬(Fan): 케이스·쿨러처럼 이름 + 옵션(1개입·3팩·색상) + 가격으로 저장 → fan_prices.py가 제품별로 묶어 FanPrice.csv
     orig_color = core.DanawaCrawler.IsColorCategory
