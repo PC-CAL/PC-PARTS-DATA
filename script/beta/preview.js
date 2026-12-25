@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기 (베타)
 // @namespace    https://github.com/PC-CAL/PC-PARTS-DATA/beta
-// @version      1.5.0.0
+// @version      1.5.1.0
 // @updateURL    https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @downloadURL  https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
@@ -3103,6 +3103,7 @@ const PCC = (() => {
   const NOTES_SHEET_URL = 'https://docs.google.com/spreadsheets/d/' + PCC.SHEET_ID + '/htmlview?gid=1908038046';   // 보기 전용 (편집 권한 요청 버튼 안 뜸)
   // 스크립트 패치노트: 1.0 배포부터 기록 (판올림할 때 맨 위에 ['버전', '추가|수정|삭제', '내용'] 추가)
   const SCRIPT_NOTES = [
+    ['1.5.1', '추가', "제품 사진: 사진이 없던 제품 37개도 표시 (용량만 다른 SSD는 같은 모델 사진, 다나와에 사진이 없는 제품은 제조사·판매처 사진)"],
     ['1.5.0', '추가', "제품 사진: 부품 상세·부품 비교·부품 검색 목록에 다나와 제품 사진 표시. 상세와 비교의 사진은 누르면 크게 보기 (설정 '제품 사진'에서 끌 수 있음)"],
     ['1.5.0', '변경', "부품 검색 목록: 휴대폰과 펼친 폴드는 제품 이름을 맨 위에 넓게 두고 그 아래에 사진·가격·점수·담기, PC는 점수를 가격 아래로 모으고 마우스를 올린 줄을 강조"],
     ['1.5.0', '변경', "부품 검색 필터: 펼친 폴드는 가격·판매 중·정렬을 한 줄로, 휴대폰은 두 줄로 줄여 목록이 더 보이게 / '+ 조건 추가' 예시를 분류마다 다르게"],
@@ -3985,24 +3986,27 @@ const PCC = (() => {
   const PICS_KEY = 'pcc_pics', IMGS_KEY = 'pcc_imgs_v1', picsOn = () => GM_getValue(PICS_KEY, true) !== false;
   let imgs = null, imgsJob = null, imgsFail = 0;
   const pcodeOf = it => ((it && it.link || '').match(/[?&]pcode=(\d+)/) || [])[1] || '';
-  const imgsOld = c => { if (!imgs) imgs = GM_getValue(IMGS_KEY, null); return (!imgs || !imgs.m || Date.now() - imgs.ts > (c in imgs.m ? 7 * 864e5 : 432e5)) && Date.now() - imgsFail > 3e5; };
+  // 다나와 링크가 없는 제품은 images.json에 "분류|제품명"으로 적혀 있음 (같은 모델의 다른 용량 사진 등)
+  const picOf = it => { const m = imgs && imgs.m, c = pcodeOf(it); return !m || !it ? '' : c && m[c] ? c : m[it.cat + '|' + it.name] ? it.cat + '|' + it.name : ''; };
+  const imgsOld = it => { if (!imgs) imgs = GM_getValue(IMGS_KEY, null); return (!imgs || !imgs.m || Date.now() - imgs.ts > (picOf(it) ? 7 * 864e5 : 432e5)) && Date.now() - imgsFail > 3e5; };
   const loadImgs = () => imgsJob || (imgsJob = fetchText(DATA_BASE + 'images.json?t=' + Math.floor(Date.now() / 36e5)).then(t => { const m = JSON.parse(t); imgs = { ts: Date.now(), m }; GM_setValue(IMGS_KEY, imgs); })
     .catch(() => { imgsFail = Date.now(); }).then(() => { imgsJob = null; }));
-  function imgUrl(c) {
-    const n = imgs && imgs.m && imgs.m[c]; if (!n) return '';
+  function imgUrl(it) {
+    const c = picOf(it), n = c && imgs.m[c]; if (!n) return '';
+    if (n.startsWith('https://')) return n; if (n.startsWith('pic/')) return DATA_BASE + n;   // 다나와에 사진이 없는 제품: 다른 곳의 사진 주소 / 저장소 pic 폴더에 올린 사진
     const z = c.padStart(9, '0');
     return 'https://img.danuri.io/catalog-image/' + (n.includes('/') ? n : `${z.slice(6)}/${z.slice(3, 6)}/${z.slice(0, 3)}/${n}`);
   }
   // 사진 크게 보기 (상세·비교 공용): 이미 받은 사진을 먼저 띄우고 큰 사진(600)이 오면 바꿈
   function openPic(it, src) {
-    const u = imgUrl(pcodeOf(it)); if (!u) return;
+    const u = imgUrl(it); if (!u) return;
     const old = root.querySelector('.notes-modal'); if (old) old.remove();
     const close = () => m.remove(), im = el('img', { alt: it.name + ' 사진', referrerpolicy: 'no-referrer' }), big = el('img', { referrerpolicy: 'no-referrer' });
     im.src = src; big.addEventListener('load', () => { im.src = big.src; }); big.src = u + '?shrink=600:600';
     const m = el('div', { class: 'notes-modal picmodal', onclick: e => { if (e.target === m) close(); } },
       el('div', { class: 'notes-box' },
         el('div', { class: 'notes-hd' }, el('b', { text: it.name }), el('button', { class: 'x', text: '×', title: '닫기', onclick: close })),
-        im, el('a', { class: 'btn', href: it.link, target: '_blank', rel: 'noopener noreferrer', text: '다나와에서 보기 ↗' })));
+        im, /^https:\/\//.test(it.link) ? el('a', { class: 'btn', href: it.link, target: '_blank', rel: 'noopener noreferrer', text: pcodeOf(it) ? '다나와에서 보기 ↗' : '제품 페이지 보기 ↗' }) : null));
     panel.append(m);
   }
   const zoomIcon = () => {   // 돋보기 (사이트 보안 설정에 안 걸리게 요소로 그림)
@@ -4012,29 +4016,28 @@ const PCC = (() => {
   };
   // 사진 칸 하나 (누르면 크게 보기). 사진이 없거나 못 불러오면 'no' 표시 → 상세는 칸을 숨기고 비교는 '사진 없음'
   function picBox(it, done) {
-    const c = pcodeOf(it);
     const box = el('button', { type: 'button', class: 'pic', title: '크게 보기', 'aria-label': it.name + ' 사진 크게 보기', onclick: e => { e.stopPropagation(); const i = box.querySelector('img'); if (i && i.naturalWidth) openPic(it, i.src); } });
     const no = () => { box.replaceChildren(); box.disabled = true; box.removeAttribute('title'); box.setAttribute('aria-label', '사진 없음'); box.classList.add('no'); if (done) done(); };
     const put = () => {
-      const u = imgUrl(c); if (!u) { no(); return; }
+      const u = imgUrl(it); if (!u) { no(); return; }
       const im = el('img', { alt: '', referrerpolicy: 'no-referrer', decoding: 'async' }); let n = 0;
       const small = () => { n++; im.src = u + '?shrink=160:160'; };
       im.addEventListener('error', () => { if (n) no(); else small(); });   // 큰 크기만 안 되거나 아주 늦는(7초 이상) 사진이 가끔 있음 → 작은 크기로 한 번 더
       setTimeout(() => { if (!n && !im.naturalWidth) small(); }, 3000);
       im.src = u + '?shrink=330:330'; box.append(im, zoomIcon());
     };
-    if (c && imgsOld(c)) loadImgs().then(put); else put();
+    if (imgsOld(it)) loadImgs().then(put); else put();
     return box;
   }
   // 검색 목록용 작은 사진: 칸 크기가 정해져 있어 사진이 늦거나 없어도 줄이 흔들리지 않음. 화면 근처에 왔을 때만 받음
   function thumb(it) {
-    const c = pcodeOf(it), box = el('span', { class: 'th' });
+    const box = el('span', { class: 'th' });
     const put = () => {
-      const u = imgUrl(c); if (!u) return;
+      const u = imgUrl(it); if (!u) return;
       const im = el('img', { alt: '', loading: 'lazy', decoding: 'async', referrerpolicy: 'no-referrer', width: '48', height: '48' });
       im.addEventListener('error', () => im.remove()); im.src = u + '?shrink=160:160'; box.append(im);
     };
-    if (c && imgsOld(c)) loadImgs().then(put); else put();
+    if (imgsOld(it)) loadImgs().then(put); else put();
     return box;
   }
   // 사진이 있는 목록 줄 (추천순·이름 검색·'검색어+항목' 공용). meta = 분류·점수·항목 값 (가격 아래)
@@ -7408,7 +7411,7 @@ const PCC = (() => {
           btn.addEventListener('click', e => { e.stopPropagation(); menu.hidden = !menu.hidden; if (!menu.hidden) document.addEventListener('pointerdown', away, true); });
           const wrap = el('span', { style: 'position:relative;display:inline-block' }, btn, menu);
           return wrap; })())),
-      picsOn() && pcodeOf(it) ? picBox(it) : null, el('div', {}, el('span', { class: 'cat', text: it.cat })), el('h2', { text: it.name }));
+      picsOn() ? picBox(it) : null, el('div', {}, el('span', { class: 'cat', text: it.cat })), el('h2', { text: it.name }));
     const mainBtns = state.pwMode ? el('div', { class: 'btnrow dmain' }, pwBtn(it, true)) : el('div', { class: 'btnrow dmain' },
       el('button', { class: 'btn', text: '견적에 담기', onclick: () => addToBuild(it) }),
       state.cmpMode ? cmpBtn(it, true) : el('button', { class: 'btn ghost', text: inPartCmp(it) ? '비교에서 빼기' : '비교에 담기', onclick: e => { togglePartCmp(it); e.target.textContent = inPartCmp(it) ? '비교에서 빼기' : '비교에 담기'; showToast(inPartCmp(it) ? `부품 비교에 담았습니다 (${loadPartCmp().length}개)` : '부품 비교에서 뺐습니다.', 1500); } }));
