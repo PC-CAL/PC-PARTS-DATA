@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기 (베타)
 // @namespace    https://github.com/PC-CAL/PC-PARTS-DATA/beta
-// @version      1.4.2.1
+// @version      1.4.3.0
 // @updateURL    https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @downloadURL  https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
@@ -3102,6 +3102,9 @@ const PCC = (() => {
   const NOTES_SHEET_URL = 'https://docs.google.com/spreadsheets/d/' + PCC.SHEET_ID + '/htmlview?gid=1908038046';   // 보기 전용 (편집 권한 요청 버튼 안 뜸)
   // 스크립트 패치노트: 1.0 배포부터 기록 (판올림할 때 맨 위에 ['버전', '추가|수정|삭제', '내용'] 추가)
   const SCRIPT_NOTES = [
+    ['1.4.3', '추가', "테마 색 고르기: 설정에서 초록(기본)·남색·청록·먹색·보라 중에 선택. 내보내는 이미지·표와 공유 링크도 같은 색으로 (웹 버전에도 '설정' 버튼 추가)"],
+    ['1.4.3', '수정', "이름에 색이 들어 있고 색 옵션이 없는 제품(예: NOCTUA NH-U12A chromax.black)이 '판매 정보 없음'으로 나와 총합에서 빠지던 문제"],
+    ['1.4.3', '수정', "견적 비교의 부품 합계·총합·평균 점수가 연한 회색이라 잘 안 보이던 것을 진한 글자로"],
     ['1.4.2', '추가', "팬 미포함(팬리스) 수랭: 견적에 담은 시스템팬을 라디에이터에 먼저 다는 것으로 계산(팬 자리·소비 전력·팬 헤더·라디에이터 두께). 모자라면 '라디에이터에 달 팬 N개가 더 필요함'으로 안내"],
     ['1.4.2', '추가', "시스템팬이 케이스 자리보다 많을 때, 라디에이터 양쪽에 겹쳐 다는 푸시풀(샌드위치)로 들어가는지 두께까지 확인"],
     ['1.4.2', '수정', "부품 인식: 제품명 뒤에 'x1'·'x3'·'3개' 같은 개수가 붙으면 비슷한 다른 제품으로 잡히던 문제 (예: RTX 5060 Ti 16GB x1 → 8GB, 14700K x1 → 14700KF)"],
@@ -3227,11 +3230,11 @@ const PCC = (() => {
   // 설정 (Tampermonkey 메뉴 없이도 쓸 수 있게 패널 안에서): 화면 버튼, 버튼 위치, 단축키
   // ----- 테마 색 (12/25, 1.4.2.1) -----
   //   설정 > 테마 색. 기본은 초록. 이미지·표 복사·공유 링크도 같은 색. 점수(좋음 초록)·주의·문제·참고 색은 뜻이 있어서 그대로 둠
-  const THEME_KEY = 'pcc_theme', THEME_VARS = { '#375623': 'tc', '#2d5016': 'tc-d', '#2b4516': 'tc-k', '#3a5a1f': 'tc-kb', '#5b7f3a': 'tc-s', '#8fb07a': 'tc-l1', '#b7cfa6': 'tc-l2', '#e2efda': 'tc-b3', '#e6f2df': 'tc-b2', '#eef6ea': 'tc-b1', '#f4f8f1': 'tc-b0', '#edf0eb': 'tc-ln', '#dfe9d6': 'tc-hs', '#e7efe1': 'tc-b4', '#f3f6f1': 'tc-b5' };
-  const THEMES = { green: ['초록', null], navy: ['남색', ['#1f3d64', '#103360', '#122e53', '#1a3c6a', '#345c8f', '#7390b7', '#a1b7d4', '#d7e3f2', '#dde7f4', '#e8eff8', '#f0f4f9', '#eaedf1', '#d4deeb', '#dfe7f1', '#f0f3f7']],
-    teal: ['청록', ['#17555d', '#094f58', '#0b444b', '#115963', '#297f8b', '#6eb3bc', '#9dd1d8', '#d5f0f4', '#dbf3f6', '#e7f7f9', '#eff8fa', '#eaf0f1', '#d2eaed', '#def0f2', '#f0f6f7']],
-    ink: ['먹색', ['#2e343c', '#242b33', '#20252c', '#2d343d', '#4b545e', '#8d949d', '#b4bac1', '#e1e4e8', '#e6e8eb', '#eef0f2', '#f3f4f6', '#ededee', '#dddfe2', '#e6e8ea', '#f3f3f4']],
-    violet: ['보라', ['#3e2d6a', '#321e66', '#2f1f5b', '#3b296f', '#5a4692', '#897baf', '#b1a7ce', '#e0dbee', '#e4dff2', '#edeaf6', '#f3f1f8', '#ecebf0', '#dbd6e9', '#e5e1ef', '#f2f1f6']] };
+  const THEME_KEY = 'pcc_theme', THEME_VARS = { '#375623': 'tc', '#2d5016': 'tc-d', '#2b4516': 'tc-k', '#3a5a1f': 'tc-kb', '#5b7f3a': 'tc-s', '#8fb07a': 'tc-l1', '#b7cfa6': 'tc-l2', '#e2efda': 'tc-b3', '#e6f2df': 'tc-b2', '#eef6ea': 'tc-b1', '#f4f8f1': 'tc-b0', '#edf0eb': 'tc-ln', '#dfe9d6': 'tc-hs', '#e7efe1': 'tc-b4', '#f3f6f1': 'tc-b5', '#1a7f37': 'tc-a', '#116329': 'tc-ah' };   // 뒤의 둘은 링크 글자 (초록 테마에서는 예전 색 그대로)
+  const THEMES = { green: ['초록', null], navy: ['남색', ['#1f3d64', '#103360', '#122e53', '#1a3c6a', '#345c8f', '#7390b7', '#a1b7d4', '#d7e3f2', '#dde7f4', '#e8eff8', '#f0f4f9', '#eaedf1', '#d4deeb', '#dfe7f1', '#f0f3f7', '#1f3d64', '#103360']],
+    teal: ['청록', ['#17555d', '#094f58', '#0b444b', '#115963', '#297f8b', '#6eb3bc', '#9dd1d8', '#d5f0f4', '#dbf3f6', '#e7f7f9', '#eff8fa', '#eaf0f1', '#d2eaed', '#def0f2', '#f0f6f7', '#17555d', '#094f58']],
+    ink: ['먹색', ['#2e343c', '#242b33', '#20252c', '#2d343d', '#4b545e', '#8d949d', '#b4bac1', '#e1e4e8', '#e6e8eb', '#eef0f2', '#f3f4f6', '#ededee', '#dddfe2', '#e6e8ea', '#f3f3f4', '#2e343c', '#242b33']],
+    violet: ['보라', ['#3e2d6a', '#321e66', '#2f1f5b', '#3b296f', '#5a4692', '#897baf', '#b1a7ce', '#e0dbee', '#e4dff2', '#edeaf6', '#f3f1f8', '#ecebf0', '#dbd6e9', '#e5e1ef', '#f2f1f6', '#3e2d6a', '#321e66']] };
   const themeId = () => { const t = GM_getValue(THEME_KEY, ''); return THEMES[t] ? t : 'green'; };
   const tc = c => { const t = THEMES[themeId()][1]; return t ? t[Object.keys(THEME_VARS).indexOf(c)] || c : c; };   // 초록 테마의 색 → 지금 테마의 색
   const withTheme = url => (themeId() === 'green' ? url : url + '&t=' + themeId());   // 공유 페이지도 같은 색으로
@@ -3358,7 +3361,7 @@ const PCC = (() => {
   <style>
     :host { --r-xs: 4px; --r-sm: 6px; --r-md: 8px; --r-lg: 10px; --r-pill: 999px;
       --fs-xs: 11px; --fs-sm: 12px; --fs-md: 13px; --fs-lg: 14px; --fs-xl: 16px; --fs-2xl: 18px; --fs-3xl: 26px; }   /* 12/24 2차: 모서리·글자 크기 토큰 */
-    :host { --tc: #375623; --tc-d: #2d5016; --tc-k: #2b4516; --tc-kb: #3a5a1f; --tc-s: #5b7f3a; --tc-l1: #8fb07a; --tc-l2: #b7cfa6; --tc-b3: #e2efda; --tc-b2: #e6f2df; --tc-b1: #eef6ea; --tc-b0: #f4f8f1; --tc-ln: #edf0eb; --tc-hs: #dfe9d6; --tc-b4: #e7efe1; --tc-b5: #f3f6f1; }   /* 12/25(1.4.2.1): 테마 색 (설정에서 고르면 아래 테마 스타일이 덮어씀) */
+    :host { --tc: #375623; --tc-d: #2d5016; --tc-k: #2b4516; --tc-kb: #3a5a1f; --tc-s: #5b7f3a; --tc-l1: #8fb07a; --tc-l2: #b7cfa6; --tc-b3: #e2efda; --tc-b2: #e6f2df; --tc-b1: #eef6ea; --tc-b0: #f4f8f1; --tc-ln: #edf0eb; --tc-hs: #dfe9d6; --tc-b4: #e7efe1; --tc-b5: #f3f6f1; --tc-a: #1a7f37; --tc-ah: #116329; }   /* 12/25(1.4.2.1): 테마 색 (설정에서 고르면 아래 테마 스타일이 덮어씀) */
     :host { all: initial; color-scheme: light; }
     * { box-sizing: border-box; font-family: 'Pretendard','Malgun Gothic','Apple SD Gothic Neo',sans-serif; }
     .fab { position: fixed; right: 20px; bottom: 20px; touch-action: none; z-index: 2147483646; height: 44px; padding: 0 16px; border-radius: var(--r-pill);
@@ -3385,7 +3388,7 @@ const PCC = (() => {
     .detail .dsub { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; }
     .btn.xs { padding: 2px 7px; font-size: var(--fs-xs); min-height: 0; }
     .detail .bigprice { display: flex; align-items: baseline; gap: 8px; margin: 10px 0 4px; } .detail .bigprice b { font-size: var(--fs-3xl); color: #1f2328; }
-    .detail .dnlink { color: #1a7f37; text-decoration: underline; text-underline-offset: 2px; font-weight: 400; font-size: var(--fs-sm); } .detail .dnlink:hover { color: #116329; }
+    .detail .dnlink { color: var(--tc-a); text-decoration: underline; text-underline-offset: 2px; font-weight: 400; font-size: var(--fs-sm); } .detail .dnlink:hover { color: var(--tc-ah); }
     .detail .dmain { margin: 12px 0 4px; } .detail .dmain .btn { flex: 1; justify-content: center; }
     .layout-split { display: block; } .side[hidden] { display: none; }
     /* 12/24: 넓은 화면 2단 배치는 900px부터 (폴드8 펼침 933 등). 위쪽 머리(제목·탭 한 줄)는 탭 글자가 잘리지 않게 1080px부터 */
@@ -3575,10 +3578,10 @@ const PCC = (() => {
     table.cmp tr.drow td { font-weight: 600; } table.cmp tr.drow th { background: #fff4cc; box-shadow: inset 3px 0 0 #e3b341; }   /* 1.2.2: 다른 줄은 이름 칸만 노랑(왼쪽 선) + 값 굵게 — 표 전체가 노랗지 않게 */
     table.cmp td.plist { font-weight: 400 !important; } table.cmp td.plist .cm { color: #6b7280; } table.cmp td.plist .uq { font-weight: 700; border-radius: 3px; padding: 0 1px 0 3px; }
     table.cmp td.pl-minus .uq { background: #fde8e8; color: #8b1a1a; } table.cmp td.pl-plus .uq { background: #e3f2dc; color: #2d5016; }
-    table.cmp tr:not(.drow) td:not(.best):not(.plist) { color: #6b7280; }   /* 1.2.2: 같은 값 줄은 회색으로 낮춤 */
+    table.cmp tr:not(.drow):not(.sumr) td:not(.best):not(.plist) { color: #6b7280; }   /* 1.2.2: 같은 값 줄은 회색으로 낮춤 */
     table.cmp .replink { color: var(--tc); font-weight: 600; } table.cmp .clab { color: #6b7280; font-weight: 400; }
     table.cmp tr:first-child th:has(.btn) { padding-bottom: 40px; padding-right: 26px; } table.cmp tr:first-child th .x { position: absolute; top: 6px; right: 6px; }
-    table.cmp td.iss-none { color: #8c959f; font-weight: 400 !important; } table.cmp td.iss-yes { color: #cf222e; } table.cmp td.diff:not(.best) { background: #fff8e1; } table.cmp td.diff.tn1 { background: #e6f1fc; } table.cmp td.diff.tn2 { background: #f1e9fb; } table.cmp td.diff.tn3 { background: #fdeadf; } table.cmp tr:first-child th .mvrow { position: absolute; left: 8px; right: 8px; bottom: 8px; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; } .mvrow .mvb { margin-left: auto; display: inline-flex; gap: 3px; } .mvrow .mvb .btn { padding: 2px 6px; font-size: 10px; min-height: 26px; } .mvrow .mvb .btn:disabled { opacity: .3; cursor: default; } @media (max-width: 1000px) { table.cmp tr:first-child:has(th:nth-child(6)) th:has(.btn) { padding-bottom: 72px; } }   /* 견적에 담기 버튼 높이 맞춤 */ table.cmp tr:first-child th a { color: #1a7f37; font-weight: 700; } table.cmp th .x { border: none; background: none; color: #8c959f; cursor: pointer; padding: 0 2px; } .cmpwrap + .cmpwrap { margin-top: 14px; }
+    table.cmp td.iss-none { color: #8c959f; font-weight: 400 !important; } table.cmp td.iss-yes { color: #cf222e; } table.cmp td.diff:not(.best) { background: #fff8e1; } table.cmp td.diff.tn1 { background: #e6f1fc; } table.cmp td.diff.tn2 { background: #f1e9fb; } table.cmp td.diff.tn3 { background: #fdeadf; } table.cmp tr:first-child th .mvrow { position: absolute; left: 8px; right: 8px; bottom: 8px; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; } .mvrow .mvb { margin-left: auto; display: inline-flex; gap: 3px; } .mvrow .mvb .btn { padding: 2px 6px; font-size: 10px; min-height: 26px; } .mvrow .mvb .btn:disabled { opacity: .3; cursor: default; } @media (max-width: 1000px) { table.cmp tr:first-child:has(th:nth-child(6)) th:has(.btn) { padding-bottom: 72px; } }   /* 견적에 담기 버튼 높이 맞춤 */ table.cmp tr:first-child th a { color: var(--tc-a); font-weight: 700; } table.cmp th .x { border: none; background: none; color: #8c959f; cursor: pointer; padding: 0 2px; } .cmpwrap + .cmpwrap { margin-top: 14px; }
     .answer { padding: 12px; background: #f6f8fa; border-bottom: 1px solid #e5e7eb; }
     .answer .ans-part { display: flex; gap: 6px; align-items: center; margin-bottom: 6px; } .answer .ans-part .info { font-size: var(--fs-md); font-weight: 700; text-align: left; }
     .answer table { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); } .answer th { text-align: left; color: #57606a; font-weight: 600; padding: 3px 8px 3px 0; width: 34%; vertical-align: top; }
