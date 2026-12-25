@@ -9,6 +9,9 @@
 파일 모양: {"12377276": "6573…992e.jpg", ...}
   주소 = https://img.danuri.io/catalog-image/<코드 끝 3자리>/<가운데 3자리>/<앞 3자리>/<파일 이름>  (코드는 9자리로 0을 채움)
   파일 이름에 '/'가 있으면 폴더까지 적은 것 (코드와 폴더가 다른 드문 경우)
+
+다나와에 그 제품 사진이 없을 때: images_extra.json 에 직접 적음 (같은 모델의 다른 용량 사진 등)
+  키 = 상품 코드 또는 "분류|제품명"(다나와 링크가 없는 제품), 값 = 위와 같은 폴더까지 적은 주소. 제품이 시트에서 빠지면 images.json 에서도 빠짐
 """
 import json
 import re
@@ -18,21 +21,26 @@ from pathlib import Path
 BASE = Path(__file__).resolve().parent
 ROOT = BASE.parent
 OUT = ROOT / "images.json"
+EXTRA = BASE / "images_extra.json"
 
 
 def merge(found):
     old = json.loads(OUT.read_text(encoding="utf-8")) if OUT.exists() else {}
-    codes = set(re.findall(r"pcode=(\d+)", (ROOT / "data.json").read_text(encoding="utf-8")))
+    extra = json.loads(EXTRA.read_text(encoding="utf-8")) if EXTRA.exists() else {}
+    data = (ROOT / "data.json").read_text(encoding="utf-8")
+    codes = set(re.findall(r"pcode=(\d+)", data))
     if len(codes) < 1000:   # data.json이 비정상이면 건드리지 않음
         print(f"[사진 주소] data.json 상품 코드가 {len(codes)}개뿐 → 그대로 둠")
         return 0
-    new = {c: v for c, v in {**old, **found}.items() if c in codes}
+    names = {k: v for k, v in extra.items() if "|" in k and k.split("|", 1)[1] in data}
+    new = {c: v for c, v in {**old, **{k: v for k, v in extra.items() if "|" not in k}, **found}.items() if c in codes}
+    new.update(names)
     if len(new) < len(old) * 0.8:
         print(f"[사진 주소] {len(old)} → {len(new)}개로 너무 많이 줄어듦 → 그대로 둠")
         return 0
-    body = "{\n" + ",\n".join(f'"{c}":"{new[c]}"' for c in sorted(new, key=int)) + "\n}\n"   # 한 줄에 하나씩 (바뀐 줄만 기록에 남게)
+    body = "{\n" + ",\n".join(f'{json.dumps(c, ensure_ascii=False)}:"{new[c]}"' for c in sorted(new, key=lambda k: (0, int(k), "") if k.isdigit() else (1, 0, k))) + "\n}\n"   # 한 줄에 하나씩 (바뀐 줄만 기록에 남게)
     OUT.write_text(body, encoding="utf-8")
-    print(f"[사진 주소] {len(new)}/{len(codes)}개 (추가 {len(new.keys() - old.keys())}, 바뀜 {sum(1 for c in new if c in old and old[c] != new[c])}, 빠짐 {len(old.keys() - new.keys())})")
+    print(f"[사진 주소] {len(new) - len(names)}/{len(codes)}개 + 이름으로 적은 {len(names)}개 (추가 {len(new.keys() - old.keys())}, 바뀜 {sum(1 for c in new if c in old and old[c] != new[c])}, 빠짐 {len(old.keys() - new.keys())})")
     return 0
 
 
