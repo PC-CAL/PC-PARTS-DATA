@@ -7,7 +7,7 @@
 <meta property="og:title" content="완본체 견적 · 완본체 부품 계산기">
 <meta property="og:description" content="완본체 판매 페이지 사양을 다나와 최저가로 계산한 견적입니다. 계산기 설치는 그리즈포크에서.">
 <style>
-  :root { --g: #375623; --bg: #f6f8fa; --tx: #1f2328; --mu: #57606a; }
+  :root { --g: #375623; --gb: #e7efe1; --bg: #f6f8fa; --tx: #1f2328; --mu: #57606a; }
   * { box-sizing: border-box; }
   body { word-break: keep-all; overflow-wrap: break-word; }   /* 12/24: 안내·가감점 문구가 단어 중간에서 끊기지 않게 */
   body { margin: 0; font-family: 'Malgun Gothic', 'Apple SD Gothic Neo', Pretendard, sans-serif; background: var(--bg); color: var(--tx); }
@@ -28,7 +28,7 @@
   th, td { padding: 8px 6px; border-bottom: 1px solid #eaeef2; text-align: left; vertical-align: top; }
   th { background: #f6f8fa; font-size: 13px; color: var(--mu); white-space: nowrap; }
   td.n { text-align: right; white-space: nowrap; }
-  .cat { display: inline-block; background: #e7efe1; color: var(--g); border-radius: 6px; padding: 1px 6px; font-size: 12px; font-weight: 700; white-space: nowrap; }
+  .cat { display: inline-block; background: var(--gb); color: var(--g); border-radius: 6px; padding: 1px 6px; font-size: 12px; font-weight: 700; white-space: nowrap; }
   .pill { display: inline-block; min-width: 34px; text-align: center; border-radius: 10px; padding: 1px 6px; font-weight: 700; font-size: 13px; color: #fff; }
   .hi { background: #2da44e; } .md { background: #bf8700; } .lo { background: #cf222e; }
   .up { color: #cf222e; font-size: 12px; } .dn { color: #1a7f37; font-size: 12px; } .same { color: var(--mu); font-size: 12px; }
@@ -72,6 +72,7 @@
   .pill[title] { cursor: help; }
   @media (max-width: 560px) { table { font-size: 13px; } th.sc, td.sc { display: none; } .msc { display: block; } }
 </style>
+<script>/* 12/25: 공유한 사람의 테마 색 (&t=) */ (function () { var t = { navy: ['#1f3d64', '#dfe7f1'], teal: ['#17555d', '#def0f2'], ink: ['#2e343c', '#e6e8ea'], violet: ['#3e2d6a', '#e5e1ef'] }[new URLSearchParams(location.search).get('t')]; if (t) { document.documentElement.style.setProperty('--g', t[0]); document.documentElement.style.setProperty('--gb', t[1]); } })();</script>
 </head>
 <body>
 <header>
