@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기 (베타)
 // @namespace    https://github.com/PC-CAL/PC-PARTS-DATA/beta
-// @version      1.4.3.2
+// @version      1.4.3.3
 // @updateURL    https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @downloadURL  https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
@@ -3260,7 +3260,7 @@ const PCC = (() => {
     const picsRow = () => {
       const c = el('input', { type: 'checkbox' }); c.checked = picsOn();
       c.addEventListener('change', () => { GM_setValue(PICS_KEY, c.checked); render(); });
-      return row('제품 사진', el('label', { class: 'set-chk' }, c, ' 부품 상세·부품 비교에 사진 보이기'), el('div', { class: 'hint', text: '사진은 다나와에서 바로 불러옵니다. 데이터를 아끼려면 끄세요.' }));
+      return row('제품 사진', el('label', { class: 'set-chk' }, c, ' 부품 검색·상세·비교에 사진 보이기'), el('div', { class: 'hint', text: '사진은 다나와에서 바로 불러옵니다. 데이터를 아끼려면 끄세요.' }));
     };
     const fabRow = () => {
             const st = fabStyle(), save = patch => { GM_setValue(FABSTYLE_KEY, Object.assign(fabStyle(), patch)); styleFab(); if (typeof placeFab === 'function') placeFab(); };
@@ -3914,6 +3914,22 @@ const PCC = (() => {
     table.cmp .picr .pic { width: 120px; height: 120px; max-width: 100%; } table.cmp .picr .pic.no { height: auto; justify-content: flex-start; } table.cmp .picr .pic.no::after { content: '사진 없음'; color: #8c959f; font-weight: 400; }
     @media (min-width: 850px) and (max-width: 1079px) { .panel:is(.web,.split2) .detail > .pic { width: 108px; height: 108px; } }
     @media (max-width: 480px) { .detail > .pic { width: 104px; height: 104px; } table.cmp .picr .pic { width: 96px; height: 96px; } }
+    /* 사진이 있는 검색 목록 — PC: 번호 | 사진 | 이름 | 가격(아래에 점수) | 담기 */
+    .item.haspic { --tw: 44px; display: grid; grid-template-columns: var(--tw) minmax(0, 1fr) auto auto; grid-template-areas: 'th nm pr qa' 'th nm mt qa'; column-gap: 12px; row-gap: 2px; align-items: center; padding-top: 7px; padding-bottom: 7px; }
+    .item.haspic.ranked { grid-template-columns: 22px var(--tw) minmax(0, 1fr) auto auto; grid-template-areas: 'rk th nm pr qa' 'rk th nm mt qa'; }
+    .item.haspic .rk { grid-area: rk; text-align: right; color: #8b949e; font-size: var(--fs-sm); font-weight: 700; margin-right: -4px; }
+    .item.haspic .nm { grid-area: nm; min-width: 0; line-height: 1.35; text-wrap: pretty; } .item.haspic .pr { grid-area: pr; justify-self: end; align-self: end; line-height: 1.3; } .item.haspic .qadd { grid-area: qa; align-self: center; margin: 0; }
+    .item.haspic .meta { grid-area: mt; justify-self: end; align-self: start; display: inline-flex; gap: 4px; align-items: center; white-space: nowrap; } .item.haspic .scorebox { padding: 0; } .item.haspic .meta .xv { color: #57606a; font-size: var(--fs-sm); }
+    .item.haspic.nometa .pr { grid-row: 1 / 3; align-self: center; }
+    .item .th { grid-area: th; display: block; width: var(--tw); height: 44px; box-sizing: border-box; border: 1px solid #e5e7eb; border-radius: var(--r-sm); background: #f6f8fa; overflow: hidden; } .item .th:has(img) { background: #fff; }
+    .item .th img { width: 100%; height: 100%; object-fit: contain; display: block; } .panel.web .item.haspic.bar { --tw: 68px; } .panel.web .item.bar .th img { object-fit: cover; }
+    /* 휴대폰·펼친 폴드(2단): 이름을 맨 위에 한 줄로 넓게, 아래에 사진 | 가격·점수 | 담기 */
+    @media (max-width: 480px), (min-width: 850px) and (max-width: 1079px) {
+      .item.haspic { --tw: 48px; grid-template-columns: var(--tw) minmax(0, 1fr) auto; grid-template-areas: 'nm nm nm' 'th pr qa' 'th mt qa'; column-gap: 10px; row-gap: 0; padding-top: 6px; padding-bottom: 7px; }
+      .item.haspic.bar, .panel.web .item.haspic.bar { --tw: 72px; } .item.bar .th img { object-fit: cover; } .item.haspic.ranked { grid-template-columns: 20px var(--tw) minmax(0, 1fr) auto; grid-template-areas: 'rk nm nm nm' '. th pr qa' '. th mt qa'; }
+      .item.haspic .rk { align-self: start; line-height: 1.6; margin-right: 0; text-align: left; } .item.haspic .nm { margin-bottom: 3px; } .item .th { height: 48px; }
+      .item.haspic .pr, .item.haspic .meta { justify-self: start; } .item.haspic .pr { align-self: end; margin-bottom: 1px; } .item.haspic .meta { margin-top: 1px; } .item.haspic.nometa .pr { grid-row: 2 / 4; margin: 0; }
+    }
   </style>
   <button class="fab" title="완본체 계산기 열기" hidden>완본체 계산기</button>
   <div class="panel" hidden>
@@ -3994,6 +4010,27 @@ const PCC = (() => {
     };
     if (c && imgsOld(c)) loadImgs().then(put); else put();
     return box;
+  }
+  // 검색 목록용 작은 사진: 칸 크기가 정해져 있어 사진이 늦거나 없어도 줄이 흔들리지 않음. 화면 근처에 왔을 때만 받음
+  function thumb(it) {
+    const c = pcodeOf(it), box = el('span', { class: 'th' });
+    const put = () => {
+      const u = imgUrl(c); if (!u) return;
+      const im = el('img', { alt: '', loading: 'lazy', decoding: 'async', referrerpolicy: 'no-referrer', width: '48', height: '48' });
+      im.addEventListener('error', () => im.remove()); im.src = u + '?shrink=160:160'; box.append(im);
+    };
+    if (c && imgsOld(c)) loadImgs().then(put); else put();
+    return box;
+  }
+  // 사진이 있는 목록 줄 (추천순·이름 검색·'검색어+항목' 공용). meta = 분류·점수·항목 값 (가격 아래)
+  //   이름 끝의 짧은 낱말(1TB, II, W 등)은 앞 낱말과 붙여서 혼자 다음 줄로 떨어지지 않게
+  //   RAM·SSD만 있는 목록은 사진 칸을 옆으로 넓힘 (막대 모양이라 정사각 칸에서는 가늘게 보임. 섞인 목록은 가격 줄이 어긋나지 않게 그대로)
+  function picItem(it, i, num, ...meta) {
+    const p = minPrice(it), ms = meta.filter(Boolean), bar = currentResults.every(x => x.cat === 'RAM' || x.cat === 'SSD');
+    return el('div', { class: 'item haspic' + (num ? ' ranked' : '') + (ms.length ? '' : ' nometa') + (bar ? ' bar' : ''), 'data-idx': String(i) },
+      num ? el('span', { class: 'rk', text: num }) : null, thumb(it), el('span', { class: 'nm', text: it.name.replace(/ (\S{1,5})$/, '\u00a0$1') }),
+      el('span', { class: 'pr' + (p === null ? ' muted' : ''), text: p === null ? '가격 없음' : (it.prices.length > 1 ? won(p) + '~' : won(p)) }),
+      ms.length ? el('span', { class: 'meta' }, ...ms) : null, quickAdd(it));
   }
   const won = p => (p === null || p === undefined) ? '-' : Math.round(p).toLocaleString('ko-KR') + '원';
   const minPrice = it => { const ps = it.prices.map(p => p.price).filter(p => p !== null); return ps.length ? Math.min(...ps) : null; };
@@ -5802,6 +5839,7 @@ const PCC = (() => {
     if (!currentResults.length) { body.append(more || el('div', { class: 'msg', text: '검색 결과가 없습니다. 단어를 줄이거나 다르게 입력해 보세요.' })); return; }
     currentResults.forEach((it, i) => {
       const p = minPrice(it);
+      if (picsOn()) { body.append(picItem(it, i, '', el('span', { class: 'cat', text: it.cat }), scoreBadges(it))); return; }
       body.append(el('div', { class: 'item withsc', 'data-idx': String(i) },
         el('span', { class: 'cat', text: it.cat }), el('span', { class: 'nm', text: it.name }), scoreBadges(it),
         el('span', { class: 'pr' + (p === null ? ' muted' : ''), text: p === null ? '가격 없음' : (it.prices.length > 1 ? won(p) + '~' : won(p)) }), quickAdd(it)));
@@ -5843,6 +5881,7 @@ const PCC = (() => {
     body.append(el('div', { class: 'msg', style: 'padding-bottom:4px', text: `${whole ? whole + ' 전체' : `'${m[1].trim()}' 검색 결과`} ${items.length.toLocaleString()}개 · '${col}' 같이 표시${items.length > 300 ? ' (앞 300개)' : ''}` }));
     currentResults.forEach((it, i) => {
       const p = minPrice(it), v = specAll(it, col);
+      if (picsOn()) { body.append(picItem(it, i, '', el('span', { class: 'cat', text: it.cat }), el('span', { class: 'xv', text: `${col} ${String(v || '').trim() || '-'}` }))); return; }
       body.append(el('div', { class: 'item', 'data-idx': String(i) },
         el('span', { class: 'cat', text: it.cat }), el('span', { class: 'nm', text: it.name }),
         el('span', { class: 'pr muted nowrap', text: `${col} ${String(v || '').trim() || '-'}` }),
@@ -6299,6 +6338,7 @@ const PCC = (() => {
     const lv = v => { const n = parseFloat(v); return isNaN(n) ? '' : n < 5 ? 'lo' : n < 7 ? 'mid' : 'hi'; };
     currentResults.forEach((it, i) => {
       const p = minPrice(it);
+      if (picsOn()) { body.append(picItem(it, i, String(i + 1), cat ? null : el('span', { class: 'cat', text: it.cat }), scoreBadges(it))); return; }
       body.append(el('div', { class: 'item rank', 'data-idx': String(i) },
         el('span', { class: 'rk', text: String(i + 1) }),
         cat ? null : el('span', { class: 'cat', text: it.cat }),
