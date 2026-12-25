@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기 (베타)
 // @namespace    https://github.com/PC-CAL/PC-PARTS-DATA/beta
-// @version      1.5.1.0
+// @version      1.5.1.1
 // @updateURL    https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @downloadURL  https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
@@ -3488,6 +3488,11 @@ const PCC = (() => {
       .panel:not(.web) header .meta { display: none; }
       .panel:not(.web) .tabs { margin-top: 4px; }
       .panel:not(.web) .body { flex: none; overflow: visible; }
+      /* 12/26: 웹 버전도 (휴대폰을 가로로 눕히면 입력칸이 길어져 '부품 찾기'가 화면 밖으로 밀리고 스크롤도 안 되던 문제). 2단 화면은 왼쪽·오른쪽 칸이 따로 스크롤되므로 그대로 */
+      .panel.web:not(.sideon):not(:has(> .body.splitbody)) { overflow-y: auto; }
+      .panel.web:not(.sideon):not(:has(> .body.splitbody)) header { position: sticky; top: calc(-1 * var(--hdtabs, 0px)); z-index: 4; }
+      .panel.web:not(.sideon):not(:has(> .body.splitbody)) > .body { flex: none; overflow: visible; }
+      .panel.web:not(.sideon):not(:has(> .body.splitbody)) .cmpwrap.fit table.cmp tr:first-child th { top: calc(var(--tabh, 0px) - 1.5px); }   /* 비교표 머리줄은 탭 줄 바로 아래에 고정 */
     }
     .msg { padding: 14px 12px; color: #57606a; line-height: 1.5; white-space: pre-line; }
     .hint { font-size: var(--fs-sm); color: #6e7781; line-height: 1.45; white-space: pre-line; }   /* 12/24: 문장마다 줄을 나눈 안내(\n)를 그대로 */
@@ -3711,6 +3716,7 @@ const PCC = (() => {
     .compat .ci.note { background: #f1f8ff; border: 1px solid #c8e1ff; } .compat .ci.warn { background: #fff8e6; border: 1px solid #f2d48a; } .compat .ci.bad { background: #fff5f4; border: 1px solid #f2b8b5; }
     .verdict .vi { display: flex; gap: 5px; } .verdict .vi::before { content: '·'; flex: none; } .verdict .vi span { min-width: 0; } .verdict .vi .vb { display: inline-block; }
     .verdict .vtx { margin-top: 2px; font-size: var(--fs-md); }
+    .verdict .vgo { display: flex; flex-wrap: wrap; gap: 6px; margin: 7px 0 6px; }
     .vguide .vrow { display: grid; grid-template-columns: 92px 1fr; gap: 8px; padding: 3px 6px; border-left: 3px solid transparent; border-radius: var(--r-xs); } .vguide .vrow b { width: auto; text-align: left; font-weight: 600; }
     .vguide .vrow.cur { font-weight: 400; } .vguide .vrow.cur b { font-weight: 800; }
     .vguide .vrow.go.cur { background: #e6f4ea; border-left-color: #1a7f37; } .vguide .vrow.ok.cur { background: #fdf3d4; border-left-color: #d4a72c; } .vguide .vrow.change.cur { background: #fdeceb; border-left-color: #cf222e; }
@@ -5663,10 +5669,10 @@ const PCC = (() => {
     if (ch) { build.rows.sort((a, b) => CAT_ORDER.indexOf(a.cat) - CAT_ORDER.indexOf(b.cat)); saveBuild(); }
   }
   // 12/24: 좁은 폰에서 머리말이 탭 줄만 남기고 올라가도록, 탭 줄 위까지의 높이를 CSS 변수로
-  const setHdTabs = () => { const hd = root.querySelector('header'), tb = hd && hd.querySelector('.tabs'); if (tb) panel.style.setProperty('--hdtabs', Math.max(0, Math.round(tb.getBoundingClientRect().top - hd.getBoundingClientRect().top)) + 'px');
+  const setHdTabs = () => { const hd = root.querySelector('header'), tb = hd && hd.querySelector('.tabs'); if (tb) panel.style.setProperty('--hdtabs', Math.max(0, Math.round(tb.getBoundingClientRect().top - hd.getBoundingClientRect().top)) + 'px'), panel.style.setProperty('--tabh', Math.round(hd.getBoundingClientRect().bottom - tb.getBoundingClientRect().top) + 'px');
     const bd = panel.querySelector('.body'); if (bd && bd.clientHeight) panel.style.setProperty('--bodyh', bd.clientHeight + 'px'); };   // 12/24: 2단 오른쪽 칸 높이용
   // 12/25: 비교표가 가로로 다 들어가면 표 안쪽 스크롤을 없애고 본문 스크롤 하나로 (머리줄은 본문 위쪽에 고정)
-  const fitCmp = () => { const own = /auto|scroll/.test(getComputedStyle(body).overflowY);
+  const fitCmp = () => { const own = /auto|scroll/.test(getComputedStyle(body).overflowY) || (panel.classList.contains('web') && window.innerHeight <= 520 && /auto|scroll/.test(getComputedStyle(panel).overflowY));   // 12/26: 휴대폰 가로는 패널 전체가 스크롤
     root.querySelectorAll('.cmpwrap').forEach(w => { w.classList.remove('fit'); if (own && w.scrollWidth <= w.clientWidth + 1) w.classList.add('fit'); });
     // 견적 이름 옆 ◀ ▶: 가장 긴 이름도 한 줄에 버튼과 같이 들어가면 한 줄, 하나라도 안 들어가면 모두 이름 아랫줄로 (이름은 최대 60자)
     root.querySelectorAll('table.estcmp').forEach(t => {
@@ -6920,7 +6926,7 @@ const PCC = (() => {
     { const lack = lackCats();
       if (build.rows.length && lack.length) body.append(el('div', { class: 'lackcats' },
         el('b', { text: '없음:' }),
-        lack.map(c => el('button', { class: 'lackchip', title: c + ' 부품 검색에서 골라 담기', text: c, onclick: () => { if (state.cat !== c) { state.filters = []; state.fEdit = null; state.fPop = false; } state.cat = c; state.selected = null; state.query = ''; state.mode = 'search'; render(); } })),
+        lack.map(c => el('button', { class: 'lackchip', title: c + ' 부품 검색에서 골라 담기', text: c, onclick: () => goFind(c) })),
         el('span', { class: 'hint', text: build.misses.length ? '위 "찾지 못함" 줄에 있을 수 있습니다' : '판매 페이지에 적혀 있지 않거나 읽지 못한 부품' }))); }
     const checks = PCC.checkBuild(checkRows(), { psu: build.psu });   // 점수 칸의 건수와 호환성 검사 칸이 같은 결과를 씀
     const sc = renderScore(checks); if (sc) body.append(sc);   // 평균 점수를 호환성 검사 위에 크게
@@ -7016,7 +7022,11 @@ const PCC = (() => {
       if (row.opt && !it.prices.some(p => p.opt === row.opt)) opts.unshift({ v: row.opt, t: row.opt + ' (판매 정보 없음)' });
       const os = el('select', { title: optLabel(it.cat) }, opts.map(o => el('option', { value: o.v, selected: o.v === row.opt, text: o.t })));
       os.addEventListener('change', () => { row.opt = os.value; row.custom = null; saveBuild(); render(); });
-      sub.append(os);
+      if (it.cat === 'RAM') {   // 12/26: '(동일스펙)' 글자 유무로 폭이 달라져 옆 드롭다운이 움직이던 것 — 두 경우의 글자를 모두 넣은 안 보이는 드롭다운을 겹쳐 폭을 맞춤
+        const wide = it.prices.flatMap(p => [p.price, p.sameSpec].map(v => (p.opt || '기본') + (v == null ? ' (판매 정보 없음)' : ' · ' + won(v) + (v !== p.price ? ' (동일스펙)' : ''))));
+        const ghost = el('select', { tabindex: '-1', 'aria-hidden': 'true', style: 'grid-area:1/1;visibility:hidden;pointer-events:none' }, wide.map(t => el('option', { text: t })));
+        os.style.gridArea = '1/1'; sub.append(el('span', { style: 'display:inline-grid;max-width:100%' }, ghost, os));
+      } else sub.append(os);
     }
     if (it.cat === '그래픽카드') {
       // 그래픽카드 개수: 담은 메인보드의 x16 모양 슬롯 수까지 (보드가 없거나 슬롯 정보가 없으면 2개까지)
@@ -7098,6 +7108,8 @@ const PCC = (() => {
     const have = new Set(build.rows.map(r => (byKey.get(r.key) || {}).cat || r.cat));
     return ['CPU', '메인보드', 'RAM', '그래픽카드', 'SSD', '파워서플라이', '케이스', 'CPU쿨러'].filter(c => !have.has(c));
   }
+  // 빠진 부품 분류를 고른 채로 부품 검색 열기 ('없음' 칩·판정 보류의 '찾기' 버튼)
+  function goFind(c) { if (state.cat !== c) { state.filters = []; state.fEdit = null; state.fPop = false; } state.cat = c; state.selected = null; state.query = ''; state.mode = 'search'; render(); }
   function renderScore(checks) {
     const avg = PCC.averageScores(checkRows());
     if (avg.perf === null && avg.rec === null) return null;
@@ -7112,9 +7124,10 @@ const PCC = (() => {
       // 12/24: ⓘ는 제목 바로 옆, 설명은 다음 줄 (판정 보류도 같은 모양)
       el('div', { class: 'vt' }, el('b', { text: hold ? '판정 보류' : v.title }), verdictInfoBtn(hold ? '' : v.tier)),
       el('div', { class: 'vtx', text: hold ? `빠진 부품: ${lack.join(', ')}` : v.text }),
-      hold ? el('div', { class: 'vl', text: `기본 부품을 모두 담으면 판정합니다. 지금 담은 부품만 보면 '${v.title}'` +
-        (lack.includes('그래픽카드') ? ' · 반본체(그래픽카드 따로 구매)면 그래픽카드를 담아 확인해 보세요' : '') +
-        (lack.includes('CPU쿨러') ? ' · CPU 기본 쿨러를 쓰는 구성이면 쿨러는 없어도 됩니다' : '') }) : null,
+      hold ? el('div', { class: 'vl' }, el('div', { text: '기본 부품을 모두 담으면 판정합니다.' }), el('div', { text: `지금 담은 부품만 보면 '${v.title}'입니다.` }),
+        lack.includes('그래픽카드') ? el('div', { class: 'vi' }, el('span', {}, '반본체(그래픽카드 따로 구매)면 ', el('span', { class: 'vb', text: '그래픽카드를 담아 확인해 보세요.' }))) : null,
+        lack.includes('CPU쿨러') ? el('div', { class: 'vi' }, el('span', {}, 'CPU 기본 쿨러를 쓰는 구성이면 ', el('span', { class: 'vb', text: '쿨러는 없어도 됩니다.' }))) : null) : null,
+      hold ? el('div', { class: 'vgo' }, lack.map(c => el('button', { class: 'btn ghost sm', title: c + ' 부품 검색에서 골라 담기', text: c + ' 찾기 →', onclick: () => goFind(c) }))) : null,
       v.zero.length ? el('div', { class: 'vl vz' }, el('i', { class: 'wi' }, '!'), `0점 부품: ${v.zero.join(', ')} — 교체 권장`) : null,
       ...(hold ? [] : [['아쉬운 점', v.weak], ['참고', v.notes]].map(([k, a]) => { const l = verdictItems(a);
         return !l.length ? null : l.length === 1 ? el('div', { class: 'vl', text: `${k}: ${l[0]}` }) : el('div', { class: 'vl' }, el('div', { text: k + ':' }), ...l.map(t => { const k = t.indexOf(' — '); return el('div', { class: 'vi' }, k < 0 ? el('span', { text: t }) : el('span', {}, t.slice(0, k + 3), el('span', { class: 'vb', text: t.slice(k + 3) }))); })); })),
