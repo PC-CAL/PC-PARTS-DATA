@@ -166,6 +166,9 @@
       drawC(false); return;
     } catch (e) { return fail('불러오지 못했습니다. 잠시 후 새로고침해 주세요.<br><span style="font-size:12px">' + esc(e && e.message || e) + '</span>'); }
   }
+  // 액세서리(직접 적은 이름·1개 가격·개수) 정리: 숫자가 아니면 가격 없음으로 (12/26)
+  var exFix = function (l) { return (Array.isArray(l) ? l : []).slice(0, 20).map(function (q) { var p = q[1] == null || q[1] === '' || !isFinite(q[1]) ? null : Math.max(0, Number(q[1])), c = Math.min(99, Math.max(1, Math.floor(Number(q[2])) || 1)); return { n: String(q[0] || '액세서리').slice(0, 60), p: p, c: c }; }); };
+  var exAdd = function (l) { return l.reduce(function (a, x) { return a + (x.p || 0) * x.c; }, 0); };
   // 견적 비교(?e=…): 링크에 담긴 견적들(부품 ID·개수·옵션)을 지금 가격으로 비교 (만료 없음)
   if (qs.get('e') || qs.get('f') || qs.get('g')) {
     try {
@@ -180,6 +183,7 @@
         E = { e: new TextDecoder().decode(bytes).split('~').map(function (blk) {
           var i = blk.indexOf(';'), head = blk.slice(0, i).split('|'), body = blk.slice(i + 1);
           return { n: un(head[0]), a: Number(head[1]) || 0, s: Number(head[2]) || 0, d: Number(head[3]) || 0,
+            x: (head[4] || '').split(',').filter(Boolean).map(function (t) { var m = t.match(/^(.*):(\d*)\*(\d+)$/) || ['', t, '', 1]; return [un(m[1]), m[2], m[3]]; }),
             r: body ? body.split(',').map(function (t) {
               var m = t.match(/^([0-9A-Za-z]{6})(?:\*(\d+))?(?::([^!]*))?(!)?$/) || [];
               return [m[1], Number(m[2]) || 1, m[3] ? un(m[3]) : '', m[4] ? 'product' : 'same'];
@@ -201,9 +205,9 @@
           if ((it.cat === '그래픽카드' || it.cat === '시스템팬' || it.cat === 'SSD') && v != null) v *= (q[1] || 1);
           return { it: it, count: q[1] || 1, opt: opt, price: v };
         }).filter(Boolean);
-        var parts = rows.reduce(function (a, r) { return a + (r.price || 0); }, 0), total = parts + (x.a || 0), real = Math.max(0, (x.s || 0) - (x.d || 0));
+        var parts = rows.reduce(function (a, r) { return a + (r.price || 0); }, 0), ex = exFix(x.x), exS = exAdd(ex), total = parts + exS + (x.a || 0), real = Math.max(0, (x.s || 0) - (x.d || 0));
         var checks = PCC.checkBuild(rows, { psu: {} }).filter(function (c) { return c.level === 'bad' || c.level === 'warn'; });
-        return { n: x.n || '견적', rows: rows, parts: parts, asm: x.a || 0, total: total, sale: x.s || 0, disc: x.d || 0, real: real, diff: x.s ? total - real : null, avg: PCC.averageScores(rows), checks: checks };
+        return { n: x.n || '견적', rows: rows, parts: parts, ex: ex, exS: exS, asm: x.a || 0, total: total, sale: x.s || 0, disc: x.d || 0, real: real, diff: x.s ? total - real : null, avg: PCC.averageScores(rows), checks: checks };
       });
       if (!ests.length) return fail('비교할 견적이 없습니다.');
       document.getElementById('ttl').textContent = '견적 비교'; document.title = '견적 비교 · 완본체 부품 계산기';
@@ -226,8 +230,12 @@
         var tg = best && nums.length > 1 ? (best === 'min' ? Math.min.apply(null, nums) : Math.max.apply(null, nums)) : null;
         hE += '<tr><th>' + esc(label) + '</th>' + vals.map(function (v) { return '<td class="' + (tg != null && v === tg ? 'best' : '') + '"><b>' + (v == null ? '-' : fmt ? fmt(v) : won(v)) + '</b></td>'; }).join('') + '</tr>';
       };
+      var anyEx = ests.some(function (x) { return x.ex.length; });
+      if (anyEx) hE += '<tr><th>액세서리</th>' + ests.map(function (x) { return '<td>' + (x.ex.length ? x.ex.map(function (q) { return '<div><b>' + esc(q.n + (q.c > 1 ? ' × ' + q.c : '')) + '</b><br><span class="same">' + (q.p == null ? '가격 미입력' : won(q.p * q.c)) + '</span></div>'; }).join('') : '<span class="same">없음</span>') + '</td>'; }).join('') + '</tr>';
       sumE('부품 합계', ests.map(function (x) { return x.parts; }));
-      if (ests.some(function (x) { return x.asm; })) { sumE('조립비', ests.map(function (x) { return x.asm || null; })); sumE('합계', ests.map(function (x) { return x.total; })); }
+      if (anyEx) sumE('액세서리 합계', ests.map(function (x) { return x.ex.length ? x.exS : null; }));
+      if (ests.some(function (x) { return x.asm; })) sumE('조립비', ests.map(function (x) { return x.asm || null; }));
+      if (anyEx || ests.some(function (x) { return x.asm; })) sumE('합계', ests.map(function (x) { return x.total; }));
       if (ests.some(function (x) { return x.sale; })) {
         sumE('판매가', ests.map(function (x) { return x.sale || null; }), 'min');
         if (ests.some(function (x) { return x.disc; })) sumE('체감가', ests.map(function (x) { return x.sale ? x.real : null; }), 'min');
@@ -262,6 +270,7 @@
       // 행: [부품ID, 개수, 당시 가격, 옵션, 램 기준, 직접 입력 여부, 이름(못 찾을 때 표시용), 가격 메모(예: 품절, 칩셋 최저가로 계산)]
       d = { rows: (D.r || []).map(function (q) { var it = byIdD.get(q[0]); var o = { k: it ? it.cat + '|' + it.name : '?|' + (q[6] || '알 수 없는 부품'), c: q[1] || 1, p: q[2] == null ? null : q[2] }; if (q[3]) o.o = q[3]; if (q[4]) o.rm = q[4]; if (q[5]) o.cu = 1; if (q[7]) o.nt = String(q[7]); return o; }),
         asm: D.a ? { fee: D.a[0], label: D.a[1] || '조립비' } : null, psu: D.u || null, date: D.t || '', ts: D.s || Date.now() };
+      d.ex = exFix(D.x);
       if (D.k && D.k[0]) d.sale = { s: D.k[0], d: D.k[1] || 0 };
       if (D.q) Object.keys(D.q).forEach(function (i) { if (d.rows[i]) d.rows[i].ps = String(D.q[i]); });   // 1.1.26: 케이스 장착 위치   // 1.1.8: 직접 입력한 완본체 판매가·할인
       if (D.p) d.spec = { only: !!D.p[0], full: !!D.p[1], note: '', parts: d.rows.filter(function (r) { return byKey.get(r.k); }).map(function (r) {
@@ -291,6 +300,11 @@
         (it && cat !== '케이스' && (it.perf || it.rec) ? '<div class="msc">성능 ' + esc(it.perf || '-') + ' · 추천 ' + esc(it.rec || '-') + '</div>' : '') + lowWarn(it) +
         '</td><td>' + (r.c || 1) + '</td><td class="n">' + won(r.p) + '</td><td class="n">' + (np == null ? '-' : won(np)) + dt + '</td><td class="sc">' + (it ? pill(it.perf) : '-') + '</td><td class="sc">' + (it ? recPill(it.rec) : '-') + '</td></tr>';
     });
+    // 액세서리: 직접 적은 가격이라 공유 당시와 지금이 같음
+    var ex = d.ex || [], exS = exAdd(ex);
+    ex.forEach(function (q) { var v = q.p == null ? '가격 미입력' : won(q.p * q.c);
+      html += '<tr><td><span class="cat">액세서리</span></td><td>' + esc(q.n) + ' <span class="same">(가격 직접 입력)</span></td><td>' + q.c + '</td><td class="n">' + v + '</td><td class="n">' + v + '</td><td class="sc">-</td><td class="sc">-</td></tr>'; });
+    then += exS; now += exS;
     html += '</table>';
     var fee = d.asm ? d.asm.fee : 0;
     if (d.asm) html += '<div class="meta">' + esc(d.asm.label) + ': ' + won(fee) + '</div>';
@@ -300,7 +314,7 @@
     if (d.sale && d.sale.s) {
       var real = Math.max(0, d.sale.s - (d.sale.d || 0)), base = tThen, gap = base - real;
       html += '<div class="tot"><span>완본체 판매가 <b>' + won(d.sale.s) + '</b>' + (d.sale.d ? ' · 할인·적립 ' + won(d.sale.d) + ' · 체감가 <b>' + won(real) + '</b>' : '') + '</span>' +
-        '<span>' + (d.asm ? '총합' : '부품 합계') + '(공유 당시)보다 ' + (gap >= 0 ? '<span class="dn">' + won(gap) + ' 저렴</span>' : '<span class="up">' + won(-gap) + ' 비쌈</span>') +
+        '<span>' + (d.asm || ex.length ? '총합' : '부품 합계') + '(공유 당시)보다 ' + (gap >= 0 ? '<span class="dn">' + won(gap) + ' 저렴</span>' : '<span class="up">' + won(-gap) + ' 비쌈</span>') +
         (base ? ' (' + Math.abs(gap / base * 100).toFixed(1) + '%)' : '') + '</span></div>';
     }
     var avg = PCC.averageScores(rows);

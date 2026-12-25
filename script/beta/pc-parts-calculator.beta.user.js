@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기 (베타)
 // @namespace    https://github.com/PC-CAL/PC-PARTS-DATA/beta
-// @version      1.5.1.2
+// @version      1.5.1.3
 // @updateURL    https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @downloadURL  https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
@@ -3704,6 +3704,11 @@ const PCC = (() => {
     .exitem + .exitem { margin-top: 4px; }
     .whyline { font-size: var(--fs-sm); color: #6e7781; margin: 1px 0 2px 14px; line-height: 1.45; }
     .scores .sl { font-size: var(--fs-sm); color: #57606a; } .scores .sv b { font-size: var(--fs-3xl); color: var(--tc); line-height: 1.2; } .scores .sv span { font-size: var(--fs-md); color: #8b949e; }
+    .exbox .exh { display: flex; align-items: center; gap: 6px 8px; flex-wrap: wrap; } .exbox .exh .hint { flex: 1; min-width: 0; }
+    .exrow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; } .exrow input, .exrow select { min-height: 32px; box-sizing: border-box; }
+    .exrow .exname { flex: 1 1 200px; min-width: 0; } .exrow .exr { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px; margin-left: auto; }
+    .exbox { container-type: inline-size; } @container (max-width: 640px) { .exrow .exname { flex-basis: 100%; } }   /* 칸이 좁으면 모든 줄을 '이름 / 개수·가격' 두 줄로 통일 */
+    .exrow .wonbox { margin-left: 0; } .exrow .wonbox input { width: 136px; text-align: right; }
     .part .src { font-size: var(--fs-xs); color: #8b949e; margin-top: 4px; display: flex; gap: 2px; align-items: center; min-width: 0; }
     .edtext { cursor: text; border-bottom: 1px dashed #c4c9cf; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
     .edtext:hover { background: #f3f6fa; color: #1f2328; }
@@ -4238,7 +4243,7 @@ const PCC = (() => {
     saveBuild(); render();
   }
   // 화면은 그대로 두고 견적에만 담기 (부품 비교·파워 계산 탭용)
-  function addQuiet(it) { putPart(it, render); }
+  function addQuiet(it) { const pt = panel.scrollTop, bt = body.scrollTop; putPart(it, () => { render(); panel.scrollTop = pt; body.scrollTop = bt; }); }   // 12/26: 담은 뒤에도 보던 자리 유지
   // 12/25: 그래픽카드는 여러 장 담을 수 있음 (서로 다른 2종 포함). 한도 = 메인보드에서 그래픽카드를 꽂을 수 있는 슬롯 수 (보드가 없으면 2)
   // 그래픽카드가 여러 줄이면 주 카드(성능 점수 높은 쪽)를 항상 위로 (적은 순서와 상관없이)
   function gpuFirst(rows) {
@@ -4797,7 +4802,7 @@ const PCC = (() => {
     }).filter(Boolean);
     const parts = rows.reduce((s, r) => s + (r.price || 0), 0);
     const asm = asmCalc(build);
-    const total = parts + (asm ? asm.fee : 0);
+    const ex = exOf(build), exS = exSum(ex), total = parts + exS + (asm ? asm.fee : 0);
     const sale = n(build.sale), disc = n(build.discount), real = Math.max(0, sale - disc);
     const diff = total - real, rate = total ? diff / total * 100 : 0;
     const date = (db.rules.priceDate || '').replace(/^.*?:\s*/, '');
@@ -4805,14 +4810,17 @@ const PCC = (() => {
     let verdict = PCC.buildVerdict(checkRows());   // 1.2.0: 구성 안내
     { const lack = lackCats(); if (verdict && lack.length) verdict = { tier: 'hold', title: '판정 보류', text: `빠진 부품: ${lack.join(', ')}`, zero: verdict.zero, weak: [], notes: [] }; }   // 1.2.2: 빠진 부품이 있으면 내보내기·이미지·공유도 '판정 보류'
     const issues = PCC.checkBuild(checkRows(), { psu: build.psu }).filter(x => x.level !== 'ok').map(x => ({ ...x, detail: String(x.detail || '').replace(/\s*\n\s*/g, ' '), dl: String(x.detail || '').split(/\s*\n\s*/).filter(Boolean) }));   // 내보내기·이미지는 한 줄로
-    return { rows, parts, asm, total, sale, disc, real, diff, rate, date, avg, verdict, issues, version: db.rules.version.replace(/^.*?:\s*/, ''), missing: rows.filter(r => r.price == null).length };
+    return { rows: [...rows, ...ex.map(x => ({ it: null, cat: '액세서리', name: exName(x), price: x.p == null ? null : x.p * x.c, pt: exPrice(x) }))], ex, exS, parts, asm, total, sale, disc, real, diff, rate, date, avg, verdict, issues, version: db.rules.version.replace(/^.*?:\s*/, ''), missing: rows.filter(r => r.price == null).length };
   }
   const priceText = p => p == null ? '판매 정보 없음' : won(p);
+  const rowPT = r => r.pt || priceText(r.price);   // 액세서리는 '가격 미입력'
   const scoreText = r => (r.perf || r.rec) ? `${r.perf || '-'} / ${r.rec || '-'}` : '-';
   const avgText = a => `성능 ${a.perf ?? '-'} / 추천 ${a.rec ?? '-'}`;
   const summaryLines = (d, withScore) => {
     const out = [`부품 합계: ${won(d.parts)}` + (d.missing ? ` (판매 정보 없는 부품 ${d.missing}개 제외)` : '')];
-    if (d.asm) out.push(`${d.asm.label}: ${won(d.asm.fee)}`, `총합: ${won(d.total)}`);
+    if (d.ex.length) out.push(`액세서리: ${won(d.exS)}`);
+    if (d.asm) out.push(`${d.asm.label}: ${won(d.asm.fee)}`);
+    if (d.asm || d.ex.length) out.push(`총합: ${won(d.total)}`);
     if (d.sale) {
       out.push(`판매가: ${won(d.sale)}` + (d.disc ? ` / 할인·적립: ${won(d.disc)} / 체감가: ${won(d.real)}` : ''));
       const base = '총합';
@@ -4842,7 +4850,7 @@ const PCC = (() => {
     const bad = list.filter(x => x.level !== 'note'), notes = list.filter(x => x.level === 'note');
     return [...(bad.length ? ['호환성 확인 필요:', ...bad.flatMap(line)] : []), ...(notes.length ? ['참고:', ...notes.flatMap(line)] : [])];
   };
-  const footer = d => `다나와 최저가 기준 (${d.date || '날짜 정보 없음'}, ${d.version}) · ` + (d.asm ? '조립비는 컴퓨존 기준' : '조립비 미포함');
+  const footer = d => `다나와 최저가 기준 (${d.date || '날짜 정보 없음'}, ${d.version}) · ` + (d.asm ? '조립비는 컴퓨존 기준' : '조립비 미포함') + (d.ex.length ? ' · 액세서리는 직접 적은 가격' : '');
 
   // 평가 내용(시트의 성능·추천 점수, 가점·감점 요소, 이슈): 판매 페이지 사진과 함께 올릴 때 덧붙이는 정보
   const EVAL = [['plus', '가점', '+', '#1a7f37'], ['minus', '감점', '−', '#cf222e'], ['issue', '이슈', '!', '#9a6700']];
@@ -4850,7 +4858,7 @@ const PCC = (() => {
 
   function toPlain(d, withEval) {
     const blocks = d.rows.map(r => {
-      const out = [`[${r.cat}] ${r.name} - ${priceText(r.price)}`];
+      const out = [`[${r.cat}] ${r.name} - ${rowPT(r)}`];
       if (withEval) {
         if (hasScore(r)) out.push(`  점수: 성능 ${r.perf || '-'} / 추천 ${r.rec || '-'}`);
         EVAL.forEach(([k, label, mark]) => { if (r[k]) out.push(`  ${mark} ${label}: ${r[k]}`); });
@@ -4863,7 +4871,7 @@ const PCC = (() => {
   function toMarkdown(d, withEval) {
     const esc = s => String(s || '').replace(/\|/g, '\\|');
     const head = withEval ? '| 부품 | 제품명 | 가격 | 성능/추천 | 가점 요소 | 감점 요소 | 이슈 |\n|---|---|---:|:---:|---|---|---|' : '| 부품 | 제품명 | 가격 |\n|---|---|---:|';
-    const body = d.rows.map(r => `| ${r.cat} | ${esc(r.name)} | ${priceText(r.price)} |` +
+    const body = d.rows.map(r => `| ${r.cat} | ${esc(r.name)} | ${rowPT(r)} |` +
       (withEval ? ` ${hasScore(r) ? scoreText(r) : '-'} | ${esc(r.plus) || '-'} | ${esc(r.minus) || '-'} | ${esc(r.issue) || '-'} |` : '')).join('\n');
     const iss = issueLines(d, withEval);
     return [head, body, '', ...summaryLines(d, withEval).map(l => /^· /.test(l) ? '- ' + l.slice(2) : /:$/.test(l) ? '**' + l + '**' : '**' + l.replace(/: /, ':** ')), ...(iss.length ? ['', ...iss.map(l => /:$/.test(l) ? '**' + l + '**' : '- ' + l)] : []), '', '_' + footer(d) + '_'].join('\n');
@@ -4874,7 +4882,7 @@ const PCC = (() => {
     const tdS = c => `style="border:1px solid #999;padding:4px 8px;vertical-align:top;font-size:12px;color:${c}"`;
     const th = 'style="border:1px solid #999;padding:4px 8px;background:' + tc('#e2efda') + '"';
     const heads = withEval ? ['부품', '제품명', '가격', '성능/추천', '가점 요소', '감점 요소', '이슈'] : ['부품', '제품명', '가격'];
-    const rows = d.rows.map(r => `<tr><td ${td}>${e(r.cat)}</td><td ${td}>${e(r.name)}</td><td ${td} align="right">${e(priceText(r.price))}</td>` +
+    const rows = d.rows.map(r => `<tr><td ${td}>${e(r.cat)}</td><td ${td}>${e(r.name)}</td><td ${td} align="right">${e(rowPT(r))}</td>` +
       (withEval ? `<td ${td} align="center">${e(hasScore(r) ? scoreText(r) : '-')}</td>` + EVAL.map(([k, , , c]) => `<td ${tdS(c)}>${e(r[k]) || '-'}</td>`).join('') : '') + '</tr>').join('');
     const sums = summaryLines(d, withEval).reduce((a, l) => { if (/^· /.test(l) && a.length) a[a.length - 1] += '\n' + l; else a.push(l); return a; }, [])   // '· 항목'은 제목과 한 칸에
       .map(l => `<tr><td ${td} colspan="${heads.length}"><b>${e(l).replace(/\n/g, '<br>')}</b></td></tr>`).join('');
@@ -4976,7 +4984,7 @@ const PCC = (() => {
     for (const { r, name, ev, h } of items) {
       T(r.cat, pad, y + 22, { s: 13, c: tc('#375623'), w: 'bold' });
       name.forEach((l, i) => T(l, nameX, y + 22 + i * 20, { s: 14, w: 'bold' }));
-      T(priceText(r.price), W - pad, y + 22, { s: 14, w: 'bold', a: 'right', c: r.price == null ? '#cf222e' : '#1f2328' });
+      T(rowPT(r), W - pad, y + 22, { s: 14, w: 'bold', a: 'right', c: r.price == null ? '#cf222e' : '#1f2328' });
       if (withEval && hasScore(r)) { const w2 = pill(`추천 ${r.rec || '-'}`, r.rec, W - pad, y + 34); pill(`성능 ${r.perf || '-'}`, r.perf, W - pad - w2 - 6, y + 34); }
       for (const x of ev) {
         T(x.mark, evalX, y + x.y, { s: 12.5, w: 'bold', c: x.c });
@@ -5254,6 +5262,7 @@ const PCC = (() => {
     });
     const D = { v: 2, r, t: (db.rules.priceDate || '').replace(/^.*?:\s*/, ''), s: Date.now() };
     if (asm) D.a = [asm.fee, asm.label];
+    { const ex = exOf(build); if (ex.length) D.x = ex.map(x => (x.c > 1 ? [x.n, x.p, x.c] : [x.n, x.p])); }   // 12/26: 액세서리 (직접 적은 이름·1개 가격·개수)
     if (build.psu) D.u = build.psu;
     { const q = {}; build.rows.filter(x => byKey.get(x.key)).slice(0, 30).forEach((x, i) => { if (x.pos) q[i] = x.pos; }); if (Object.keys(q).length) D.q = q; }   // 1.1.26: 장착 위치
     { const sl = numOf(build.sale), dc = numOf(build.discount); if (sl) D.k = dc ? [sl, dc] : [sl]; }   // 직접 입력한 완본체 판매가·할인 (1.1.8)
@@ -6487,16 +6496,57 @@ const PCC = (() => {
   const savedById = id => (id ? loadSaved().find(s => s.id === id) : null);
   const numOf = v => { const d = String(v || '').replace(/[^\d]/g, ''); return d ? Number(d) : 0; };
   const shortName = it => it.name.replace(/^(AMD|인텔)\s*/, '').replace(/\s*\([^)]*\)\s*$/, '').replace(/^(라이젠\d-\d세대|코어\s*울트라\d?\s*시리즈\d|코어i\d-\d+세대)\s*/, '');
+  // 12/26: 액세서리 직접 추가 — 목록에 없는 제품(스트리머 케이블, 유니버설 스크린 등)을 이름·1개 가격·개수로 적음
+  //   총합에만 더하고 점수·판정·호환성·전력에는 넣지 않음. 저장 모양 { n: 이름, p: 1개 가격(안 적었으면 null), c: 개수 }
+  //   나중에 시트에 액세서리 탭이 생기면 여기에 제품 열쇠(k)를 더해 같은 칸을 그대로 쓰면 됨
+  const EX_MAX = 20;
+  function exOf(b) { return (Array.isArray(b.extras) ? b.extras : []).filter(x => x && (String(x.n || '').trim() || x.p != null)).slice(0, EX_MAX)
+    .map(x => ({ n: String(x.n || '').trim() || '이름 없는 액세서리', p: typeof x.p === 'number' ? x.p : null, c: x.c > 1 ? x.c : 1 })); }
+  const exSum = l => l.reduce((a, x) => a + (x.p || 0) * x.c, 0);
+  const exName = x => x.n + (x.c > 1 ? ` × ${x.c}` : '');
+  const exPrice = x => (x.p == null ? '가격 미입력' : won(x.p * x.c));
+  function renderExtras() {
+    const box = el('div', { class: 'part exbox' }), L = Array.isArray(build.extras) ? build.extras : [];
+    const add = el('button', { class: 'btn ghost sm', text: '+ 액세서리 추가', onclick: () => {
+      const cur = Array.isArray(build.extras) ? build.extras : [];
+      if (cur.length >= EX_MAX) { showToast(`액세서리는 ${EX_MAX}개까지 적을 수 있습니다.`, 1800); return; }
+      build.extras = [...cur, { n: '', p: null, c: 1 }]; saveBuild(); render();
+      const a = root.querySelectorAll('.exrow .exname'); if (a.length) a[a.length - 1].focus();
+    } });
+    box.append(el('div', { class: 'exh' }, el('span', { class: 'cat', text: '액세서리' }),
+      el('span', { class: 'hint', text: L.length ? '적은 가격은 총합에만 더합니다' : '목록에 없는 제품을 직접 적습니다' }), add));
+    // 가격·개수를 바꿔도 이 칸은 다시 그리지 않고 합계만 새로 그림 (가격을 적고 바로 누른 버튼이 씹히지 않게)
+    const refresh = () => { saveBuild(); const t = root.querySelector('.sum.totals'); if (t) t.replaceWith(renderSum()); };
+    L.forEach(x => {
+      const name = el('input', { class: 'exname', placeholder: '이름 (예: 리안리 스트리머 24핀)', value: x.n || '', maxlength: '60', enterkeyhint: 'next' });
+      let composing = false;
+      name.addEventListener('compositionstart', () => { composing = true; }); name.addEventListener('compositionend', () => { composing = false; });
+      name.addEventListener('input', () => { x.n = name.value; }); name.addEventListener('change', () => { x.n = name.value.trim(); saveBuild(); });
+      name.addEventListener('keydown', e => { if (e.key === 'Enter' && !composing && !e.isComposing) { e.preventDefault(); const i = row.querySelector('.wonbox input'); if (i) { i.focus(); i.select(); } } });
+      const cnt = el('select', { title: '액세서리 개수' }, Array.from({ length: Math.max(10, x.c || 1) }, (_, i) => i + 1).map(n => el('option', { value: n, selected: n === (x.c || 1), text: n + '개' })));
+      const sub = el('span', { class: 'hint exsub' }), showSub = () => { sub.textContent = x.c > 1 && x.p ? `합계 ${won(x.p * x.c)}` : ''; };
+      cnt.addEventListener('change', () => { x.c = Number(cnt.value); showSub(); refresh(); });
+      // 적는 동안에도 값을 바로 담아 둠 — 가격을 적자마자 다른 버튼을 눌러 다시 그려져도 칸이 비지 않게
+      const price = () => { const was = x.p, take = raw => { x.p = /\d/.test(raw) ? parseWon(raw) : null; };
+        const b = wonInput({ placeholder: '1개 가격 (예: 4만)', title: '1개 가격', value: typeof x.p === 'number' ? x.p.toLocaleString('ko-KR') : '',
+          onCommit: raw => { take(raw); b.replaceWith(price()); showSub(); refresh(); }, onCancel: () => { x.p = was; b.replaceWith(price()); showSub(); } });
+        b.input.addEventListener('input', () => take(b.input.value)); return b; };
+      const row = el('div', { class: 'exrow' }, name, el('span', { class: 'exr' }, sub, cnt, price(),
+        el('button', { class: 'x', title: '액세서리 빼기', text: '×', onclick: () => { build.extras = (build.extras || []).filter(y => y !== x); saveBuild(); render(); } })));
+      showSub(); box.append(row);
+    });
+    return box;
+  }
   // 견적 하나의 합계·점수·호환성 (가격은 지금 데이터 기준으로 다시 계산)
   function buildStats(b) {
     const rows = (b.rows || []).filter(r => byKey.get(r.key));
     const parts = rows.reduce((s, r) => s + (rowPrice(r) || 0), 0);
-    const asm = asmCalc(b), total = parts + (asm ? asm.fee : 0);
+    const ex = exOf(b), exS = exSum(ex), asm = asmCalc(b), total = parts + exS + (asm ? asm.fee : 0);
     const missing = rows.filter(r => rowPrice(r) == null).length;
     const sale = numOf(b.sale), disc = numOf(b.discount), real = Math.max(0, sale - disc);
     const cr = rows.map(r => ({ it: byKey.get(r.key), count: r.count || 1, opt: r.opt, pos: r.pos || '' }));
     const checks = PCC.checkBuild(cr, { psu: b.psu });
-    return { rows, parts, asm, total, missing, sale, disc, real, diff: sale ? total - real : null, avg: PCC.averageScores(cr),
+    return { rows, parts, ex, exS, asm, total, missing, sale, disc, real, diff: sale ? total - real : null, avg: PCC.averageScores(cr),
       bad: checks.filter(x => x.level === 'bad').length, warn: checks.filter(x => x.level === 'warn').length, checks };
   }
   function autoName(b) {
@@ -6519,7 +6569,7 @@ const PCC = (() => {
   }
   function saveCurrent(asNew, nameIn) {
     const list = loadSaved();
-    const snap = JSON.parse(JSON.stringify({ rows: build.rows, misses: build.misses, text: build.text, sale: build.sale, discount: build.discount, asm: asmOn(build), asmOs: !!build.asmOs, asmCustom: build.asmCustom ?? null, psu: build.psu || null }));
+    const snap = JSON.parse(JSON.stringify({ rows: build.rows, misses: build.misses, text: build.text, sale: build.sale, discount: build.discount, extras: (build.extras || []).filter(x => String(x.n || '').trim() || x.p != null), asm: asmOn(build), asmOs: !!build.asmOs, asmCustom: build.asmCustom ?? null, psu: build.psu || null }));
     const total = buildStats(build).total;
     const old = !asNew && build.savedId && list.find(s => s.id === build.savedId);
     if (old) {
@@ -6592,7 +6642,7 @@ const PCC = (() => {
         syncPick();
       });
       const name = editableText(s.name, v => { const L = loadSaved(); const t = L.find(x => x.id === s.id); if (t && v.trim()) { t.name = v.trim(); storeSaved(L); } render(); }, 'grow');
-      const priceTxt = [`부품 합계 ${won(st.parts)}` + (st.missing ? ` (가격 없음 ${st.missing})` : '') + (st.asm ? ` + 조립비 ${won(st.asm.fee)}` : ''),
+      const priceTxt = [`부품 합계 ${won(st.parts)}` + (st.missing ? ` (가격 없음 ${st.missing})` : '') + (st.ex.length ? ` + 액세서리 ${won(st.exS)}` : '') + (st.asm ? ` + 조립비 ${won(st.asm.fee)}` : ''),
         st.sale ? `판매가 ${won(st.sale)}` + (st.disc ? ` → 체감가 ${won(st.real)}` : '') : '',
         st.diff != null ? (st.diff >= 0 ? `부품보다 ${won(st.diff)} 저렴` : `부품보다 ${won(-st.diff)} 비쌈`) : ''].filter(Boolean).join(' · ');
       const changed = s.totalAtSave != null && s.totalAtSave !== st.total ? ` (저장 당시 ${won(s.totalAtSave)})` : '';
@@ -6650,6 +6700,7 @@ const PCC = (() => {
           el('div', { class: 'cs', text: [p == null ? '가격 없음' : won(p), it.cat !== '케이스' && (it.perf || it.rec) ? `성능 ${it.perf || '-'} · 추천 ${it.rec || '-'}` : ''].filter(Boolean).join(' · ') }));
       }) : [el('span', { text: '없음' })])))));
     }
+    if (stats.some(s => s.ex.length)) t.append(el('tr', {}, el('th', { text: '액세서리' }), ...stats.map(s => el('td', {}, ...(s.ex.length ? s.ex.map(x => el('div', { class: 'cp' }, el('div', { class: 'cn', text: exName(x) }), el('div', { class: 'cs', text: exPrice(x) }))) : [el('span', { text: '없음' })])))));
     // 요약 줄: best = 'min' | 'max'
     const sumRow = (label, vals, fmt, best) => {
       const nums = vals.filter(v => v != null && !isNaN(v));
@@ -6657,7 +6708,9 @@ const PCC = (() => {
       t.append(el('tr', { class: 'sumr' }, el('th', { text: label }), ...vals.map(v => el('td', { class: target != null && v === target ? 'best' : '', text: v == null ? '-' : fmt(v) }))));
     };
     sumRow('부품 합계', stats.map(s => s.parts), won, null);   // 부품 구성이 달라서 합계가 낮다고 더 좋은 건 아님
-    if (stats.some(s => s.asm)) { sumRow('조립비', stats.map(s => (s.asm ? s.asm.fee : null)), won, null); sumRow('총합', stats.map(s => s.total), won, null); }
+    if (stats.some(s => s.ex.length)) sumRow('액세서리 합계', stats.map(s => (s.ex.length ? s.exS : null)), won, null);
+    if (stats.some(s => s.asm)) sumRow('조립비', stats.map(s => (s.asm ? s.asm.fee : null)), won, null);
+    if (stats.some(s => s.asm || s.ex.length)) sumRow('총합', stats.map(s => s.total), won, null);
     if (stats.some(s => s.sale)) {
       sumRow('판매가', stats.map(s => s.sale || null), won, 'min');
       if (stats.some(s => s.disc)) sumRow('체감가', stats.map(s => s.sale ? s.real : null), won, 'min');
@@ -6675,7 +6728,8 @@ const PCC = (() => {
       const st = stats[i];
       out.push(`■ ${s.name}`);
       st.rows.forEach(r => { const it = byKey.get(r.key); out.push(`  ${r.cat}: ${it.name}${rowQty(r)} - ${priceText(rowPrice(r))}`); });
-      out.push(`  부품 합계: ${won(st.parts)}` + (st.asm ? ` / 조립비: ${won(st.asm.fee)} / 합계: ${won(st.total)}` : '') + (st.sale ? ` / 판매가: ${won(st.sale)}` + (st.disc ? ` / 체감가: ${won(st.real)}` : '') : ''));
+      st.ex.forEach(x => out.push(`  액세서리: ${exName(x)} - ${exPrice(x)}`));
+      out.push(`  부품 합계: ${won(st.parts)}` + (st.ex.length ? ` / 액세서리: ${won(st.exS)}` : '') + (st.asm ? ` / 조립비: ${won(st.asm.fee)}` : '') + (st.asm || st.ex.length ? ` / 합계: ${won(st.total)}` : '') + (st.sale ? ` / 판매가: ${won(st.sale)}` + (st.disc ? ` / 체감가: ${won(st.real)}` : '') : ''));
       out.push(`  평균 점수: ${avgText(st.avg)} / 호환성: ${st.bad || st.warn ? `문제 ${st.bad}, 주의 ${st.warn}` : '이상 없음'}`, '');
     });
     out.push(`다나와 최저가 기준 (${(db.rules.priceDate || '').replace(/^.*?:\s*/, '')}) · 조립비는 컴퓨존 기준`);
@@ -6693,8 +6747,11 @@ const PCC = (() => {
       h += `<tr><th ${th}>${cat}</th>${cells.map((rs, ci) => `<td ${tone[ci] ? td.replace(/"$/, `;background:${tone[ci]}"`) : td}>${rs.map(r => { const it = byKey.get(r.key); return `${e(it.name)}${rowQty(r)}<br><small>${e(priceText(rowPrice(r)))}${it.cat !== '케이스' && (it.perf || it.rec) ? ` · 성능 ${e(it.perf || '-')} · 추천 ${e(it.rec || '-')}` : ''}</small>`; }).join('<br>') || '-'}</td>`).join('')}</tr>`;
     }
     const row = (label, vals) => { h += `<tr><th ${th}>${label}</th>${vals.map(v => `<td ${td}><b>${e(v)}</b></td>`).join('')}</tr>`; };
+    if (stats.some(s => s.ex.length)) h += `<tr><th ${th}>액세서리</th>${stats.map(s => `<td ${td}>${s.ex.map(x => `${e(exName(x))}<br><small>${e(exPrice(x))}</small>`).join('<br>') || '-'}</td>`).join('')}</tr>`;
     row('부품 합계', stats.map(s => won(s.parts)));
-    if (stats.some(s => s.asm)) { row('조립비', stats.map(s => (s.asm ? won(s.asm.fee) : '-'))); row('총합', stats.map(s => won(s.total))); }
+    if (stats.some(s => s.ex.length)) row('액세서리 합계', stats.map(s => (s.ex.length ? won(s.exS) : '-')));
+    if (stats.some(s => s.asm)) row('조립비', stats.map(s => (s.asm ? won(s.asm.fee) : '-')));
+    if (stats.some(s => s.asm || s.ex.length)) row('총합', stats.map(s => won(s.total)));
     if (stats.some(s => s.sale)) { row('판매가', stats.map(s => (s.sale ? won(s.sale) : '-'))); row('체감가', stats.map(s => (s.sale ? won(s.real) : '-'))); }
     row('평균 점수', stats.map(s => avgText(s.avg)));
     row('호환성', stats.map(s => (s.bad || s.warn ? `문제 ${s.bad}, 주의 ${s.warn}` : '이상 없음')));
@@ -6730,8 +6787,11 @@ const PCC = (() => {
     }
     const sum = (k, vals, best) => { const nums = vals.filter(v => typeof v === 'number'); const tg = best && nums.length > 1 ? (best === 'min' ? Math.min(...nums) : Math.max(...nums)) : null;
       rows.push({ k, sum: true, best: vals.map(v => tg != null && v === tg), v: vals.map(v => [{ t: v == null ? '-' : typeof v === 'number' ? won(v) : String(v), w: 'bold' }]) }); };
+    if (stats.some(s => s.ex.length)) rows.push({ k: '액세서리', differ: false, tone: stats.map(() => ''), v: stats.map(s => s.ex.length ? s.ex.flatMap(x => [...wrap(exName(x), colW - 12, 12, 'bold').map(t => ({ t, w: 'bold' })), { t: exPrice(x), s: 11, c: '#57606a' }]) : [{ t: '없음', c: '#8b949e' }]) });
     sum('부품 합계', stats.map(s => s.parts));
-    if (stats.some(s => s.asm)) { sum('조립비', stats.map(s => (s.asm ? s.asm.fee : null))); sum('합계', stats.map(s => s.total)); }
+    if (stats.some(s => s.ex.length)) sum('액세서리 합계', stats.map(s => (s.ex.length ? s.exS : null)));
+    if (stats.some(s => s.asm)) sum('조립비', stats.map(s => (s.asm ? s.asm.fee : null)));
+    if (stats.some(s => s.asm || s.ex.length)) sum('합계', stats.map(s => s.total));
     if (stats.some(s => s.sale)) { sum('판매가', stats.map(s => s.sale || null), 'min'); if (stats.some(s => s.disc)) sum('체감가', stats.map(s => (s.sale ? s.real : null)), 'min');
       rows.push({ k: '부품 대비', sum: true, best: [], v: stats.map(s => [{ t: s.diff == null ? '-' : s.diff >= 0 ? `${won(s.diff)} 저렴` : `${won(-s.diff)} 비쌈`, w: 'bold', c: s.diff == null ? '#1f2328' : s.diff >= 0 ? '#1a7f37' : '#cf222e' }]) }); }
     const avgN = (k, f) => { const vals = stats.map(f); const nums = vals.map(Number).filter(v => !isNaN(v)); const mx = nums.length > 1 ? Math.max(...nums) : null; rows.push({ k, sum: true, best: vals.map(v => mx != null && Number(v) === mx), v: vals.map(v => [{ t: v == null ? '-' : String(v), w: 'bold' }]) }); };
@@ -6778,12 +6838,13 @@ const PCC = (() => {
   }
   // 견적 비교 링크: 서버 없이 링크에 견적 이름·부품 ID·개수·옵션만 담음 (만료 없음, 열 때마다 지금 가격)
   // 1.1.5~: 짧은 형식 — '이름|조립비|판매가|할인;ID*개수:옵션!,…~다음 견적' 을 deflate 압축 → ?f= (압축 못 하는 브라우저는 ?g=)
+  //   액세서리가 있으면 할인 뒤에 '|이름:1개 가격*개수,…' (12/26)
   //   *개수는 2개 이상일 때만, !는 램 '제품 최저가' 모드일 때만 (기본은 동일스펙 최저가)
   const cEsc = t => String(t).replace(/[%|;,~:*!]/g, ch => '%' + ch.charCodeAt(0).toString(16).toUpperCase());
   const b64u = bytes => { let s = ''; bytes.forEach(b => { s += String.fromCharCode(b); }); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
   async function estCmpLink(items) {
     const txt = items.map(s => { const st = buildStats(s.build);
-      return [cEsc(String(s.name).slice(0, 40)), st.asm ? st.asm.fee : '', st.sale || '', st.disc || ''].join('|') + ';' +
+      return [cEsc(String(s.name).slice(0, 40)), st.asm ? st.asm.fee : '', st.sale || '', st.disc || '', ...(st.ex.length ? [st.ex.map(x => cEsc(x.n.slice(0, 40)) + ':' + (x.p ?? '') + '*' + x.c).join(',')] : [])].join('|') + ';' +
         st.rows.map(r => PCC.partId(r.key) + ((r.count || 1) > 1 ? '*' + r.count : '') + (r.opt ? ':' + cEsc(r.opt) : '') + (r.cat === 'RAM' && r.ramMode !== 'same' ? '!' : '')).join(','); }).join('~');
     const raw = new TextEncoder().encode(txt);
     let url = SHARE_PAGE + '?g=' + b64u(raw);
@@ -6793,7 +6854,7 @@ const PCC = (() => {
         url = SHARE_PAGE + '?f=' + b64u(z);
       }
     } catch (e) { /* 압축 실패 시 ?g= 그대로 */ }
-    shareResult(withTheme(url), copyText(withTheme(url)), 0, { title: '견적 비교 링크', note: '이 링크는 만료되지 않고, 열 때마다 최신 가격으로 비교표를 그립니다. 직접 입력한 가격은 담기지 않습니다.' });
+    shareResult(withTheme(url), copyText(withTheme(url)), 0, { title: '견적 비교 링크', note: '이 링크는 만료되지 않고, 열 때마다 최신 가격으로 비교표를 그립니다. 직접 입력한 부품 가격은 담기지 않고, 액세서리는 적은 가격 그대로 담깁니다.' });
   }
   // 저장한 견적 비교 공유 창 (1.1.24: '이미지 복사/저장'과 '링크로 공유'를 따로, mode 'link'면 링크만)
   function estShareMenu(items, stats, mode) {
@@ -6903,6 +6964,7 @@ const PCC = (() => {
     }
 
     if (!build.rows.length && !build.misses.length) {
+      if (exOf(build).length) body.append(renderExtras());
       body.append(el('div', { class: 'msg', text: '사양을 붙여넣고 "부품 찾기"를 누르면 견적표가 만들어집니다. 잘못 찾은 부품은 줄마다 다른 후보로 바꿀 수 있습니다.' }));
       // 12/24: 웹 버전 로딩 화면에 있던 안내(금방 지나가 못 읽던 것)를 빈 계산기 안내로 옮김
       if (__pccSiteRun) body.append(el('div', { class: 'msg pt0' },
@@ -6939,6 +7001,7 @@ const PCC = (() => {
         el('b', { text: '없음:' }),
         lack.map(c => el('button', { class: 'lackchip', title: c + ' 부품 검색에서 골라 담기', text: c, onclick: () => goFind(c) })),
         el('span', { class: 'hint', text: build.misses.length ? '위 "찾지 못함" 줄에 있을 수 있습니다' : '판매 페이지에 적혀 있지 않거나 읽지 못한 부품' }))); }
+    body.append(renderExtras());
     const checks = PCC.checkBuild(checkRows(), { psu: build.psu });   // 점수 칸의 건수와 호환성 검사 칸이 같은 결과를 씀
     const sc = renderScore(checks); if (sc) body.append(sc);   // 평균 점수를 호환성 검사 위에 크게
     const pq = renderPowerLine(); if (pq) body.append(pq);   // 파워 계산 한 줄 요약 (자세한 건 '파워 계산' 탭)
@@ -7370,8 +7433,8 @@ const PCC = (() => {
   }
   function renderSum() {
     const parts = build.rows.reduce((s, r) => s + (rowPrice(r) || 0), 0);
-    const asm = asmCalc(build);
-    const total = parts + (asm ? asm.fee : 0);
+    const asm = asmCalc(build), ex = exOf(build), exS = exSum(ex);
+    const total = parts + exS + (asm ? asm.fee : 0);
     const missing = build.rows.filter(r => rowPrice(r) == null).length;
     const n = parseWon;
     const sale = n(build.sale), disc = n(build.discount), real = Math.max(0, sale - disc);
@@ -7381,6 +7444,7 @@ const PCC = (() => {
       onCommit: (raw, v) => { build[key] = v ? String(v) : ''; saveBuild(); render(); }, onCancel: () => render() });
     // 1.2.2: 조립비를 켜고 꺼도 줄 수·굵기가 바뀌지 않게 — 부품 합계 / 조립비 / OS 설치 / 총합 네 줄 고정, 끈 항목은 흐리게
     box.append(el('div', { class: 'line' }, el('span', { text: '부품 합계' }), el('span', { text: won(parts) })));
+    if (ex.length) box.append(el('div', { class: 'line' }, el('span', { text: '액세서리' }), el('span', { text: won(exS) })));
     // 조립비: 쿨러 종류로 자동 (싱글공랭·듀얼공랭·수랭), 금액은 눌러서 직접 바꿀 수 있음
     const asmV = asm || asmCalc({ ...build, asm: true });   // 꺼져 있어도 어떤 조립비인지 보여 줌
     const asmChk = el('input', { type: 'checkbox' }); asmChk.checked = !!asm;
@@ -7391,7 +7455,7 @@ const PCC = (() => {
     box.append(el('div', { class: 'line' + (asm ? '' : ' off') }, el('label', { class: 'asm' }, asmChk, ' ' + asmV.label), feeIn));
     const osChk = el('input', { type: 'checkbox' }); osChk.checked = !!build.asmOs; osChk.disabled = !asm;
     osChk.addEventListener('change', () => { build.asmOs = osChk.checked; saveBuild(); render(); });
-    box.append(el('div', { class: 'line sub' + (asm ? '' : ' off') }, el('label', { class: 'asm hint' }, osChk, ` OS 설치 포함 (+${won(ASM_DEF.os)})`), el('span', { class: 'hint' }, '컴퓨존 기준 ', (() => { const ib = el('button', { class: 'ginfo', text: 'i', title: '부품 합계는 다나와 최저가 기준입니다. 조립비는 시트 계산기와 같은 컴퓨존 기준(싱글공랭 3.5만, 듀얼공랭 4만, 수랭 4.5만, OS 설치 +1만)이며 쿨러 종류로 자동으로 정합니다.' }); ib.addEventListener('click', e => { e.stopPropagation(); const bx = ib.closest('.sum'), o = bx.querySelector(':scope > .asmnote'); if (o) { o.remove(); return; } bx.append(el('div', { class: 'hint asmnote', style: 'display:block;margin-top:6px', text: ib.title })); }); return ib; })())),
+    box.append(el('div', { class: 'line sub' + (asm ? '' : ' off') }, el('label', { class: 'asm hint' }, osChk, ` OS 설치 포함 (+${won(ASM_DEF.os)})`), el('span', { class: 'hint' }, '컴퓨존 기준 ', (() => { const ib = el('button', { class: 'ginfo', text: 'i', title: '부품 합계는 다나와 최저가 기준이고, 액세서리는 직접 적은 가격입니다. 조립비는 시트 계산기와 같은 컴퓨존 기준(싱글공랭 3.5만, 듀얼공랭 4만, 수랭 4.5만, OS 설치 +1만)이며 쿨러 종류로 자동으로 정합니다.' }); ib.addEventListener('click', e => { e.stopPropagation(); const bx = ib.closest('.sum'), o = bx.querySelector(':scope > .asmnote'); if (o) { o.remove(); return; } bx.append(el('div', { class: 'hint asmnote', style: 'display:block;margin-top:6px', text: ib.title })); }); return ib; })())),
       el('div', { class: 'line big' }, el('span', { text: '총합' }), el('span', { text: won(total) })));
     if (missing) box.append(el('div', { class: 'hint bad', text: `판매 정보가 없는 부품 ${missing}개는 합계에서 빠졌습니다. 일시 품절이거나 단종된 제품일 수 있으니, 용량·색상 목록에서 판매 중인 옵션을 골라 비교해 보세요.` }));
     box.append(el('div', { class: 'line' }, el('span', { text: '완본체 판매가' }), money('sale')),
