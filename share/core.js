@@ -1492,9 +1492,13 @@ const PCC = (() => {
       const fits = maxIdx >= 0 && FORM.indexOf(form) <= maxIdx;
       const cw = Number((String(supTxt).match(/E-?ATX\s*\(\s*(?:최대\s*)?(\d{3})\s*mm/i) || [])[1] || 0);
       const eatx = fits && form === 'E-ATX' && FORM.indexOf('E-ATX') === maxIdx;   // 케이스 최대가 E-ATX일 때만 폭이 문제 (SSI-EEB 지원 케이스는 충분)
+      // 12/26: BTF 메인보드 전용 케이스 (주의사항·감점의 'BTF 메인보드 전용') — 일반 보드는 장착 불가, 주의사항에 'ITX는 가능'처럼 적힌 규격만 예외
+      const csNote = spec(cs, '주의사항') || '';
+      const btfOnly = !isBtf(mb) && /BTF\)?\s*(메인\s*)?보드\s*전용/i.test(csNote + ' ' + (cs.minus || '')) && !(form && new RegExp('(^|[^A-Z-])' + form.replace('-', '\\-') + '[는도]?\\s*가능', 'i').test(csNote));
+      if (btfOnly) add('bad', '후면 커넥터(BTF) 메인보드 전용 케이스', `지금 메인보드${form ? `(${form})` : ''}는 커넥터가 앞면에 있는 일반 보드입니다.\n이 케이스에는 후면 커넥터(BTF) 메인보드만 장착할 수 있습니다.`);
       if (maxIdx >= 0 && !fits) add('bad', '케이스가 메인보드 규격보다 작음', `메인보드 ${form}${wTxt}, 케이스 최대 ${supTxt}`);
       else if (eatx && mw && cw && mw > cw) add('bad', 'E-ATX 보드 가로 폭이 케이스 지원보다 넓음', `메인보드 가로 ${mw}mm, 케이스 E-ATX 지원 최대 ${cw}mm`);
-      else if (maxIdx >= 0) {
+      else if (maxIdx >= 0 && !btfOnly) {
         add('ok', `메인보드 규격 장착 가능 (${form}${wTxt} → 케이스 최대 ${FORM[maxIdx]}${eatx && cw ? `(${cw}mm)` : ''})`);
         if (eatx && !cw) add('warn', 'E-ATX 장착 가능 폭 제조사 문의 필요', `메인보드 ${mw ? '가로 ' + mw + 'mm' : 'E-ATX'}, 케이스는 E-ATX 지원만 적혀 있고 가로 최대 폭이 공개되지 않았습니다. E-ATX는 제품마다 폭이 달라(약 267~305mm) 제조사에 장착 가능 여부를 문의하세요.`);
       }
@@ -1826,12 +1830,13 @@ const PCC = (() => {
       }
       if (mb) {
         const heads = n(spec(mb, '팬헤더 수')), argbH = n(spec(mb, 'ARGB 헤더 수'));
-        // 데이지체인 팬은 한 묶음(줄)당 헤더 1개, 아니면 팬마다 1개(1.1.26: N개 일체형은 한 세트당 1개) + CPU 쿨러 1개 + 수랭 펌프 1개
+        // 데이지체인 팬은 헤더 1개에 3개까지(12/26: 보통의 1A 헤더 기준, ARCTIC 안내와 같음), 아니면 팬마다 1개(1.1.26: N개 일체형은 한 세트당 1개) + CPU 쿨러 1개 + 수랭 펌프 1개
         //   무선 팬(리안리 UNI FAN Wireless 등)도 일부러 똑같이 셈: 수신기가 메인보드 4핀 팬 헤더로 전원을 받는 것이 기본 (SATA 분배 케이블은 선택). 1.1.25에서 뺐다가 되돌림
-        const need = fanRows.reduce((a, r) => a + (/데이지체인/.test(spec(r.it, '부가기능')) ? (r.count || 1) : fanBundles(r)), 0) + (cool && !(radPlan && radPlan.fanless && !radPlan.lack) ? 1 : 0) + (radPlan ? 1 : 0);   // 팬 미포함 수랭에 시스템팬을 다 채웠으면 쿨러 팬 헤더는 시스템팬 쪽에서 이미 셈
+        const isDaisy = r => /데이지체인/.test(spec(r.it, '부가기능')), daisyTxt = fanRows.some(isDaisy) ? '\n데이지체인 팬은 헤더 1개에 3개까지 이어 다는 것으로 계산했습니다.' : '';
+        const need = fanRows.reduce((a, r) => a + (isDaisy(r) ? Math.ceil(fanUnits(r) / 3) : fanBundles(r)), 0) + (cool && !(radPlan && radPlan.fanless && !radPlan.lack) ? 1 : 0) + (radPlan ? 1 : 0);   // 팬 미포함 수랭에 시스템팬을 다 채웠으면 쿨러 팬 헤더는 시스템팬 쪽에서 이미 셈
         if (heads && need > heads) {
           if (fanHub) add('note', `팬 헤더 ${heads}개보다 연결할 팬이 많음 (팬 허브 사용)`, `${hubOpt ? '팬 컨트롤러(허브)' : '케이스 팬 허브'}로 연결하면 됩니다. 필요 헤더 약 ${need}개 (CPU 쿨러·펌프 포함)`);
-          else add('warn', '메인보드 팬 헤더 부족', `필요 약 ${need}개 (시스템팬·CPU 쿨러${radPlan ? '·펌프' : ''}), 메인보드 팬 헤더 ${heads}개 → 팬 분배(Y자) 케이블이나 팬 허브가 필요합니다.`);
+          else add('warn', '메인보드 팬 헤더 부족', `필요 약 ${need}개 (시스템팬·CPU 쿨러${radPlan ? '·펌프' : ''}), 메인보드 팬 헤더 ${heads}개 → 팬 분배(Y자) 케이블이나 팬 허브가 필요합니다.${daisyTxt}`);
         }
         const argbN = fanRows.filter(r => /ARGB/i.test(spec(r.it, 'LED'))).length;
         if (argbN && !argbH && !argbHub) add('note', 'ARGB 팬인데 메인보드에 ARGB 헤더가 없음', 'ARGB 컨트롤러·허브가 없으면 조명 효과를 조절할 수 없습니다(팬 동작은 정상).');
@@ -2070,8 +2075,8 @@ const PCC = (() => {
     '80PLUS 등급': { type: 'rank', order: ['미인증', '스탠다드', '브론즈', '실버', '골드', '플래티넘', '티타늄'] },
     'CPU 보조전원 구성': { type: 'rank', order: ['8', '8+4', '8+8'] },
     '모듈러 방식': { type: 'rank', order: ['논모듈러', '세미모듈러', '풀모듈러'] },
-    '사이베네틱스 효율': { type: 'rank', order: ['브론즈', '실버', '골드', '플래티넘', '티타늄', '다이아몬드'] },
-    '사이베네틱스 소음': { type: 'rank', order: ['스탠다드', '스탠다드+', '스탠다드++', 'A-', 'A', 'A+', 'A++'] },
+    'Cybenetics 효율': { type: 'rank', order: ['브론즈', '실버', '골드', '플래티넘', '티타늄', '다이아몬드'] },
+    'Cybenetics 소음': { type: 'rank', order: ['스탠다드', '스탠다드+', '스탠다드++', 'A-', 'A', 'A+', 'A++'] },
     '보드 규격 등급': { type: 'rank', order: FORM }, '규격': { type: 'rank', order: FORM },
     '메인 슬롯': { type: 'rank', order: ['3.0 x16', '4.0 x16', '5.0 x16'] },
     '기타 크기 팬': { type: 'tags' }, '레인 공유 분류': { type: 'tags' },
@@ -2433,7 +2438,7 @@ const PCC = (() => {
     if (cy && cy !== '없음') {
       const pick = (s, re) => { const all = [...s.matchAll(re)]; const v230 = all.find(m => /230/.test(m[1])); return (v230 || all[0] || [])[2] || ''; };
       const ef = (cy.match(/효율\s*:\s*([^,]+)/) || [])[1] || '', no = (cy.match(/소음\s*:\s*(.+)$/) || [])[1] || '';
-      putAfter(it, 'Cybenetics 인증', [['사이베네틱스 효율', pick(ef, /(\d+V)\s*([가-힣]+)/g)], ['사이베네틱스 소음', pick(no, /(\d+V)\s*([A-Z가-힣]+[+\-]*)/g)]]);
+      putAfter(it, 'Cybenetics 인증', [['Cybenetics 효율', pick(ef, /(\d+V)\s*([가-힣]+)/g)], ['Cybenetics 소음', pick(no, /(\d+V)\s*([A-Z가-힣]+[+\-]*)/g)]]);
     }
   }
 
@@ -2635,7 +2640,7 @@ const PCC = (() => {
     'RAM': { '클럭-CL': ['클럭', 'CL'], '방열판과 RGB 유무': ['방열판', 'RGB'] },
     '그래픽카드': { '소비 전력(최대 제한 전력)': ['기본 전력', '최대 제한 전력'], '쿨링팬': ['팬 개수', '팬 크기'] },
     'SSD': { '분류': ['인터페이스', '낸드 종류', '디램'] },
-    '파워서플라이': { 'Cybenetics 인증': ['사이베네틱스 효율', '사이베네틱스 소음'] },   // 12V-2x6은 '600W 1개'처럼 합친 채로 (11/27)
+    '파워서플라이': { 'Cybenetics 인증': ['Cybenetics 효율', 'Cybenetics 소음'] },   // 12V-2x6은 '600W 1개'처럼 합친 채로 (11/27)
     '케이스': { '사이즈': ['가로', '깊이', '높이'] },
     'CPU쿨러': { '수치': ['쿨러 높이', '라디 길이', '라디 두께', '라디+팬 두께'] }
   };
@@ -2764,6 +2769,24 @@ const PCC = (() => {
     return polishSpecs(it, raw).map(([k, v]) => [label.get(k) && k !== '정격 출력' ? label.get(k) : k, String(v || '').trim() || '-']);
   }
 
+  // 12/26: 가점·감점 문구 중 용량·등급·타워 형태마다 기준이 달라, 사양이 같아도 한쪽만 적히거나 반대로 적히는 것들
+  //   (예: 8핀 Y자 2개 = 700W대는 가점, 800W대는 감점). 비교표에서만 빼고 아래 스펙 줄로 비교함. [문구, 같은 내용이 나오는 스펙 줄]
+  //   모든 제품에 같은 기준으로 적힌 문구(디램리스, 전면 C포트 미제공 등)와 신뢰도·이슈·호환성 문구는 빼지 않음
+  const CMP_REL = {
+    '파워서플라이': [[/^Cybenetics (티타늄|플래티넘|골드|실버|브론즈) 인증$/, 'Cybenetics 효율'], [/^Cybenetics 인증 없음$/, 'Cybenetics 인증'], [/^소음 A\+{1,2}로 (매우 )?우수$/, 'Cybenetics 소음'],
+      [/^80PLUS (티타늄|플래티넘|골드|실버|브론즈)$/, '80PLUS 인증'], [/^8핀 (독립 |Y자 )?케이블 \d+개( 제공)?$/, 'PCIe 8핀 케이블'],
+      [/^12V-2x6 (제공|없음|\d+개|케이블 \d+개 제공|최대 출력 \d+W)$/, '12V-2x6 케이블'], [/^((1차|2차|1·2차) )?콘덴서 ((대만제|중국제|홍콩제|홍콩·대만제)( 85℃)?|85℃|스펙 불명)$/, '콘덴서'],
+      [/^(1차|1·2차) 일본제 콘덴서$/, '콘덴서'], [/^(풀모듈러|(세미 )?모듈러 설계|케이블 일체형)$/, '모듈러 여부'], [/^AS \d+(년|개월)$/, 'AS 기간'], [/^MOLEX 케이블 없음$/, 'MOLEX 커넥터']],
+    '메인보드': [[/^\d+레이어 PCB$/, 'PCB'], [/^(M\.2 슬롯 \d+개|M\.2 PCIe 5\.0 지원|5\.0 M\.2 슬롯 \d+개|M\.2 SATA 지원)$/, 'M.2'], [/^ITX 보드$/, '규격'], [/^SATA 포트 \d+개$/, 'SATA'],
+      [/^(썬더볼트[45](·5)? 공식 지원|USB4 지원|후면 USB-C (미)?지원)$/, '후면 USB-C'], [/^전면 USB-C 헤더 지원$/, '전면 USB 헤더'], [/^((\d+(\.\d+)?Gbps )?(듀얼 )?랜포트 지원)$/, '유선랜 속도'],
+      [/^Dr\.MOS 전원부$/, '전원부 성능'], [/^PCIe 5\.0 (미)?지원$/, 'PCIe 슬롯'], [/^램 슬롯 \d+개$/, '램 슬롯'], [/^WIFI (미)?지원$/, 'WIFI 규격']],
+    'RAM': [[/^SK하이닉스 [MA]?다이 확정$/, '다이'], [/^방열판 탑재$/, '방열판'], [/^라이프타임 워런티$/, '보증 기간']],
+    '그래픽카드': [[/^베이퍼챔버 (미)?탑재$/, '베이퍼챔버'], [/^[23]팬 제품(으로 (높은|낮은) 쿨링 성능)?$/, '팬 개수']],
+    'SSD': [[/^(높은|낮은) TBW$/, 'TB당 TBW']],
+    'CPU쿨러': [[/^히트파이프 \d+개$/, '히트파이프'], [/^(2팬|팬 \d+개|(중앙에 )?1[34][05]mm (\d팬|팬) 사용)$/, '팬 사양'], [/^보증(기간 불명| \d+년)$/, '보증 기간']],
+    '시스템팬': [[/^높은 풍량$/, '최대 풍량'], [/^높은 풍압$/, '풍압'], [/^(조용함|시끄러움)$/, '최대 소음']]
+  };
+
   // ----- 부품 비교표 데이터 (스크립트 화면·이미지·공유 페이지 공용, 11/30) -----
   // 결과: [{ label, txt: [...], differ, best: Set(열 번호) }]
   // opts[i]: 견적에 담았던 옵션(램·SSD 용량 등). 있으면 그 옵션 가격으로, 없으면 모든 옵션 중 최저가로 비교
@@ -2787,19 +2810,26 @@ const PCC = (() => {
     row('최저가', items.map(minP), { dir: 'min', score: v => (v == null ? null : Number(v)) }, (p, i) => (p == null ? '가격 없음' : wonF(p) + (optOf(i) ? ` (${optOf(i)})` : items[i].prices.length > 1 ? '~' : '')));
     if (items[0].cat !== '케이스') { row('성능 점수', items.map(it => it.perf), { dir: 'max', score: v => (v == null || v === '' ? null : parseFloat(v)) }); row('추천 점수', items.map(it => it.rec), { dir: 'max', score: v => (v == null || v === '' ? null : parseFloat(v)) }); }
     // 1.2.2: 이슈·가점·감점은 항목 단위로 비교 — 모든 제품에 같은 항목(예: '1차 콘덴서 대만제', 8핀 케이블 2개(Y자·독립 무관))은 강조하지 않고, 다른 항목만 parts[i][j].u로 표시
+    // 스펙 줄 (12/26: 가점·감점에서 뺄 문구를 정하려고 먼저 만듦). 쿨러는 상세 스펙 표에 보증 기간이 없어 비교표에만 붙임
+    const pairs = items.map(it => { const ps = specPairsBody(it, {}, true); if (it.cat === 'CPU쿨러' && !ps.some(([k]) => k === '보증 기간')) ps.push(['보증 기간', it.warranty || '-']); return ps; });
+    const rel = items.length > 1 ? CMP_REL[items[0].cat] || [] : [];
+    // 그 제품의 스펙 줄에 값이 있을 때만 뺌 (빈칸이면 문구를 남겨 정보가 사라지지 않게)
+    const isRel = (t, i) => rel.some(([re, key]) => re.test(t) && pairs[i].some(([k, v]) => k === key && v && v !== '-'));
     const listRow = (label, vals) => {
-      const split = v => String(v || '').split(/,\s*(?![^()]*\))/).map(t => t.trim()).filter(t => t && !/^(없음|-)$/.test(t));
+      let hid = false;
+      const split = (v, i) => String(v || '').split(/,\s*(?![^()]*\))/).map(t => t.trim()).filter(t => t && !/^(없음|-)$/.test(t)).filter(t => { if (label === '이슈' || !isRel(t, i)) return true; hid = true; return false; });
       const norm = t => t.replace(/\s+/g, '').replace(/Y자|독립/g, '').toLowerCase();
       const lists = vals.map(split), sets = lists.map(l => new Set(l.map(norm)));
       const parts = lists.map(l => l.map(t => ({ t, u: items.length > 1 && !sets.every(st => st.has(norm(t))) })));
       const differ = parts.some(p => p.some(x => x.u)) || new Set(sets.map(st => st.size)).size > 1;
       if (onlyDiff && !differ) return;
-      out.push({ label, txt: lists.map(l => l.length ? l.join(', ') : '없음'), differ, best: new Set(), parts, list: true });
+      if (hid && lists.every(l => !l.length)) return;   // 뺀 뒤 모두 비면 줄을 숨김
+      out.push({ label, txt: lists.map(l => l.length ? l.join(', ') : hid ? '-' : '없음'), differ, best: new Set(), parts, list: true });
     };
     listRow('이슈', items.map(it => it.issue)); listRow('가점 요소', items.map(it => it.plus)); listRow('감점 요소', items.map(it => it.minus));
     // 스펙 줄: 상세 스펙 '전체 항목'과 같은 정리본 (검색용으로만 만든 중복 항목은 빼고, 합친 칸은 나눈 항목으로, 1.1.21~)
     //   최고값 표시는 원래 값으로 계산 (정리본은 '8레이어'처럼 단위가 붙음)
-    const pairs = items.map(it => specPairsBody(it, {}, true)), heads = [];
+    const heads = [];
     pairs.forEach(ps => { let at = 0; ps.forEach(([h]) => { if (!h) return; const k = heads.indexOf(h); if (k < 0) heads.splice(at++, 0, h); else at = k + 1; }); });
     heads.forEach(h => {
       const meta = FIELD_META[h], vals = pairs.map(ps => { const x = ps.find(([k]) => k === h); return x && x[1] !== '-' ? x[1] : ''; });
@@ -2809,8 +2839,9 @@ const PCC = (() => {
         '모듈러 여부': v => { const t = String(v || ''); return /풀/.test(t) ? 2 : /세미/.test(t) ? 1 : /일체|일반|논모듈러/.test(t) ? 0 : null; },   // 일반(일체형) < 세미 < 풀
         '80PLUS 인증': v => { const r = rankOf('80PLUS 등급', String(v || '').replace(/\s/g, '')); return r >= 0 ? r : null; },   // 12/25
         'MOLEX 커넥터': v => { const m = String(v || '').match(/(\d+)/); return m ? Number(m[1]) : /없음|X/i.test(String(v)) ? 0 : null; },   // 12/24: 커넥터 수는 많을수록
+        'PCIe 8핀 케이블': v => { const t = String(v || ''), sum = re => [...t.matchAll(re)].reduce((n, m) => n + Number(m[1]), 0), a = sum(/독립\s*(\d+)\s*개/g), y = sum(/Y자\s*(\d+)\s*개/g) + (/12V-2x6\(파워측\)/.test(t) ? 1 : 0); return a + y ? a + y + a / 100 : null; },
         'SATA 전원 커넥터': v => { const m = String(v || '').match(/(\d+)/); return m ? Number(m[1]) : null; },
-        '12V-2x6 케이블': v => { const t = String(v || ''); if (/없음|별매/.test(t)) return 0; const w = t.match(/(\d+)\s*W/i); return w ? Number(w[1]) : null; } }[h];
+        '12V-2x6 케이블': v => { const t = String(v || ''); if (/없음|별매/.test(t)) return 0; const w = t.match(/(\d+)\s*W/i), n = Math.max(1, ...[...t.matchAll(/(\d+)\s*개/g)].map(m => Number(m[1]))); return w ? Number(w[1]) + n / 100 : null; } }[h];   // 12/26: 출력이 같으면 개수로
       row(h, vals, meta && meta.type === 'rank' ? { dir: 'max', score: (v, i) => rankOf(h, raw[i]) } : extra ? { dir: 'max', score: (v, i) => { const x = extra(v); return x != null ? x : extra(raw[i]); } } : null);
       if (/^(유통사|Cybenetics 리포트)$/.test(h) && out.length && out[out.length - 1].label === h) out[out.length - 1].differ = false;   // 1.2.2: 제품마다 당연히 다른 항목은 강조 안 함
     });
