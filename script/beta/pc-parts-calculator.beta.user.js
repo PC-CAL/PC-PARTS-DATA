@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기 (베타)
 // @namespace    https://github.com/PC-CAL/PC-PARTS-DATA/beta
-// @version      1.5.1.5
+// @version      1.5.2.0
 // @updateURL    https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @downloadURL  https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
@@ -1937,12 +1937,13 @@ const PCC = (() => {
       }
       if (mb) {
         const heads = n(spec(mb, '팬헤더 수')), argbH = n(spec(mb, 'ARGB 헤더 수'));
-        // 데이지체인 팬은 한 묶음(줄)당 헤더 1개, 아니면 팬마다 1개(1.1.26: N개 일체형은 한 세트당 1개) + CPU 쿨러 1개 + 수랭 펌프 1개
+        // 데이지체인 팬은 헤더 1개에 3개까지(12/26: 보통의 1A 헤더 기준, ARCTIC 안내와 같음), 아니면 팬마다 1개(1.1.26: N개 일체형은 한 세트당 1개) + CPU 쿨러 1개 + 수랭 펌프 1개
         //   무선 팬(리안리 UNI FAN Wireless 등)도 일부러 똑같이 셈: 수신기가 메인보드 4핀 팬 헤더로 전원을 받는 것이 기본 (SATA 분배 케이블은 선택). 1.1.25에서 뺐다가 되돌림
-        const need = fanRows.reduce((a, r) => a + (/데이지체인/.test(spec(r.it, '부가기능')) ? (r.count || 1) : fanBundles(r)), 0) + (cool && !(radPlan && radPlan.fanless && !radPlan.lack) ? 1 : 0) + (radPlan ? 1 : 0);   // 팬 미포함 수랭에 시스템팬을 다 채웠으면 쿨러 팬 헤더는 시스템팬 쪽에서 이미 셈
+        const isDaisy = r => /데이지체인/.test(spec(r.it, '부가기능')), daisyTxt = fanRows.some(isDaisy) ? '\n데이지체인 팬은 헤더 1개에 3개까지 이어 다는 것으로 계산했습니다.' : '';
+        const need = fanRows.reduce((a, r) => a + (isDaisy(r) ? Math.ceil(fanUnits(r) / 3) : fanBundles(r)), 0) + (cool && !(radPlan && radPlan.fanless && !radPlan.lack) ? 1 : 0) + (radPlan ? 1 : 0);   // 팬 미포함 수랭에 시스템팬을 다 채웠으면 쿨러 팬 헤더는 시스템팬 쪽에서 이미 셈
         if (heads && need > heads) {
           if (fanHub) add('note', `팬 헤더 ${heads}개보다 연결할 팬이 많음 (팬 허브 사용)`, `${hubOpt ? '팬 컨트롤러(허브)' : '케이스 팬 허브'}로 연결하면 됩니다. 필요 헤더 약 ${need}개 (CPU 쿨러·펌프 포함)`);
-          else add('warn', '메인보드 팬 헤더 부족', `필요 약 ${need}개 (시스템팬·CPU 쿨러${radPlan ? '·펌프' : ''}), 메인보드 팬 헤더 ${heads}개 → 팬 분배(Y자) 케이블이나 팬 허브가 필요합니다.`);
+          else add('warn', '메인보드 팬 헤더 부족', `필요 약 ${need}개 (시스템팬·CPU 쿨러${radPlan ? '·펌프' : ''}), 메인보드 팬 헤더 ${heads}개 → 팬 분배(Y자) 케이블이나 팬 허브가 필요합니다.${daisyTxt}`);
         }
         const argbN = fanRows.filter(r => /ARGB/i.test(spec(r.it, 'LED'))).length;
         if (argbN && !argbH && !argbHub) add('note', 'ARGB 팬인데 메인보드에 ARGB 헤더가 없음', 'ARGB 컨트롤러·허브가 없으면 조명 효과를 조절할 수 없습니다(팬 동작은 정상).');
@@ -3133,6 +3134,15 @@ const PCC = (() => {
   const NOTES_SHEET_URL = 'https://docs.google.com/spreadsheets/d/' + PCC.SHEET_ID + '/htmlview?gid=1908038046';   // 보기 전용 (편집 권한 요청 버튼 안 뜸)
   // 스크립트 패치노트: 1.0 배포부터 기록 (판올림할 때 맨 위에 ['버전', '추가|수정|삭제', '내용'] 추가)
   const SCRIPT_NOTES = [
+    ['1.5.2', '추가', "액세서리 직접 추가: 목록에 없는 제품(스트리머 케이블, 유니버설 스크린 등)을 이름·가격·개수로 적어 총합에 더하기. 저장·견적 비교·내보내기·공유 링크에도 같이 나옴"],
+    ['1.5.2', '추가', "판정 보류일 때 빠진 부품 분류로 바로 가는 '찾기' 버튼"],
+    ['1.5.2', '변경', "부품 비교: 용량·등급마다 기준이 달라 사양이 같아도 한쪽만 적히던 가점·감점(8핀 케이블, Cybenetics 인증 등)은 빼고 스펙 줄에서 비교. PCIe 8핀·12V-2x6 케이블은 개수까지 보고 가장 좋은 값을 초록으로 표시, CPU쿨러는 보증 기간 줄 추가"],
+    ['1.5.2', '변경', "'사이베네틱스' 표기를 'Cybenetics'로 통일"],
+    ['1.5.2', '수정', "BTF 메인보드 전용 케이스에 일반 메인보드를 담아도 장착 불가로 안내하지 않던 문제"],
+    ['1.5.2', '수정', "램 '동일스펙 최저가'와 '제품 최저가'를 바꾸면 옆 선택 칸이 밀리던 문제, 부품 검색에서 견적에 담으면 목록이 맨 위로 올라가던 문제"],
+    ['1.5.2', '수정', "메인보드 팬 헤더 부족 안내: 데이지체인 팬(예: ARCTIC P12 Pro PST)을 낱개로 여러 개 담으면 팬마다 헤더를 하나씩 쓰는 것으로 세던 문제. 이제 헤더 1개에 3개까지 이어 다는 것으로 계산"],
+    ['1.5.2', '변경', "PC·펼친 폴드의 부품 검색: 오른쪽 상세에서 '견적에 담기'를 눌러도 계산기로 넘어가지 않고 보던 목록 유지"],
+    ['1.5.2', '수정', "휴대폰 가로 화면: 부품 검색 목록이 한두 줄만 보이고 스크롤이 어색하던 문제"],
     ['1.5.1', '추가', "제품 사진: 사진이 없던 제품 37개도 표시 (용량만 다른 SSD는 같은 모델 사진, 다나와에 사진이 없는 제품은 제조사·판매처 사진)"],
     ['1.5.0', '추가', "제품 사진: 부품 상세·부품 비교·부품 검색 목록에 다나와 제품 사진 표시. 상세와 비교의 사진은 누르면 크게 보기 (설정 '제품 사진'에서 끌 수 있음)"],
     ['1.5.0', '변경', "부품 검색 목록: 휴대폰과 펼친 폴드는 제품 이름을 맨 위에 넓게 두고 그 아래에 사진·가격·점수·담기, PC는 점수를 가격 아래로 모으고 마우스를 올린 줄을 강조"],
@@ -4459,7 +4469,8 @@ const PCC = (() => {
     } }, '담기', el('span', { class: 'caret', text: '▾' }));
   }
   // 부품 상세의 '견적에 담기': 한 개만 담는 분류는 바꾸고, 그래픽카드는 물어봄 (다른 담기 버튼과 같은 규칙)
-  function addToBuild(it) { putPart(it, () => { state.mode = 'build'; state.selected = null; render(); }); }
+  //   12/26: 2단 화면의 부품 검색에서는 목록이 옆에 보이므로 그대로 둠 (목록의 '담기'와 같은 동작)
+  function addToBuild(it) { if (isWide() && state.mode === 'search') { addQuiet(it); return; } putPart(it, () => { state.mode = 'build'; state.selected = null; render(); }); }
 
 
   // ----- OCR (Tesseract.js, 브라우저 안에서 처리) -----
