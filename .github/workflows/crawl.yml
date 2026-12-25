@@ -125,6 +125,11 @@ jobs:
           SKIP_PROBE: '1'
         run: python crawler/crawl_actions.py
 
+      # 12/26: 용량당 가격이 비정상으로 싼 램·SSD 줄은 기록·시트에 들어가기 전에 뺌 (타무즈 S5 32GB 222,880원)
+      - name: 이상 가격 제외 (RAM·SSD)
+        if: always() && steps.crawl.outputs.blocked != '1'
+        run: python crawler/drop_outliers.py || echo "이상 가격 제외 실패 (가격은 그대로 들어감)"
+
       - name: 시스템팬 가격 묶기 (FanPrice.csv)
         if: always() && steps.crawl.outputs.blocked != '1'
         run: python crawler/fan_prices.py || echo "시스템팬 가격 묶기 실패 (다른 가격에는 영향 없음)"
