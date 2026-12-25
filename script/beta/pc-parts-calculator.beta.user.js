@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기 (베타)
 // @namespace    https://github.com/PC-CAL/PC-PARTS-DATA/beta
-// @version      1.4.1.3
+// @version      1.4.2.0
 // @updateURL    https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @downloadURL  https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
@@ -3102,6 +3102,10 @@ const PCC = (() => {
   const NOTES_SHEET_URL = 'https://docs.google.com/spreadsheets/d/' + PCC.SHEET_ID + '/htmlview?gid=1908038046';   // 보기 전용 (편집 권한 요청 버튼 안 뜸)
   // 스크립트 패치노트: 1.0 배포부터 기록 (판올림할 때 맨 위에 ['버전', '추가|수정|삭제', '내용'] 추가)
   const SCRIPT_NOTES = [
+    ['1.4.2', '추가', "팬 미포함(팬리스) 수랭: 견적에 담은 시스템팬을 라디에이터에 먼저 다는 것으로 계산(팬 자리·소비 전력·팬 헤더·라디에이터 두께). 모자라면 '라디에이터에 달 팬 N개가 더 필요함'으로 안내"],
+    ['1.4.2', '추가', "시스템팬이 케이스 자리보다 많을 때, 라디에이터 양쪽에 겹쳐 다는 푸시풀(샌드위치)로 들어가는지 두께까지 확인"],
+    ['1.4.2', '수정', "부품 인식: 제품명 뒤에 'x1'·'x3'·'3개' 같은 개수가 붙으면 비슷한 다른 제품으로 잡히던 문제 (예: RTX 5060 Ti 16GB x1 → 8GB, 14700K x1 → 14700KF)"],
+    ['1.4.2', '수정', "부품 인식: 시스템팬 'x10'·'12개'처럼 두 자리 개수(최대 20개)도 인식"],
     ['1.4.1', '변경', "견적 비교: 같은 부품은 같은 배경색, 다르면 다른 색으로 (모두 같으면 흰색) — 화면·이미지·표 복사·링크 공유 모두"],
     ['1.4.1', '변경', "구성 판정의 '아쉬운 점'·'참고'를 한 항목에 한 줄씩 (같은 문구가 겹치면 '× 2'로 합침), 견적 이미지의 '빈 팬 자리' 참고도 위치별로 한 줄씩"],
     ['1.4.0', '추가', "서로 다른 그래픽카드 2장(예: RTX 5080 + RTX 5060 Ti): 담을 때 [바꾸기]·[추가]를 고르고, 가격·소비 전력은 합쳐 계산, 평균 점수·판정은 성능이 높은 쪽(주)으로. 슬롯 수·카드 간격·케이스 길이·전원 케이블도 검사"],
