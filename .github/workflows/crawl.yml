@@ -129,12 +129,14 @@ jobs:
         if: always() && steps.crawl.outputs.blocked != '1'
         run: python crawler/fan_prices.py || echo "시스템팬 가격 묶기 실패 (다른 가격에는 영향 없음)"
 
-      - name: 가격 추이 기록 (history/prices.json)
+      - name: 가격 추이 기록 (history/prices.json) · 제품 사진 주소 (images.json)
         if: always() && steps.crawl.outputs.blocked != '1'
         run: |
           python crawler/build_history.py || { echo "가격 기록 실패 (크롤링 결과에는 영향 없음)"; exit 0; }
+          python crawler/build_images.py || echo "사진 주소 모으기 실패 (다른 결과에는 영향 없음)"
           [ -f history/prices.json ] || exit 0
           git add history/prices.json
+          [ -f images.json ] && git add images.json
           if git diff --cached --quiet; then echo "바뀐 기록 없음"; exit 0; fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

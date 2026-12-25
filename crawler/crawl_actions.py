@@ -5,6 +5,7 @@ GitHub Actions(리눅스 클라우드)에서 다나와 크롤러를 돌리는 �
 - danawa_crawler_core.py 는 고치지 않고, 브라우저 부분만 리눅스용 헤드리스 크롬으로 바꿔 끼움
 - 결과: crawler/crawl_data/<카테고리>.csv (성공한 카테고리만 생김)
 - 요약: crawler/crawl_summary.txt (워크플로가 시트 가져오기 기록에 같이 보냄)
+- 사진 주소: crawler/crawl_data/images_found.json (상품 코드 → 다나와 사진 파일 이름)
 - 상품 코드: crawler/crawl_data/codes/<카테고리>.json (CSV 줄마다 다나와 상품 코드, 가격 추이 기록용)
   CSV 양식은 그대로 둠 (시트 가져오기에 영향 없음)
 """
@@ -123,9 +124,21 @@ def patch_core(core):
     orig_extract = core.DanawaCrawler.ExtractProductRows
     orig_write = core.DanawaCrawler.WriteStructuredRows
 
+    # 12/25: 제품 사진 주소도 같이 읽음 (목록에 이미 있는 주소만, 추가 요청 없음) → crawler/build_images.py 가 images.json 에 합침
+    a = "url:title?.href||''"
+    if core.JS_ITEMS.count(a) == 1:
+        core.JS_ITEMS = core.JS_ITEMS.replace(a, a + ",\n img:Array.from(it.querySelectorAll('img')).map(e=>e.getAttribute('src')||e.getAttribute('data-src')||'').find(x=>x.includes('/catalog-image/'))||''")
+    else:
+        log("사진 주소 읽기를 붙일 곳을 찾지 못함 (가격 크롤링에는 영향 없음)")
+
     def extract(self, browser, product, category_name):
         pid, rows = orig_extract(self, browser, product, category_name)
         code = re.sub(r"\D", "", str(pid or ""))
+        if isinstance(product, dict):
+            m = re.search(r"/catalog-image/(\d{3})/(\d{3})/(\d{3})/([\w.-]+)", product.get("img") or "")
+            if m and code:
+                z = code.zfill(9)
+                self._imgs[code] = m[4] if len(z) == 9 and (m[1], m[2], m[3]) == (z[6:], z[3:6], z[:3]) else "/".join(m.groups())
         for r in rows:
             r["_code"] = code
         return pid, rows
@@ -230,6 +243,7 @@ def main():
     patch_core(core)
     crawler = core.DanawaCrawler()
     crawler._codes = {}
+    crawler._imgs = {}
     only = [x for x in os.environ.get("CATEGORIES", "").split(",") if x.strip()]
     if only:
         crawler.FilterCategories(only)
@@ -262,6 +276,9 @@ def main():
         log(f"{'✔' if ok else '✘'} {name} {'완료' if ok else '실패'} ({(time.time() - t) / 60:.1f}분)")
     done = [n for n, ok in results.items() if ok]
     failed = [n for n, ok in results.items() if not ok]
+    if crawler._imgs:
+        (BASE / "crawl_data" / "images_found.json").write_text(json.dumps(crawler._imgs), encoding="utf-8")
+        log(f"사진 주소 {len(crawler._imgs)}개")
     summary = f"성공 {len(done)}/{len(results)}" + (f", 실패: {', '.join(failed)} (이전 CSV 유지)" if failed else "")
     (BASE / "crawl_summary.txt").write_text(summary, encoding="utf-8")
     log("결과 · " + summary)
