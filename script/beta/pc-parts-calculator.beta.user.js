@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기 (베타)
 // @namespace    https://github.com/PC-CAL/PC-PARTS-DATA/beta
-// @version      1.4.1.2
+// @version      1.4.1.3
 // @updateURL    https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @downloadURL  https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
@@ -697,7 +697,11 @@ const PCC = (() => {
     // 제품명을 그대로 적은 줄이면 그 제품을 우선 (9950X가 9950X3D·9950X3D2와 동점이 되는 경우 등)
     const flat = v => String(v || '').toLowerCase().replace(/[\s\[\](){}]/g, '');
     const lineFlat = flat(norm(p.line || '').replace(LABEL, ''));   // 색상까지 그대로 비교 (p.text는 색상을 뺀 글자)
-    if (lineFlat.length >= 6) cands.forEach(x => { if (flat(x.it.name) === lineFlat || flat(x.it.alias) === lineFlat) { x.s += 0.1; x.exact = true; } });   // 1.1.30: 그대로 일치하면 아래 '가장 싼 후보'로 바꾸지 않음 (14700K → 14700KF 방지)
+    // 12/25(1.4.1.3): 제품명 뒤에 개수('x3', '*2', '3개')가 붙은 줄도 개수를 떼면 제품명 그대로인지 봄 (개수까지 합쳐 그대로인 이름이 있으면 그쪽이 먼저)
+    const lineFlatN = flat(norm(p.line || '').replace(LABEL, '').replace(/(?:\s+[x×]\s?\d{1,2}|\s*\*\s?\d{1,2}|\s+\d{1,2}(?=\s?(?:개|ea|장)))\s*(?:개|ea|장)?\s*$/i, ''));
+    const sameName = v => cands.some(x => flat(x.it.name) === v || flat(x.it.alias) === v);
+    const nameFlat = lineFlatN !== lineFlat && lineFlatN.length >= 6 && !sameName(lineFlat) && sameName(lineFlatN) ? lineFlatN : lineFlat;
+    if (nameFlat.length >= 6) cands.forEach(x => { if (flat(x.it.name) === nameFlat || flat(x.it.alias) === nameFlat) { x.s += 0.1; x.exact = true; } });   // 1.1.30: 그대로 일치하면 아래 '가장 싼 후보'로 바꾸지 않음 (14700K → 14700KF 방지)
     // 원문에 제조사 이름이 있는데 후보에 없으면 감점 (예: LEXAR 램 → FASTRO 램 방지)
     const lineBrands = toks.map(t => t.replace(/[\[\]]/g, '')).filter(t => BRANDS.has(t) && !GENERIC.has(t));
     if (lineBrands.length) cands.forEach(x => {
