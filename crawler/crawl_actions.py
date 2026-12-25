@@ -42,7 +42,8 @@ def print_netlog(browser, name):
         if kind == "Network.requestWillBeSent" and q.get("type") in ("XHR", "Fetch"):
             u = q["request"]["url"].split("?")[0]
             if "danawa" in u.split("/")[2]:
-                req[i] = {"m": q["request"]["method"], "u": u, "t": q["timestamp"], "r": "응답 없음"}
+                req[i] = {"m": q["request"]["method"], "u": u, "t": q["timestamp"], "r": "응답 없음", "id": i,
+                          "post": q["request"].get("postData", "")}
         elif i in req and kind == "Network.responseReceived":
             req[i]["r"] = f"{q['response']['status']} ({q['timestamp'] - req[i]['t']:.1f}초)"
         elif i in req and kind == "Network.loadingFailed":
@@ -50,6 +51,23 @@ def print_netlog(browser, name):
     print(f"[요청 기록] {name}: 다나와 요청 {len(req)}건")
     for v in list(req.values())[-12:]:
         print(f"[요청 기록]   {v['m']} {v['u'][:110]} → {v['r']}")
+    # 목록 응답(마지막 2건)의 크기와 오류 표시, 다나와 페이지가 스스로 보고한 오류의 종류·문구만
+    for v in [v for v in req.values() if v["m"] == "POST" and v["u"].endswith("/list/")][-2:]:
+        try:
+            t = browser.execute_cdp_cmd("Network.getResponseBody", {"requestId": v["id"]}).get("body", "")
+            err = re.findall(r'(?m)^\w+:E\{.{0,200}', t)
+            print(f"[요청 기록]   목록 응답 {len(t)}자, 상품 코드 {len(set(re.findall(r'productCode[^0-9]{1,6}([0-9]{5,})', t)))}개, 앞부분={t[:160]!r}, 오류={err[:2]}")
+        except Exception as e:
+            print(f"[요청 기록]   목록 응답 읽기 실패: {type(e).__name__}")
+    for v in [v for v in req.values() if "sentry" in v["u"]][-3:]:
+        t = v["post"]
+        if not t:
+            try:
+                t = browser.execute_cdp_cmd("Network.getRequestPostData", {"requestId": v["id"]}).get("postData", "")
+            except Exception:
+                pass
+        for ty, val in re.findall(r'"type":"(\w*(?:Error|Exception)\w*)","value":"((?:[^"\\]|\\.){0,240})', t)[:3]:
+            print(f"[요청 기록]   페이지 오류: {ty}: {val}")
 
 
 def patch_core(core):
@@ -94,6 +112,30 @@ def patch_core(core):
             return orig_diag(self, browser, name, stage, error)
 
         core.DanawaCrawler.SaveDiagnostics = save_diag
+
+        # 진단: 90개 보기가 안 되면 같은 화면에서 60개·30개 보기가 되는지 확인
+        orig_set = core.DanawaCrawler.SetPageSizeTo90
+
+        def set_size(self, browser):
+            try:
+                return orig_set(self, browser)
+            except Exception:
+                try:
+                    print_netlog(browser, "90개 보기")
+                except Exception as e:
+                    print(f"[요청 기록] 읽기 실패: {type(e).__name__}")
+                for n in (60, 30):
+                    try:
+                        before = tuple(self._State(browser)["codes"])
+                        core.Select(browser.find_element(core.By.CSS_SELECTOR, core.NEW_SIZE_CSS)).select_by_value(str(n))
+                        time.sleep(6)
+                        st = self._State(browser)
+                        print(f"[보기 시험] {n}개: 설정={st['size']} 상품={st['count']} 바뀜={tuple(st['codes']) != before}")
+                    except Exception as e:
+                        print(f"[보기 시험] {n}개: {type(e).__name__}")
+                raise
+
+        core.DanawaCrawler.SetPageSizeTo90 = set_size
 
     # 시스템팬(Fan): 케이스·쿨러처럼 이름 + 옵션(1개입·3팩·색상) + 가격으로 저장 → fan_prices.py가 제품별로 묶어 FanPrice.csv
     orig_color = core.DanawaCrawler.IsColorCategory
