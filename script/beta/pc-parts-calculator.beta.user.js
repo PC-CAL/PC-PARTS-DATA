@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기 (베타)
 // @namespace    https://github.com/PC-CAL/PC-PARTS-DATA/beta
-// @version      1.4.3.1
+// @version      1.4.3.2
 // @updateURL    https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @downloadURL  https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
@@ -3036,6 +3036,7 @@ const PCC = (() => {
   async function loadData(force, auto) {
     if (!auto) { state.ghRetry = 0; clearTimeout(state.retryTimer); }
     state.error = ''; state.progress = '';
+    if (force && !auto) { const c = imgs || GM_getValue(IMGS_KEY, null); imgs = c ? { ...c, ts: 0 } : null; imgsFail = 0; }   // '새로고침'이면 사진 목록도 다시 받음
     let cache = GM_getValue(CACHE_KEY, null);
     // 저장된 데이터가 있으면 먼저 그것으로 화면을 띄우고, 뒤에서 새 버전만 확인
     if (cache && cache.raw && !db) { try { setDb(PCC.buildDb(cache.raw), cache.ts); } catch (e) { cache = null; } }
@@ -3904,9 +3905,11 @@ const PCC = (() => {
       .sum .line input { width: 120px; }
       .part .sub .pr:has(.tag) { display: inline-flex; flex-direction: column; align-items: flex-end; } .part .sub .pr .tag { margin: 2px 0 0; font-size: 11px; }   /* 12/24: 직접 입력 태그는 가격 아래 줄 */
     }
-    .pic { display: flex; align-items: center; justify-content: center; background: #fff; box-sizing: border-box; overflow: hidden; } .pic img { width: 100%; height: 100%; object-fit: contain; display: block; }
-    .detail > .pic { float: right; width: 132px; height: 132px; margin: 4px 0 8px 12px; border: 1px solid #e5e7eb; border-radius: var(--r-md); } .detail > a.pic:hover { border-color: var(--tc-l2); } .detail > .pic.no { display: none; }
-    .detail > .pic:not(.no) ~ .bigprice { flex-wrap: wrap; gap: 0 8px; } .detail > .pic ~ .bigprice .dnlink { white-space: nowrap; }
+    .pic { position: relative; display: flex; align-items: center; justify-content: center; background: #fff; box-sizing: border-box; overflow: hidden; padding: 0; border: none; font: inherit; cursor: zoom-in; } .pic.no { cursor: default; }
+    .pic .zi { position: absolute; right: 5px; bottom: 5px; width: 24px; height: 24px; padding: 2px; box-sizing: border-box; border: 1px solid #d0d7de; border-radius: var(--r-sm); background: rgba(255,255,255,.92); color: #424a53; } .pic .zi svg { display: block; width: 100%; height: 100%; } .pic:hover .zi { color: var(--tc); border-color: var(--tc-l2); }
+    .picmodal .notes-hd { align-items: flex-start; gap: 10px; line-height: 1.4; } .picmodal img { width: 100%; flex: 0 1 auto; min-height: 0; aspect-ratio: 1; max-height: 65vh; object-fit: contain; margin: 4px 0 12px; } .picmodal .btn { justify-content: center; text-align: center; text-decoration: none; flex: none; } .pic img { width: 100%; height: 100%; object-fit: contain; display: block; }
+    .detail > .pic { float: right; width: 132px; height: 132px; margin: 4px 0 8px 12px; border: 1px solid #e5e7eb; border-radius: var(--r-md); } .detail > .pic:hover { border-color: var(--tc-l2); } .detail > .pic.no { display: none; }
+    .detail > .pic:not(.no) ~ .bigprice { flex-wrap: wrap; gap: 0 8px; } .detail .dnlink { white-space: nowrap; }
     .detail > .scores, .detail > .dhead, .detail > table, .detail > .dmain, .detail > .msg { clear: both; }
     table.cmp .picr .pic { width: 120px; height: 120px; max-width: 100%; } table.cmp .picr .pic.no { height: auto; justify-content: flex-start; } table.cmp .picr .pic.no::after { content: '사진 없음'; color: #8c959f; font-weight: 400; }
     @media (min-width: 850px) and (max-width: 1079px) { .panel:is(.web,.split2) .detail > .pic { width: 108px; height: 108px; } }
@@ -3959,16 +3962,35 @@ const PCC = (() => {
     const z = c.padStart(9, '0');
     return 'https://img.danuri.io/catalog-image/' + (n.includes('/') ? n : `${z.slice(6)}/${z.slice(3, 6)}/${z.slice(0, 3)}/${n}`);
   }
-  // 사진 칸 하나 (link: 누르면 다나와 새 탭). 사진이 없거나 못 불러오면 'no' 표시 → 상세는 칸을 숨기고 비교는 '사진 없음'
-  function picBox(it, link, done) {
+  // 사진 크게 보기 (상세·비교 공용): 이미 받은 사진을 먼저 띄우고 큰 사진(600)이 오면 바꿈
+  function openPic(it, src) {
+    const u = imgUrl(pcodeOf(it)); if (!u) return;
+    const old = root.querySelector('.notes-modal'); if (old) old.remove();
+    const close = () => m.remove(), im = el('img', { alt: it.name + ' 사진', referrerpolicy: 'no-referrer' }), big = el('img', { referrerpolicy: 'no-referrer' });
+    im.src = src; big.addEventListener('load', () => { im.src = big.src; }); big.src = u + '?shrink=600:600';
+    const m = el('div', { class: 'notes-modal picmodal', onclick: e => { if (e.target === m) close(); } },
+      el('div', { class: 'notes-box' },
+        el('div', { class: 'notes-hd' }, el('b', { text: it.name }), el('button', { class: 'x', text: '×', title: '닫기', onclick: close })),
+        im, el('a', { class: 'btn', href: it.link, target: '_blank', rel: 'noopener noreferrer', text: '다나와에서 보기 ↗' })));
+    panel.append(m);
+  }
+  const zoomIcon = () => {   // 돋보기 (사이트 보안 설정에 안 걸리게 요소로 그림)
+    const S = (t, a) => { const n = document.createElementNS('http://www.w3.org/2000/svg', t); Object.entries(a).forEach(([k, v]) => n.setAttribute(k, v)); return n; };
+    const g = S('svg', { viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': '2.2', 'stroke-linecap': 'round', 'aria-hidden': 'true' });
+    g.append(S('circle', { cx: '10.5', cy: '10.5', r: '5.5' }), S('path', { d: 'M15 15l4.5 4.5M10.5 8.3v4.4M8.3 10.5h4.4' })); return el('span', { class: 'zi' }, g);
+  };
+  // 사진 칸 하나 (누르면 크게 보기). 사진이 없거나 못 불러오면 'no' 표시 → 상세는 칸을 숨기고 비교는 '사진 없음'
+  function picBox(it, done) {
     const c = pcodeOf(it);
-    const box = link ? el('a', { class: 'pic', href: it.link, target: '_blank', rel: 'noopener noreferrer', title: '다나와에서 보기', 'aria-label': '다나와에서 보기' }) : el('span', { class: 'pic' });
-    const no = () => { box.classList.add('no'); if (done) done(); };
+    const box = el('button', { type: 'button', class: 'pic', title: '크게 보기', 'aria-label': it.name + ' 사진 크게 보기', onclick: e => { e.stopPropagation(); const i = box.querySelector('img'); if (i && i.naturalWidth) openPic(it, i.src); } });
+    const no = () => { box.replaceChildren(); box.disabled = true; box.removeAttribute('title'); box.setAttribute('aria-label', '사진 없음'); box.classList.add('no'); if (done) done(); };
     const put = () => {
       const u = imgUrl(c); if (!u) { no(); return; }
       const im = el('img', { alt: '', referrerpolicy: 'no-referrer', decoding: 'async' }); let n = 0;
-      im.addEventListener('error', () => { if (n++) { im.remove(); no(); } else im.src = u + '?shrink=160:160'; });   // 큰 크기만 안 되는 사진이 가끔 있음 → 작은 크기로 한 번 더
-      im.src = u + '?shrink=330:330'; box.append(im);
+      const small = () => { n++; im.src = u + '?shrink=160:160'; };
+      im.addEventListener('error', () => { if (n) no(); else small(); });   // 큰 크기만 안 되거나 아주 늦는(7초 이상) 사진이 가끔 있음 → 작은 크기로 한 번 더
+      setTimeout(() => { if (!n && !im.naturalWidth) small(); }, 3000);
+      im.src = u + '?shrink=330:330'; box.append(im, zoomIcon());
     };
     if (c && imgsOld(c)) loadImgs().then(put); else put();
     return box;
@@ -6320,7 +6342,7 @@ const PCC = (() => {
       el('div', { class: 'mvrow' }, el('button', { class: 'btn ghost sm', text: '견적에 담기', onclick: () => addQuiet(it) }), moveBtns(i, items.length, to => swapPartCmp(it, items[to])))))));
     if (picsOn()) {   // 사진 줄: 제목 줄에 넣으면 스크롤할 때 계속 따라오므로 따로 한 줄. 모두 없으면 줄을 숨김
       const tr = el('tr', { class: 'picr' }, el('th', { text: '사진' })), chk = () => { tr.hidden = !tr.querySelector('.pic:not(.no)'); };
-      const boxes = items.map(it => picBox(it, false, () => chk())); tr.append(...boxes.map(b => el('td', {}, b))); chk(); t.append(tr);
+      const boxes = items.map(it => picBox(it, () => chk())); tr.append(...boxes.map(b => el('td', {}, b))); chk(); t.append(tr);
     }
     for (const r of PCC.compareRows(items, onlyDiff))   // 비교표 내용은 core.js 공용 (공유 페이지와 같음)
       t.append(el('tr', { class: r.differ ? 'drow' : '' }, r.label === '추천 점수' ? el('th', {}, r.label + ' ', recInfoBtn(new Set(items.map(it => PCC.recGuideOf(it.rec))))) : el('th', { text: r.label }), ...r.txt.map((v, i) => r.parts ? el('td', { class: ['plist', r.label === '가점 요소' ? 'pl-plus' : 'pl-minus', r.parts[i].length ? '' : 'iss-none'].filter(Boolean).join(' ') }, ...(r.parts[i].length ? r.parts[i].flatMap((x, j) => [j ? ', ' : '', el('span', { class: x.u ? 'uq' : 'cm', text: x.t })]) : ['없음'])) : el('td', { class: [r.best.has(i) ? 'best' : ''].filter(Boolean).join(' '), style: slotStyle(r.label) }, ...cmpCell(r.label, v)))));   // 1.1.31: 이슈 '없음'은 옅게, 있으면 빨강
@@ -7320,7 +7342,7 @@ const PCC = (() => {
           btn.addEventListener('click', e => { e.stopPropagation(); menu.hidden = !menu.hidden; if (!menu.hidden) document.addEventListener('pointerdown', away, true); });
           const wrap = el('span', { style: 'position:relative;display:inline-block' }, btn, menu);
           return wrap; })())),
-      picsOn() && pcodeOf(it) ? picBox(it, true) : null, el('div', {}, el('span', { class: 'cat', text: it.cat })), el('h2', { text: it.name }));
+      picsOn() && pcodeOf(it) ? picBox(it) : null, el('div', {}, el('span', { class: 'cat', text: it.cat })), el('h2', { text: it.name }));
     const mainBtns = state.pwMode ? el('div', { class: 'btnrow dmain' }, pwBtn(it, true)) : el('div', { class: 'btnrow dmain' },
       el('button', { class: 'btn', text: '견적에 담기', onclick: () => addToBuild(it) }),
       state.cmpMode ? cmpBtn(it, true) : el('button', { class: 'btn ghost', text: inPartCmp(it) ? '비교에서 빼기' : '비교에 담기', onclick: e => { togglePartCmp(it); e.target.textContent = inPartCmp(it) ? '비교에서 빼기' : '비교에 담기'; showToast(inPartCmp(it) ? `부품 비교에 담았습니다 (${loadPartCmp().length}개)` : '부품 비교에서 뺐습니다.', 1500); } }));
