@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기 (베타)
 // @namespace    https://github.com/PC-CAL/PC-PARTS-DATA/beta
-// @version      1.4.1.1
+// @version      1.4.1.2
 // @updateURL    https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @downloadURL  https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
@@ -571,9 +571,11 @@ const PCC = (() => {
       if (!cap) { const s6 = v => v.replace(/8/g, '6'); cap = caps.find(cp => /gb$/i.test(cp) && ts.some(t => t.length >= 4 && s6(t) === s6(shape(cp)))) || ''; }   // B를 6으로 읽은 경우 (50066 → 500GB)
       if (!cap) { const tb = tokenize(rawLine).map(t => t.match(/^([1248])[7t1]{1,2}6?[8b]$/i)).find(Boolean); if (tb) cap = tb[1] + 'TB'; }   // 1TB → 1718, 1168 같은 오인식
     }
-    const cntM = rawLine.match(/(?:^|[\s)\]]|gb)\s*[x×*]\s?(\d)(?![\d.a-z])|(\d)\s?(?:개|ea|장)/i);
+    const cntM = rawLine.match(/(?:^|[\s)\]]|gb)\s*[x×*]\s?(\d)(?![\d.a-z])|(\d)\s?(?:개|장)|(?<![a-wyz]\d{0,3})(\d)\s?ea/i);   // 모델명 끝의 '…L12EA'(EVERCOOL)는 개수가 아님
     const qtyM = rawLine.match(/\*\s?(\d)\s?(?:개|ea)/i);   // 1.1.30: 쇼핑몰 수량 표기 '*2 개'
-    const count = kitM ? Number(kitM[2]) * (qtyM ? Number(qtyM[1]) : 1) : cntM ? Number(cntM[1] || cntM[2]) : 0;   // 킷 표기(16GBx2)가 있으면 그 개수 × 주문 수량
+    const count = kitM ? Number(kitM[2]) * (qtyM ? Number(qtyM[1]) : 1) : cntM ? Number(cntM[1] || cntM[2] || cntM[3]) : 0;   // 킷 표기(16GBx2)가 있으면 그 개수 × 주문 수량
+    // 12/25(1.4.1.2): 시스템팬 두 자리 개수('x10', '*12', '10개', 최대 20개). 다른 부품의 'PCIe x16' 등과 헷갈리지 않게 시스템팬으로 찾은 줄에서만 씀. '120 x 120 x 15' 같은 크기 표기는 제외
+    const fanN = /\d\s*(?:mm)?\s*[x×*]\s*\d+\s*(?:mm)?\s*[x×*]\s*\d/i.test(rawLine) ? [] : [...rawLine.matchAll(/(?:^|[\s)\]])([x×*]\s?(1\d|20))(?![\d.a-z])|(?<![\d.]|[a-wyz]\d{0,3})(1\d|20)\s?(?:개|ea)(?!\s*일체형)/gi)].map(m => [(m[1] || '').toLowerCase(), Number(m[2] || m[3])]);
     const color = /화이트|white|흰색|\bwh\b/i.test(rawLine) ? '화이트' : /블랙|black|검정|\bbk\b/i.test(rawLine) ? '블랙' : '';
     const text = rawLine.replace(LABEL, '').replace(NOISE, ' ')
       .replace(/\(?\s*\d+\s?GB?\s?[x×*]\s?\d\s*\)?/gi, ' ')            // (16GBx2), 16GX2
@@ -583,9 +585,11 @@ const PCC = (() => {
       .replace(VENDORS, ' ')
       .replace(/(미들|미니|빅|풀)\s?타워/g, ' ')                                 // 케이스 크기 표기                                                   // 유통사명(피씨디렉트 등)
       .replace(/\(?(화이트|블랙|white|black|흰색|검정)\)?/gi, ' ');      // 색상은 따로 읽음
-    return { line: rawLine, text: norm(text), cat, cap, count, color, hinted };
+    return { line: rawLine, text: norm(text), cat, cap, count, color, hinted, fanN };
   }
 
+  // 두 자리 개수: 제품명에 든 글자(발키리 X12 등)는 개수로 보지 않음
+  const fanLineCount = (it, p) => { const c = it.cat === '시스템팬' ? (p.fanN || []).filter(([t]) => !t || !(' ' + it.name.toLowerCase() + ' ').includes(' ' + t + ' ')) : []; return c.length ? c[c.length - 1][1] : p.count; };
   const KEY_TOKENS = new Set(['xt', 'xtx', 'ti', 'super', 'gre', 'x3d', 'xe', 'pro', 'plus', 'max', 'evo', 'oc', 'v2', 'v3', 'ii', 'iii', 'ice']);
   const BRANDS = new Set(['amd', 'intel', 'asus', 'msi', 'gigabyte', 'asrock', 'biostar', 'nvidia', 'corsair', 'kioxia', 'samsung', '삼성', '삼성전자', 'seagate', 'wd', 'sk', 'hynix', 'skhynix',
     'zalman', '잘만', '3rsys', 'cooler', 'master', 'coolermaster', 'nzxt', 'deepcool', 'lian', 'li', 'lianli', 'darkflash', 'antec', 'abko', '앱코', 'micronics', '마이크로닉스',
@@ -844,7 +848,7 @@ const PCC = (() => {
       const cats = ws.map(w => HEADWORD[w]); if (cats.some(x => !x)) return '';
       return cats.includes('CPU쿨러') ? 'CPU쿨러' : cats[cats.length - 1];
     };
-    const FAN_WORD = /^(\d+(mm|개|ea|x|rpm|핀|pin)?|x[1-9]|led|pwm|fans?|cooling|쿨링|쿨링팬|시스템팬|팬|기본|기본팬|전면|후면|상단|하단|측면|포함|장착|usb|case|케이스|리버스|reverse|무선|wireless)$/i;   // 모델명이 아닌 팬 설명 단어
+    const FAN_WORD = /^(\d+(mm|개|ea|x|rpm|핀|pin)?|x[1-9]\d?|led|pwm|fans?|cooling|쿨링|쿨링팬|시스템팬|팬|기본|기본팬|전면|후면|상단|하단|측면|포함|장착|usb|case|케이스|리버스|reverse|무선|wireless)$/i;   // 모델명이 아닌 팬 설명 단어
     // 부품이 아닌 칸 제목: 그 아래 줄은 다음 제목까지 건너뜀
     const SKIPHEAD = /^(fan|팬|시스템\s*팬|o\/s|os|운영체제(\s*\[os\])?|service|서비스|a\/s|배송|기타|무선랜|사운드)$/i;
     const same = (a, b) => a && b && a.cands[0] && b.cands[0] && a.cands[0].it === b.cands[0].it;
@@ -911,6 +915,7 @@ const PCC = (() => {
       if (m1 && m1.cands.length) pending = '';   // 제품을 찾을 때까지 칸 제목 힌트 유지 (사진 속 글자 조각은 건너뜀)
       if (m1) { m1.orig = cur.replace(/^\S+\s:\s/, pendingWas ? '' : '$&'); m1.section = section; out.push(m1); }
     }
+    out.forEach(m => { if (m.cands[0]) m.count = fanLineCount(m.cands[0].it, m); });   // 시스템팬 두 자리 개수
     return out;
   }
 
@@ -2923,7 +2928,7 @@ const PCC = (() => {
     for (let i = 0; i < 5; i++) { s = A[n % 62] + s; n = Math.floor(n / 62); }
     return s + A[h2 % 62];
   }
-  return { mainGpu, gpuSlots, gpuTag, explainItems, buildVerdict, VERDICT, REC_GUIDE, recGuideOf, fanCount, fanUnits, fanBundles, fanUni, fanSize, caseFanSlots, caseFanPlaces, fanPosSplit, radInfo, radFanPlan, FAN_POS, compareRows, partId, specPairsFor, ramCapText, SPEC_KEYS, BIOS_MARK, SHEET_ID, SUMMARY_TAB, PARTS, GPU_CHIP_ORDER, gpuChipRank, pkgSticks, sticksFor, FIELD_META, rankOf, ramCapView, coolerSocketOk, m2Heatsinks, laneClass, chipRank, LANE_ORDER, askSpec, averageScores, checkBuild, psuCalc, caseKeepOf, psuTier, psuWatt, gpuPsuRec, PSU_W, mbForm, isPkg, ramPack, PKG_STICKS, cpuSocket, radFits, psuEps, psuPcie, fetchAll, buildDb, search, parseCsv, num, matchText, matchLine, parseLine, looksLikePart, wordsToText };
+  return { mainGpu, gpuSlots, gpuTag, explainItems, buildVerdict, VERDICT, REC_GUIDE, recGuideOf, fanCount, fanUnits, fanBundles, fanUni, fanSize, caseFanSlots, caseFanPlaces, fanPosSplit, radInfo, radFanPlan, fanLineCount, FAN_POS, compareRows, partId, specPairsFor, ramCapText, SPEC_KEYS, BIOS_MARK, SHEET_ID, SUMMARY_TAB, PARTS, GPU_CHIP_ORDER, gpuChipRank, pkgSticks, sticksFor, FIELD_META, rankOf, ramCapView, coolerSocketOk, m2Heatsinks, laneClass, chipRank, LANE_ORDER, askSpec, averageScores, checkBuild, psuCalc, caseKeepOf, psuTier, psuWatt, gpuPsuRec, PSU_W, mbForm, isPkg, ramPack, PKG_STICKS, cpuSocket, radFits, psuEps, psuPcie, fetchAll, buildDb, search, parseCsv, num, matchText, matchLine, parseLine, looksLikePart, wordsToText };
 })();
 
 // ===== 화면 =====
@@ -6715,7 +6720,7 @@ const PCC = (() => {
       const drop = () => { build.misses.splice(idx, 1); if (build.missInfo) delete build.missInfo[line]; };
       // 1.1.30: 후보 버튼 — 누르면 그 부품을 담고 '찾지 못함'에서 뺌
       const pick = it => {
-        const p = PCC.parseLine(line), rp = packOf(it, p.cap, p.count);
+        const p = PCC.parseLine(line), rp = packOf(it, p.cap, PCC.fanLineCount(it, p));
         const n = makeRow(it, { cap: rp.cap, color: p.color, count: rp.count, line, cands: picks.map(keyOf) }); n.key = keyOf(it);
         drop();
         const same = ['RAM', 'SSD'].includes(n.cat) ? -1 : build.rows.findIndex(x => x.key === n.key);
@@ -6850,7 +6855,7 @@ const PCC = (() => {
       sub.append(cs);
     }
     if (it.cat === '시스템팬') {   // 시스템팬 개수 (옵션이 3팩이면 3팩 × 개수)
-      const cs = el('select', { title: '시스템팬 개수 (고른 옵션 단위)' }, Array.from({ length: 10 }, (_, i) => i + 1).map(n => el('option', { value: n, selected: n === (row.count || 1), text: n + '개' })));
+      const cs = el('select', { title: '시스템팬 개수 (고른 옵션 단위)' }, Array.from({ length: Math.max(10, row.count || 1) }, (_, i) => i + 1).map(n => el('option', { value: n, selected: n === (row.count || 1), text: n + '개' })));
       cs.addEventListener('change', () => { row.count = Number(cs.value); saveBuild(); render(); });
       sub.append(cs);
     }
