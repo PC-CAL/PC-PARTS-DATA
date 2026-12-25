@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기 (베타)
 // @namespace    https://github.com/PC-CAL/PC-PARTS-DATA/beta
-// @version      1.5.1.1
+// @version      1.5.1.2
 // @updateURL    https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @downloadURL  https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
@@ -1599,9 +1599,13 @@ const PCC = (() => {
       const fits = maxIdx >= 0 && FORM.indexOf(form) <= maxIdx;
       const cw = Number((String(supTxt).match(/E-?ATX\s*\(\s*(?:최대\s*)?(\d{3})\s*mm/i) || [])[1] || 0);
       const eatx = fits && form === 'E-ATX' && FORM.indexOf('E-ATX') === maxIdx;   // 케이스 최대가 E-ATX일 때만 폭이 문제 (SSI-EEB 지원 케이스는 충분)
+      // 12/26: BTF 메인보드 전용 케이스 (주의사항·감점의 'BTF 메인보드 전용') — 일반 보드는 장착 불가, 주의사항에 'ITX는 가능'처럼 적힌 규격만 예외
+      const csNote = spec(cs, '주의사항') || '';
+      const btfOnly = !isBtf(mb) && /BTF\)?\s*(메인\s*)?보드\s*전용/i.test(csNote + ' ' + (cs.minus || '')) && !(form && new RegExp('(^|[^A-Z-])' + form.replace('-', '\\-') + '[는도]?\\s*가능', 'i').test(csNote));
+      if (btfOnly) add('bad', '후면 커넥터(BTF) 메인보드 전용 케이스', `지금 메인보드${form ? `(${form})` : ''}는 커넥터가 앞면에 있는 일반 보드입니다.\n이 케이스에는 후면 커넥터(BTF) 메인보드만 장착할 수 있습니다.`);
       if (maxIdx >= 0 && !fits) add('bad', '케이스가 메인보드 규격보다 작음', `메인보드 ${form}${wTxt}, 케이스 최대 ${supTxt}`);
       else if (eatx && mw && cw && mw > cw) add('bad', 'E-ATX 보드 가로 폭이 케이스 지원보다 넓음', `메인보드 가로 ${mw}mm, 케이스 E-ATX 지원 최대 ${cw}mm`);
-      else if (maxIdx >= 0) {
+      else if (maxIdx >= 0 && !btfOnly) {
         add('ok', `메인보드 규격 장착 가능 (${form}${wTxt} → 케이스 최대 ${FORM[maxIdx]}${eatx && cw ? `(${cw}mm)` : ''})`);
         if (eatx && !cw) add('warn', 'E-ATX 장착 가능 폭 제조사 문의 필요', `메인보드 ${mw ? '가로 ' + mw + 'mm' : 'E-ATX'}, 케이스는 E-ATX 지원만 적혀 있고 가로 최대 폭이 공개되지 않았습니다. E-ATX는 제품마다 폭이 달라(약 267~305mm) 제조사에 장착 가능 여부를 문의하세요.`);
       }
@@ -3488,11 +3492,12 @@ const PCC = (() => {
       .panel:not(.web) header .meta { display: none; }
       .panel:not(.web) .tabs { margin-top: 4px; }
       .panel:not(.web) .body { flex: none; overflow: visible; }
-      /* 12/26: 웹 버전도 (휴대폰을 가로로 눕히면 입력칸이 길어져 '부품 찾기'가 화면 밖으로 밀리고 스크롤도 안 되던 문제). 2단 화면은 왼쪽·오른쪽 칸이 따로 스크롤되므로 그대로 */
-      .panel.web:not(.sideon):not(:has(> .body.splitbody)) { overflow-y: auto; }
-      .panel.web:not(.sideon):not(:has(> .body.splitbody)) header { position: sticky; top: calc(-1 * var(--hdtabs, 0px)); z-index: 4; }
-      .panel.web:not(.sideon):not(:has(> .body.splitbody)) > .body { flex: none; overflow: visible; }
-      .panel.web:not(.sideon):not(:has(> .body.splitbody)) .cmpwrap.fit table.cmp tr:first-child th { top: calc(var(--tabh, 0px) - 1.5px); }   /* 비교표 머리줄은 탭 줄 바로 아래에 고정 */
+      /* 12/26: 웹 버전도 (휴대폰을 가로로 눕히면 입력칸이 길어져 '부품 찾기'가 화면 밖으로 밀리고 스크롤도 안 되던 문제). 계산기·파워 2단은 왼쪽·오른쪽 칸이 따로 스크롤되므로 그대로 */
+      .panel.web:not(:has(> .body.splitbody)) { overflow-y: auto; }
+      .panel.web:not(:has(> .body.splitbody)) header { position: sticky; top: calc(-1 * var(--hdtabs, 0px)); z-index: 4; }
+      .panel.web:not(:has(> .body.splitbody)) > .body { flex: none; overflow: visible; }
+      .panel.web:not(:has(> .body.splitbody)) .cmpwrap.fit table.cmp tr:first-child th { top: calc(var(--tabh, 0px) - 1.5px); }   /* 비교표 머리줄은 탭 줄 바로 아래에 고정 */
+      .panel:is(.web,.split2).sideon .side { position: fixed; bottom: 8px; }   /* 부품 검색 2단: 목록을 내려도 오른쪽 상세는 제자리 (위쪽 위치는 placeSide) */
     }
     .msg { padding: 14px 12px; color: #57606a; line-height: 1.5; white-space: pre-line; }
     .hint { font-size: var(--fs-sm); color: #6e7781; line-height: 1.45; white-space: pre-line; }   /* 12/24: 문장마다 줄을 나눈 안내(\n)를 그대로 */
@@ -5733,14 +5738,20 @@ const PCC = (() => {
   { const t = el('div', { style: 'position:absolute;visibility:hidden;width:60px;height:40px;overflow-y:scroll;scrollbar-width:thin' }); root.append(t); setTimeout(() => { panel.style.setProperty('--sbw', (t.offsetWidth - t.clientWidth) + 'px'); t.remove(); }, 0); }
   // 부품 검색 탭: 오른쪽 고정 칸에 고른 부품 상세 (목록은 그대로 두고 오른쪽만 바꿈)
   let side = null;
+  // 오른쪽 칸의 위쪽 위치: 보통은 머리말 아래 16px, 낮은 창(휴대폰 가로)은 지금 보이는 머리말(내리면 탭 줄만 남음) 바로 아래
+  function placeSide() {
+    if (!side || side.hidden) return;
+    const hd = root.querySelector('header'), low = window.innerHeight <= 520;
+    side.style.top = (low && hd ? Math.max(0, Math.round(hd.getBoundingClientRect().bottom)) + 8 : (hd ? hd.offsetHeight : 60) + 16) + 'px';
+  }
+  panel.addEventListener('scroll', placeSide, { passive: true });
+  window.addEventListener('resize', placeSide);
   function renderSide() {
     const on = isWide() && state.mode === 'search' && !state.selected && !!db && !state.loading;
     panel.classList.toggle('sideon', on);
     if (!on) { if (side) side.hidden = true; return; }
     if (!side) { side = el('aside', { class: 'side' }); panel.append(side); }
-    const hd = root.querySelector('header');
-    side.style.top = ((hd ? hd.offsetHeight : 60) + 16) + 'px';
-    side.hidden = false;
+    side.hidden = false; placeSide();
     const it = state.side && byKey.get(keyOf(state.side));
     // 1.2.2: 오른쪽 상세 맨 위 '× 닫기' (계산기 탭의 '× 닫고 점수 보기'와 같은 자리)
     const sideDet = it ? renderDetail(it) : null;
