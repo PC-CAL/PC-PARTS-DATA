@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기 (베타)
 // @namespace    https://github.com/PC-CAL/PC-PARTS-DATA/beta
-// @version      1.5.2.3
+// @version      1.5.2.4
 // @updateURL    https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @downloadURL  https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
@@ -3986,6 +3986,7 @@ const PCC = (() => {
     .fnone { flex: none !important; } .f1 { flex: 1 !important; }
     .jc { justify-content: center !important; } .my2 { margin-top: 2px !important; margin-bottom: 2px !important; } .mla { margin-left: auto !important; } .mb12 { margin-bottom: 12px !important; }
     .nowrap { white-space: nowrap !important; } .fw4 { font-weight: 400 !important; } .fb100 { flex-basis: 100% !important; }
+    .altnote { display: flex; gap: 8px; align-items: flex-start; margin: 8px 0; padding: 9px 11px; border-radius: var(--r-sm); background: #fff4d6; border: 1.5px solid #e0a100; border-left-width: 5px; color: #4a3500; font-size: var(--fs-md); line-height: 1.5; text-align: left; } .altnote b { color: #8a4b00; } .altnote .wi { flex: none; margin-top: 2px; } .altnote .altlink { color: #8a4b00; font-size: var(--fs-sm); }
     .pkgnote { margin: 6px 0; padding: 6px 10px; border-radius: var(--r-sm); background: #fff8c5; border: 1px solid #d4a72c; color: #5c4400; font-size: var(--fs-md); font-weight: 600; }
     .difflbl { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; color: #1f2328; font-size: var(--fs-sm); cursor: pointer; }
     .spect td, .spect th { overflow-wrap: anywhere; }   /* 상세 스펙 표: 긴 값(띄어쓰기 없는 영문 등)도 칸 안에서 줄바꿈 */
@@ -4228,8 +4229,33 @@ const PCC = (() => {
     const priced = ps.filter(p => p.price !== null);
     return (priced.length ? priced.reduce((a, b) => (a.price <= b.price ? a : b)) : ps[0]).opt;
   }
+  // 12/26: 값이 크게 튄 SSD·그래픽카드의 비교 기준 제품 (없으면 null). 가격 자료가 바뀌면 새로 계산
+  const altCache = new WeakMap();
+  const altOf = (it, p) => { if (!it || !p || !p.price || (it.cat !== 'SSD' && it.cat !== '그래픽카드')) return null; if (!altCache.has(p)) altCache.set(p, PCC.gradeAlt(db.items, it, p.opt || '', p.price)); return altCache.get(p); };
+  // 견적 한 줄의 동급 정보: SSD는 '동급 최저가'가 기본(row.ramMode가 'product'가 아니면), 제품은 그대로 두고 가격만 불러옴. 그래픽카드는 안내만(on: false)
+  function rowAlt(row) {
+    const it = byKey.get(row.key); if (!it || row.custom != null) return null;
+    const p = row.opt ? it.prices.find(x => x.opt === row.opt) : it.prices[0], a = altOf(it, p); if (!a) return null;
+    const n = row.count || 1;
+    return { ssd: it.cat === 'SSD', on: it.cat === 'SSD' && row.ramMode !== 'product', it: a.it, name: a.it.name, unit: a.price, price: a.price * n, own: p.price * n, n, pct: Math.round((p.price / a.price - 1) * 100) };
+  }
+  const altTag = row => { const a = rowAlt(row); return a && a.on ? ' (동급 최저가 기준)' : ''; };
+  // 안내 글: 화면·이미지·글 복사·링크 공유에서 같은 문장
+  const altNote = a => a.on ? { h: '동급 최저가로 계산한 가격입니다', t: `제품은 그대로 두고 가격만 ${a.name}에서 불러왔습니다. 이 제품의 실제 최저가는 ${won(a.own)}으로 ${a.pct}% 더 비쌉니다.` }
+    : a.ssd ? { h: `동급 제품보다 ${a.pct}% 비쌉니다`, t: `같은 급인 ${a.name}는 ${won(a.price)}입니다. 할인율이 실제보다 높게 나올 수 있습니다.` }
+      : { h: `같은 칩셋 제품보다 ${a.pct}% 이상 비쌉니다`, t: `매물이 적어 가격이 튀었을 수 있습니다. 할인율이 실제보다 높게 나올 수 있으니 확인하세요.` };
+  const altWarn = (h, t, extra) => el('div', { class: 'altnote' }, el('i', { class: 'wi' }, '!'), el('div', {}, el('b', { text: h }), t ? el('div', { text: t }) : null, extra || null));
+  // 합계 옆 안내: 반대 기준으로 계산하면 총합·할인율이 얼마인지
+  function altTotal(rows, total, sale, real) {
+    const L = rows.map(rowAlt).filter(a => a && a.ssd); if (!L.length) return null;
+    const on = L.filter(a => a.on), use = on.length ? on : L, t2 = total + use.reduce((s, a) => s + (a.on ? a.own - a.price : a.price - a.own), 0);
+    const pc = sale && t2 > 0 ? (t2 - real) / t2 * 100 : null, tail = pc == null ? '' : pc >= 0 ? `, 할인율은 ${pc.toFixed(1)}%` : `, 총합보다 ${Math.abs(pc).toFixed(1)}% 비쌈`;
+    return on.length ? { h: `SSD ${on.length > 1 ? on.length + '종은' : '가격은'} 동급 최저가 기준입니다`, t: `실제 제품 최저가로 계산하면 총합은 ${won(t2)}${tail}입니다.`.replace('비쌈입니다', '비쌉니다') }
+      : { h: '값이 크게 오른 SSD가 있습니다', t: `동급 최저가로 계산하면 총합은 ${won(t2)}${tail}입니다.`.replace('비쌈입니다', '비쌉니다') };
+  }
   function rowPrice(row) {
     if (row.custom != null) return row.custom;   // 사용자가 직접 입력한 가격 우선
+    { const a = rowAlt(row); if (a && a.on) return a.price; }
     const it = byKey.get(row.key); if (!it) return null;
     const p = row.opt ? it.prices.find(x => x.opt === row.opt) : it.prices[0];
     if (!p) return null;
@@ -4936,7 +4962,7 @@ const PCC = (() => {
       const clean = s => (/^(없음|x|-|해당\s*없음|불명|\s*)$/i.test(String(s || '').trim()) ? '' : String(s).trim());
       return { it, cat: it.cat, name: parts.join(' ') + (r.custom != null ? ' (가격 직접 입력)' : ''), price: p, perf: it.perf, rec: it.rec,
         plus: clean(it.plus) && withCTail(it, clean(it.plus).split(',').map(t => ({ t: t.trim() }))).map(x => x.t).join(', '), minus: clean(it.minus), issue: clean(it.issue),   // 12/24: C타입 꼬리말
-        ram: it.cat === 'RAM' ? (r.ramMode === 'same' ? '동일스펙 최저가' : '제품 최저가') : '' };
+        ram: it.cat === 'RAM' ? (r.ramMode === 'same' ? '동일스펙 최저가' : '제품 최저가') : '', alt: rowAlt(r) };
     }).filter(Boolean);
     const parts = rows.reduce((s, r) => s + (r.price || 0), 0);
     const asm = asmCalc(build);
@@ -4948,10 +4974,12 @@ const PCC = (() => {
     let verdict = PCC.buildVerdict(checkRows());   // 1.2.0: 구성 안내
     { const lack = lackCats(); if (verdict && lack.length) verdict = { tier: 'hold', title: '판정 보류', text: `빠진 부품: ${lack.join(', ')}`, zero: verdict.zero, weak: [], notes: [] }; }   // 1.2.2: 빠진 부품이 있으면 내보내기·이미지·공유도 '판정 보류'
     const issues = PCC.checkBuild(checkRows(), { psu: build.psu }).filter(x => x.level !== 'ok').map(x => ({ ...x, detail: String(x.detail || '').replace(/\s*\n\s*/g, ' '), dl: String(x.detail || '').split(/\s*\n\s*/).filter(Boolean) }));   // 내보내기·이미지는 한 줄로
-    return { rows: [...rows, ...ex.map(x => ({ it: null, cat: '액세서리', name: exName(x), price: x.p == null ? null : x.p * x.c, pt: exPrice(x) }))], ex, exS, parts, asm, total, sale, disc, real, diff, rate, date, avg, verdict, issues, version: db.rules.version.replace(/^.*?:\s*/, ''), missing: rows.filter(r => r.price == null).length };
+    return { altT: altTotal(build.rows, total, sale, real), rows: [...rows, ...ex.map(x => ({ it: null, cat: '액세서리', name: exName(x), price: x.p == null ? null : x.p * x.c, pt: exPrice(x) }))], ex, exS, parts, asm, total, sale, disc, real, diff, rate, date, avg, verdict, issues, version: db.rules.version.replace(/^.*?:\s*/, ''), missing: rows.filter(r => r.price == null).length };
   }
   const priceText = p => p == null ? '판매 정보 없음' : won(p);
-  const rowPT = r => r.pt || priceText(r.price);   // 액세서리는 '가격 미입력'
+  const rowPT = r => r.pt || priceText(r.price) + (r.alt && r.alt.on ? ' (동급 최저가 기준)' : '');
+  const altLine = a => { const x = altNote(a); return `※ ${x.h}. ${x.t}`; }, altTLine = d => `※ ${d.altT.h}. ${d.altT.t}`;
+  const rowPT0 = r => r.pt || priceText(r.price);   // 액세서리는 '가격 미입력'
   const scoreText = r => (r.perf || r.rec) ? `${r.perf || '-'} / ${r.rec || '-'}` : '-';
   const avgText = a => `성능 ${a.perf ?? '-'} / 추천 ${a.rec ?? '-'}`;
   const summaryLines = (d, withScore) => {
@@ -4997,6 +5025,7 @@ const PCC = (() => {
   function toPlain(d, withEval) {
     const blocks = d.rows.map(r => {
       const out = [`[${r.cat}] ${r.name} - ${rowPT(r)}`];
+      if (r.alt) out.push('  ' + altLine(r.alt));
       if (withEval) {
         if (hasScore(r)) out.push(`  점수: 성능 ${r.perf || '-'} / 추천 ${r.rec || '-'}`);
         EVAL.forEach(([k, label, mark]) => { if (r[k]) out.push(`  ${mark} ${label}: ${r[k]}`); });
@@ -5004,7 +5033,7 @@ const PCC = (() => {
       return out.join('\n');
     });
     const iss = issueLines(d, withEval);
-    return [blocks.join(withEval ? '\n\n' : '\n'), '', ...summaryLines(d, withEval), ...(iss.length ? ['', ...iss] : []), footer(d)].join('\n');
+    return [blocks.join(withEval ? '\n\n' : '\n'), '', ...summaryLines(d, withEval), ...(d.altT ? [altTLine(d)] : []), ...(iss.length ? ['', ...iss] : []), footer(d)].join('\n');
   }
   function toMarkdown(d, withEval) {
     const esc = s => String(s || '').replace(/\|/g, '\\|');
@@ -5012,7 +5041,7 @@ const PCC = (() => {
     const body = d.rows.map(r => `| ${r.cat} | ${esc(r.name)} | ${rowPT(r)} |` +
       (withEval ? ` ${hasScore(r) ? scoreText(r) : '-'} | ${esc(r.plus) || '-'} | ${esc(r.minus) || '-'} | ${esc(r.issue) || '-'} |` : '')).join('\n');
     const iss = issueLines(d, withEval);
-    return [head, body, '', ...summaryLines(d, withEval).map(l => /^· /.test(l) ? '- ' + l.slice(2) : /:$/.test(l) ? '**' + l + '**' : '**' + l.replace(/: /, ':** ')), ...(iss.length ? ['', ...iss.map(l => /:$/.test(l) ? '**' + l + '**' : '- ' + l)] : []), '', '_' + footer(d) + '_'].join('\n');
+    return [head, body, '', ...summaryLines(d, withEval).map(l => /^· /.test(l) ? '- ' + l.slice(2) : /:$/.test(l) ? '**' + l + '**' : '**' + l.replace(/: /, ':** ')), ...(d.altT ? ['', '> **' + altTLine(d) + '**'] : []), ...d.rows.filter(r => r.alt).map(r => `> **${r.cat}** ${altLine(r.alt)}`), ...(iss.length ? ['', ...iss.map(l => /:$/.test(l) ? '**' + l + '**' : '- ' + l)] : []), '', '_' + footer(d) + '_'].join('\n');
   }
   function toHtml(d, withEval) {
     const e = s => String(s || '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -5020,13 +5049,13 @@ const PCC = (() => {
     const tdS = c => `style="border:1px solid #999;padding:4px 8px;vertical-align:top;font-size:12px;color:${c}"`;
     const th = 'style="border:1px solid #999;padding:4px 8px;background:' + tc('#e2efda') + '"';
     const heads = withEval ? ['부품', '제품명', '가격', '성능/추천', '가점 요소', '감점 요소', '이슈'] : ['부품', '제품명', '가격'];
-    const rows = d.rows.map(r => `<tr><td ${td}>${e(r.cat)}</td><td ${td}>${e(r.name)}</td><td ${td} align="right">${e(rowPT(r))}</td>` +
+    const rows = d.rows.map(r => `<tr><td ${td}>${e(r.cat)}</td><td ${td}>${e(r.name)}${r.alt ? `<br><span style="background:#fff4d6;color:#8a4b00;font-size:12px"><b>${e(altLine(r.alt))}</b></span>` : ''}</td><td ${td} align="right">${e(rowPT(r))}</td>` +
       (withEval ? `<td ${td} align="center">${e(hasScore(r) ? scoreText(r) : '-')}</td>` + EVAL.map(([k, , , c]) => `<td ${tdS(c)}>${e(r[k]) || '-'}</td>`).join('') : '') + '</tr>').join('');
     const sums = summaryLines(d, withEval).reduce((a, l) => { if (/^· /.test(l) && a.length) a[a.length - 1] += '\n' + l; else a.push(l); return a; }, [])   // '· 항목'은 제목과 한 칸에
       .map(l => `<tr><td ${td} colspan="${heads.length}"><b>${e(l).replace(/\n/g, '<br>')}</b></td></tr>`).join('');
     const iss = issueLines(d, withEval);
     const issHtml = iss.length ? `<p style="font-size:13px;color:#9a6700">${iss.map(l => /:$/.test(l) ? `<b>${e(l)}</b>` : e(l)).join('<br>')}</p>` : '';
-    return `<table style="border-collapse:collapse"><tr>${heads.map(h => `<th ${th}>${h}</th>`).join('')}</tr>${rows}${sums}</table>${issHtml}<p style="font-size:12px;color:#666">${e(footer(d))}</p>`;
+    return `<table style="border-collapse:collapse"><tr>${heads.map(h => `<th ${th}>${h}</th>`).join('')}</tr>${rows}${sums}${d.altT ? `<tr><td ${td.replace(/"$/, ';background:#fff4d6;color:#8a4b00"')} colspan="${heads.length}"><b>${e(altTLine(d))}</b></td></tr>` : ''}</table>${issHtml}<p style="font-size:12px;color:#666">${e(footer(d))}</p>`;
   }
 
   // 견적표 이미지 (캔버스에 직접 그림): 부품마다 이름·가격·점수 한 줄, 그 아래 가점·감점·이슈
@@ -5081,9 +5110,11 @@ const PCC = (() => {
       // 12/24: 알약 옆 줄 너비는 이 부품의 실제 알약 폭만큼만 비움 (고정 150px → 한 단어만 넘어가던 줄 줄이기)
       tmp.font = font('bold', 13); const pillW = withEval && hasScore(r) ? tmp.measureText(`성능 ${r.perf || '-'}`).width / S + tmp.measureText(`추천 ${r.rec || '-'}`).width / S + 32 + 6 : 0, narrowW = evalFull - pillW - 16 - 8;   // 글 시작(+16)·알약과 8px 띄움
       for (const e of entries) { const ls = layoutSegs(e.segs, ly => ly < narrowTo ? narrowW : evalFull - 18, ry, 18); ev.push({ mark: e.mark, c: e.c, y: ry, lines: ls }); ry += ls.length * 18; }
-      const h = ev.length ? ry + 4 : top - 2;
-      return { r, name, ev, h: Math.max(h, withEval && hasScore(r) ? 66 : 40) };
+      const h = Math.max(ev.length ? ry + 4 : top - 2, withEval && hasScore(r) ? 66 : 40);
+      const nt = r.alt ? altNote(r.alt) : null, al = nt ? { h: nt.h, L: wrap(nt.t, evalFull - 30, 12.5) } : null;   // 12/26: 동급 최저가 안내 상자 (가감점을 꺼도 나옴)
+      return { r, name, ev, al, y0: h, h: h + (al ? 34 + al.L.length * 18 + 8 : 0) };
     });
+    const altT = d.altT ? { h: d.altT.h, L: wrap(d.altT.t, W - pad * 2 - 30, 13) } : null, altH = altT ? 34 + altT.L.length * 18 + 14 : 0;
     const showAvg = withEval && d.avg && (d.avg.perf !== null || d.avg.rec !== null);
     const vset = new Set(withEval && d.verdict ? verdictLines(d.verdict) : []);
     const sums = summaryLines(d, withEval).filter(l => !/^평균 점수/.test(l) && !vset.has(l)).flatMap(l => l.split(' / '));   // 12/24: '판매가 / 할인 / 체감가'는 줄을 나눠 라벨 왼쪽·금액 오른쪽   // 평균 점수는 아래에 큰 숫자 두 칸으로, 구성 안내는 그 아래 따로
@@ -5101,7 +5132,7 @@ const PCC = (() => {
     const gRows = [0, 1, 2].map(r => { const L = wrapW(G[r][1], gcw - 52, 12.5), R = wrapW(G[r + 3][1], gcw - 52, 12.5); return { L, R, h: Math.max(L.length, R.length) * 18 + 4 }; });
     const gH = guideOn ? 30 + gRows.reduce((a, r) => a + r.h, 0) + 10 : 0;
     const iss = issueLines(d, withEval, true).flatMap(l => /:$/.test(l) ? [{ t: l.slice(0, -1), head: true }] : /^· /.test(l) ? wrap(l.slice(2), W - pad * 2 - 34, 12.5).map((t, i) => ({ t, sub: true, dot: i === 0 })) : wrap(l, W - pad * 2 - 24, 12.5).map((t, i) => ({ t, first: i === 0 })));   // 1.1.30: '호환성 확인 필요'·'참고' 제목을 그대로 (참고만 있을 때 제목이 틀리던 것)
-    const H = pad + 44 + 18 + items.reduce((s, x) => s + x.h, 0) + 16 + (showAvg ? 92 : 0) + vH + gH + sums.length * 26 + 16 + (iss.length ? iss.reduce((s, x) => s + (x.head ? 30 : 18), 0) + 10 : 0) + 30 + pad;
+    const H = pad + 44 + 18 + altH + items.reduce((s, x) => s + x.h, 0) + 16 + (showAvg ? 92 : 0) + vH + gH + sums.length * 26 + 16 + (iss.length ? iss.reduce((s, x) => s + (x.head ? 30 : 18), 0) + 10 : 0) + 30 + pad;
     const c = document.createElement('canvas'); c.width = W * S; c.height = H * S;
     const g = c.getContext('2d');
     const T = (txt, x, y, opt = {}) => { g.font = font(opt.w || '', opt.s || 14); g.fillStyle = opt.c || '#1f2328'; g.textAlign = opt.a || 'left'; g.fillText(txt, x * S, y * S); };
@@ -5119,10 +5150,16 @@ const PCC = (() => {
     T('완본체 견적', pad, 36, { w: 'bold', s: 20, c: '#fff' });
     if (withEval) T('점수·평가: 완본체 부품리스트&계산기', W - pad, 35, { s: 12, c: tc('#dfe9d6'), a: 'right' });
     let y = 56 + 18;
-    for (const { r, name, ev, h } of items) {
+    const noteBox = (x, yt, w, nt, sz) => {   // 노란 상자 + 왼쪽 진한 띠 + 굵은 제목
+      const bh = 30 + nt.L.length * 18 + 4;
+      g.fillStyle = '#e0a100'; g.fillRect(x * S, yt * S, w * S, bh * S); g.fillStyle = '#fff4d6'; g.fillRect((x + 5) * S, (yt + 1) * S, (w - 6) * S, (bh - 2) * S);
+      T('⚠ ' + nt.h, x + 15, yt + 20, { s: sz + 1, w: 'bold', c: '#8a4b00' }); nt.L.forEach((l, i) => T(l, x + 15, yt + 39 + i * 18, { s: sz, c: '#4a3500' }));
+    };
+    for (const { r, name, ev, al, y0, h } of items) {
       T(r.cat, pad, y + 22, { s: 13, c: tc('#375623'), w: 'bold' });
       name.forEach((l, i) => T(l, nameX, y + 22 + i * 20, { s: 14, w: 'bold' }));
-      T(rowPT(r), W - pad, y + 22, { s: 14, w: 'bold', a: 'right', c: r.price == null ? '#cf222e' : '#1f2328' });
+      if (al) noteBox(evalX, y + y0, evalFull, al, 12.5);
+      T(rowPT0(r), W - pad, y + 22, { s: 14, w: 'bold', a: 'right', c: r.price == null ? '#cf222e' : r.alt && r.alt.on ? '#8a4b00' : '#1f2328' });
       if (withEval && hasScore(r)) { const w2 = pill(`추천 ${r.rec || '-'}`, r.rec, W - pad, y + 34); pill(`성능 ${r.perf || '-'}`, r.perf, W - pad - w2 - 6, y + 34); }
       for (const x of ev) {
         T(x.mark, evalX, y + x.y, { s: 12.5, w: 'bold', c: x.c });
@@ -5168,6 +5205,7 @@ const PCC = (() => {
       });
       y += gH;
     }
+    if (altT) { noteBox(pad, y - 4, W - pad * 2, altT, 13); y += altH; }
     g.fillStyle = '#f6f8fa'; g.fillRect(pad * S, (y - 4) * S, (W - pad * 2) * S, (sums.length * 26 + 12) * S);
     sums.forEach((l, i) => {
       // 12/24: '총합'만 굵고 1px 크게, 그 위에 얇은 구분선 (총합이 없으면 부품 합계를 강조)
@@ -5396,6 +5434,7 @@ const PCC = (() => {
       if (x.opt || x.ramMode || x.custom != null) o.push(x.opt || '');
       if (x.ramMode || x.custom != null) o.push(x.ramMode || '');
       if (x.custom != null) o.push(1);
+      { const a = rowAlt(x); if (a && a.on) { while (o.length < 5) o.push(''); o[5] = 1; o[6] = byKey.get(x.key).name; o[7] = `⚠ 동급 최저가 기준: 가격만 ${a.name}에서 불러옴, 이 제품 실제 최저가 ${won(a.own)}`; } }
       return o;
     });
     const D = { v: 2, r, t: (db.rules.priceDate || '').replace(/^.*?:\s*/, ''), s: Date.now() };
@@ -6842,7 +6881,7 @@ const PCC = (() => {
         const nm = it.name + (r.opt && r.cat !== 'SSD' && !it.name.includes(r.opt) ? ' ' + r.opt : '') + rowQty(r);
         const gn = cat === '그래픽카드' && rs.length > 1 ? el('span', { class: 'gtag' + (r === rs[0] ? '' : ' sub2'), text: r === rs[0] ? '주' : '보조' }) : null;   // 12/25
         return el('div', { class: 'cp' }, el('div', { class: 'cn' }, gn, gn ? ' ' : null, nm),
-          el('div', { class: 'cs', text: [p == null ? '가격 없음' : won(p), it.cat !== '케이스' && (it.perf || it.rec) ? `성능 ${it.perf || '-'} · 추천 ${it.rec || '-'}` : ''].filter(Boolean).join(' · ') }));
+          el('div', { class: 'cs', text: [p == null ? '가격 없음' : won(p) + altTag(r), it.cat !== '케이스' && (it.perf || it.rec) ? `성능 ${it.perf || '-'} · 추천 ${it.rec || '-'}` : ''].filter(Boolean).join(' · ') }));
       }) : [el('span', { text: '없음' })])))));
     }
     if (stats.some(s => s.ex.length)) t.append(el('tr', {}, el('th', { text: '액세서리' }), ...stats.map(s => el('td', {}, ...(s.ex.length ? s.ex.map(x => el('div', { class: 'cp' }, el('div', { class: 'cn', text: exName(x) }), el('div', { class: 'cs', text: exPrice(x) }))) : [el('span', { text: '없음' })])))));
@@ -6872,7 +6911,7 @@ const PCC = (() => {
     items.forEach((s, i) => {
       const st = stats[i];
       out.push(`■ ${s.name}`);
-      st.rows.forEach(r => { const it = byKey.get(r.key); out.push(`  ${r.cat}: ${it.name}${rowQty(r)} - ${priceText(rowPrice(r))}`); });
+      st.rows.forEach(r => { const it = byKey.get(r.key); out.push(`  ${r.cat}: ${it.name}${rowQty(r)} - ${priceText(rowPrice(r))}${altTag(r)}`); });
       st.ex.forEach(x => out.push(`  액세서리: ${exName(x)} - ${exPrice(x)}`));
       out.push(`  부품 합계: ${won(st.parts)}` + (st.ex.length ? ` / 액세서리: ${won(st.exS)}` : '') + (st.asm ? ` / 조립비: ${won(st.asm.fee)}` : '') + (st.asm || st.ex.length ? ` / 합계: ${won(st.total)}` : '') + (st.sale ? ` / 판매가: ${won(st.sale)}` + (st.disc ? ` / 체감가: ${won(st.real)}` : '') : ''));
       out.push(`  평균 점수: ${avgText(st.avg)} / 호환성: ${st.bad || st.warn ? `문제 ${st.bad}, 주의 ${st.warn}` : '이상 없음'}`, '');
@@ -6889,7 +6928,7 @@ const PCC = (() => {
       const cells = stats.map(st => st.rows.filter(r => r.cat === cat));
       if (cells.every(c => !c.length)) continue;
       const tone = estTones(estKeys(cells));
-      h += `<tr><th ${th}>${cat}</th>${cells.map((rs, ci) => `<td ${tone[ci] ? td.replace(/"$/, `;background:${tone[ci]}"`) : td}>${rs.map(r => { const it = byKey.get(r.key); return `${e(it.name)}${rowQty(r)}<br><small>${e(priceText(rowPrice(r)))}${it.cat !== '케이스' && (it.perf || it.rec) ? ` · 성능 ${e(it.perf || '-')} · 추천 ${e(it.rec || '-')}` : ''}</small>`; }).join('<br>') || '-'}</td>`).join('')}</tr>`;
+      h += `<tr><th ${th}>${cat}</th>${cells.map((rs, ci) => `<td ${tone[ci] ? td.replace(/"$/, `;background:${tone[ci]}"`) : td}>${rs.map(r => { const it = byKey.get(r.key); return `${e(it.name)}${rowQty(r)}<br><small>${e(priceText(rowPrice(r)) + altTag(r))}${it.cat !== '케이스' && (it.perf || it.rec) ? ` · 성능 ${e(it.perf || '-')} · 추천 ${e(it.rec || '-')}` : ''}</small>`; }).join('<br>') || '-'}</td>`).join('')}</tr>`;
     }
     const row = (label, vals) => { h += `<tr><th ${th}>${label}</th>${vals.map(v => `<td ${td}><b>${e(v)}</b></td>`).join('')}</tr>`; };
     if (stats.some(s => s.ex.length)) h += `<tr><th ${th}>액세서리</th>${stats.map(s => `<td ${td}>${s.ex.map(x => `${e(exName(x))}<br><small>${e(exPrice(x))}</small>`).join('<br>') || '-'}</td>`).join('')}</tr>`;
@@ -6928,7 +6967,7 @@ const PCC = (() => {
       if (cells.every(c => !c.length)) continue;
       const keys = estKeys(cells);
       rows.push({ k: cat, differ: new Set(keys).size > 1, tone: estTones(keys), v: cells.map(rs => rs.length ? rs.flatMap(r => { const it = byKey.get(r.key), p = rowPrice(r);
-        return [...wrap(estRowName(r), colW - 12, 12, 'bold').map(t => ({ t, w: 'bold' })), ...wrap([p == null ? '가격 없음' : won(p), it.cat !== '케이스' && (it.perf || it.rec) ? `성능 ${it.perf || '-'} · 추천 ${it.rec || '-'}` : ''].filter(Boolean).join(' · '), colW - 12, 11).map(t => ({ t, s: 11, c: '#57606a' }))]; }) : [{ t: '없음', c: '#8b949e' }]) });
+        return [...wrap(estRowName(r), colW - 12, 12, 'bold').map(t => ({ t, w: 'bold' })), ...wrap([p == null ? '가격 없음' : won(p) + altTag(r), it.cat !== '케이스' && (it.perf || it.rec) ? `성능 ${it.perf || '-'} · 추천 ${it.rec || '-'}` : ''].filter(Boolean).join(' · '), colW - 12, 11).map(t => ({ t, s: 11, c: '#57606a' }))]; }) : [{ t: '없음', c: '#8b949e' }]) });
     }
     const sum = (k, vals, best) => { const nums = vals.filter(v => typeof v === 'number'); const tg = best && nums.length > 1 ? (best === 'min' ? Math.min(...nums) : Math.max(...nums)) : null;
       rows.push({ k, sum: true, best: vals.map(v => tg != null && v === tg), v: vals.map(v => [{ t: v == null ? '-' : typeof v === 'number' ? won(v) : String(v), w: 'bold' }]) }); };
@@ -6990,7 +7029,7 @@ const PCC = (() => {
   async function estCmpLink(items) {
     const txt = items.map(s => { const st = buildStats(s.build);
       return [cEsc(String(s.name).slice(0, 40)), st.asm ? st.asm.fee : '', st.sale || '', st.disc || '', ...(st.ex.length ? [st.ex.map(x => cEsc(x.n.slice(0, 40)) + ':' + (x.p ?? '') + '*' + x.c).join(',')] : [])].join('|') + ';' +
-        st.rows.map(r => PCC.partId(r.key) + ((r.count || 1) > 1 ? '*' + r.count : '') + (r.opt ? ':' + cEsc(r.opt) : '') + (r.cat === 'RAM' && r.ramMode !== 'same' ? '!' : '')).join(','); }).join('~');
+        st.rows.map(r => PCC.partId(r.key) + ((r.count || 1) > 1 ? '*' + r.count : '') + (r.opt ? ':' + cEsc(r.opt) : '') + ((r.cat === 'RAM' && r.ramMode !== 'same') || (r.cat === 'SSD' && r.ramMode === 'product') ? '!' : '')).join(','); }).join('~');
     const raw = new TextEncoder().encode(txt);
     let url = SHARE_PAGE + '?g=' + b64u(raw);
     try {
@@ -7231,7 +7270,7 @@ const PCC = (() => {
       const sibs = db.items.filter(x => x.cat === 'SSD' && x.base === it.base);
       const capOf = x => (x.prices[0] && x.prices[0].opt) || x.name;
       const os = el('select', { title: '용량' }, sibs.map(x => el('option', { value: keyOf(x), selected: keyOf(x) === row.key,
-        text: capOf(x) + (x.prices[0] && x.prices[0].price != null ? ' · ' + won(x.prices[0].price) : ' (판매 정보 없음)') })));
+        text: (() => { const q = x.prices[0], a = row.ramMode !== 'product' ? altOf(x, q) : null; return capOf(x) + (q && q.price != null ? ' · ' + won(a ? a.price : q.price) + (a ? ' (동급)' : '') : ' (판매 정보 없음)'); })() })));
       os.addEventListener('change', () => { const n = byKey.get(os.value); row.key = os.value; row.opt = defaultOpt(n); row.custom = null; if (!row.cands.includes(os.value)) row.cands.push(os.value); saveBuild(); render(); });
       sub.append(os);
     } else if (it.prices.length > 1 || (it.prices.length === 1 && it.prices[0].opt) || (row.opt && it.cat !== 'SSD')) {
@@ -7279,6 +7318,13 @@ const PCC = (() => {
       const po = it.prices.find(x => x.opt === row.opt) || it.prices[0];
       if (row.ramMode === 'same' && row.custom == null) { const n = sameFromEl(po); if (n) below.push(el('div', { class: 'sfline' }, n)); }
     }
+    const ra = rowAlt(row);
+    if (it.cat === 'SSD' && ra) {
+      const ms = el('select', { title: '가격 기준 (제품은 그대로, 가격만 바뀜)' }, [['same', '동급 최저가'], ['product', '제품 최저가']].map(([v, t]) => el('option', { value: v, selected: (v === 'product') === !ra.on, text: t })));
+      ms.addEventListener('change', () => { row.ramMode = ms.value; saveBuild(); render(); });
+      sub.append(ms);
+    }
+    if (ra) { const nt = altNote(ra); below.push(altWarn(nt.h, nt.t, ra.ssd && /^https:/.test(ra.it.link || '') ? el('a', { class: 'altlink', href: ra.it.link, target: '_blank', rel: 'noopener noreferrer', text: '비교한 제품 다나와에서 보기 ↗' }) : null)); }
     const p = rowPrice(row);
     const priceEl = el('span', { class: 'pr editable' + (p == null ? ' bad' : ''), title: '눌러서 가격 직접 입력', text: p == null ? '판매 정보 없음' : won(p) });
     if (row.custom != null) priceEl.append(el('span', { class: 'tag', text: '직접 입력' }));
@@ -7576,14 +7622,6 @@ const PCC = (() => {
     box.input = i;
     return box;
   }
-  // 동급 대체 부품: 담은 SSD·그래픽카드 중 값이 크게 튄 것과 대신 쓸 제품 (가격을 직접 적은 줄은 뺌)
-  function gradeAlts() {
-    return build.rows.map(r => {
-      const it = byKey.get(r.key); if (!it || r.custom != null || !['SSD', '그래픽카드'].includes(it.cat)) return null;
-      const p = (r.opt ? it.prices.find(x => x.opt === r.opt) : it.prices[0]) || {}, alt = p.price ? PCC.gradeAlt(db.items, it, r.opt || p.opt || '', p.price) : null;
-      return alt ? { it, price: p.price, alt, save: (p.price - alt.price) * (r.count || 1) } : null;
-    }).filter(Boolean);
-  }
   function renderSum() {
     const parts = build.rows.reduce((s, r) => s + (rowPrice(r) || 0), 0);
     const asm = asmCalc(build), ex = exOf(build), exS = exSum(ex);
@@ -7618,16 +7656,8 @@ const PCC = (() => {
       box.append(el('div', { class: 'line' }, el('span', { text: '체감가' }), el('span', { text: won(real) })),
         el('div', { class: 'line big' }, el('span', { text: '총합보다 ' + (diff >= 0 ? '저렴' : '비쌈') }),
           el('span', { class: diff >= 0 ? 'good' : 'bad', text: won(Math.abs(diff)) + ` (${Math.abs(rate).toFixed(1)}%)` })));
-      // 12/26: 값이 크게 튄 SSD·그래픽카드가 있으면 같은 급 제품 값으로 바꿨을 때의 할인율도 (총합·원래 할인율은 그대로)
-      const ga = gradeAlts();
-      if (ga.length) {
-        const t2 = total - ga.reduce((s, x) => s + x.save, 0), r2 = t2 > 0 ? (t2 - real) / t2 * 100 : 0;
-        box.append(el('div', { class: 'line' }, el('span', { class: 'galt' }, '동급 대체 부품 사용 시 할인율 ', el('button', { class: 'ginfo', text: 'i', title: '어떤 부품을 바꿔 계산했는지 보기', onclick: () => { state.showAlt = !state.showAlt; render(); } })),
-          el('span', { class: r2 >= 0 ? 'good' : 'bad', text: r2.toFixed(1).replace(/^-0\.0$/, '0.0') + '%' })));
-        if (state.showAlt) box.append(el('div', { class: 'hint' }, '사양이 비슷한 제품보다 가격이 크게 높은 부품을 아래 제품 가격으로 바꿔 계산한 값입니다.',
-          ...ga.map(x => el('div', { class: 'mt6' }, `${x.it.name} ${won(x.price)}`, el('br'), `→ ${x.alt.it.name} ${won(x.alt.price)}`))));
-      }
     }
+    { const at = altTotal(build.rows, total, sale, real); if (at) box.append(altWarn(at.h, at.t)); }
     // 1.2.2: 기준 안내 3줄은 '컴퓨존 기준' 옆 ⓘ로 접음
     return box;
   }
