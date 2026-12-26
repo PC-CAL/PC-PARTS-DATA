@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기
 // @namespace    https://docs.google.com/spreadsheets/d/1BzS5KSx11k-oaLxc37x33lahjWviZfCqObnbBw54D0I
-// @version      1.5.2
+// @version      1.5.3
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
 // @license      MIT
 // @match        *://*/*
@@ -316,9 +316,9 @@ const PCC = (() => {
           if (!it.prices.length) it.prices = [{ opt: '', price: null }];
         } else it.prices = priceFor(it, price, rules, strip);
         if (part.cat === 'RAM') it.kits = kits[strip('RAM', name)] || null;
-        it.search = (it.alias + ' ' + it.name).toLowerCase();
+        it.search = atxJoin((it.alias + ' ' + it.name).toLowerCase());
         it.search += ' ' + toEnglish(it.name.toLowerCase());   // 라이젠7 → ryzen7 처럼 영문 표기로도 찾기
-        it.nameToks = it.name.toLowerCase().replace(/[()\[\]]/g, ' ').split(/\s+/).filter(t => t.length > 1 && t !== '패키지');   // 패키지는 판매 페이지에 잘 안 적혀서 일치율에서 뺌
+        it.nameToks = atxJoin(it.name.toLowerCase()).replace(/[()\[\]]/g, ' ').split(/\s+/).filter(t => t.length > 1 && t !== '패키지');   // 패키지는 판매 페이지에 잘 안 적혀서 일치율에서 뺌
         items.push(it);
       }
     }
@@ -512,11 +512,13 @@ const PCC = (() => {
   ];
   const NOISE = /(?<![가-힣A-Za-z])(국내\s*정품|정품|멀티팩|벌크|국내|정발|병행|박스|tray|bulk|box|신품|새제품|무상|as|기본|포함|장착|업그레이드)(?![가-힣A-Za-z])/gi;
   const LABEL = /^\s*(시스템\s*(?:팬|쿨러)|케이스\s*팬|쿨링\s*팬|(cpu\s*)?쿨러|cpu\s*cooler|cooler|cpu|프로세서|메인\s*보드|마더\s*보드|m\/b|mainboard|motherboard|ram|램|메모리|memory|그래픽\s*카드|vga|gpu|ssd|저장\s*장치|storage|하드|파워(\s*서플라이)?|power|psu|케이스|case|os|운영\s*체제)(?![a-z0-9가-힣])(?!\s*(master|마스터))\s*(\[[^\]]*\])?\s*[:：\-=]?\s*/i;
+  // 파워 규격은 'ATX 3.1'·'ATX3.1' 두 가지로 적혀서 한 단어로 맞춤 (시트 이름도 섞여 있음)
+  function atxJoin(t) { return t.replace(/\batx\s+(?=[23]\.\d)/g, 'atx'); }
   // OCR이 헷갈리는 비슷한 모양 글자를 같은 글자로 취급
   const SHAPE = { 'o': '0', 'd': '0', 'q': '0', 'i': '1', 'l': '1', '|': '1', 't': '1', '!': '1', 'b': '8', 'r': '8', 's': '5', 'g': '6', 'z': '2' };
   const shape = s => String(s).toLowerCase().replace(/[odqilt|!brsgz]/g, ch => SHAPE[ch]);
   const tokenize = s => {
-    const base = String(s).toLowerCase().replace(/[()\[\]{}|,·•★☆▶►※]/g, ' ').split(/\s+/).filter(t => t && t.length > 0);
+    const base = atxJoin(String(s).toLowerCase()).replace(/[()\[\]{}|,·•★☆▶►※]/g, ' ').split(/\s+/).filter(t => t && t.length > 0);
     const extra = [];
     for (const t of base) {
       if (t.includes('-')) for (const p of t.split('-')) if (p.length >= 3) extra.push(p);   // PC5-5600 → 5600
@@ -667,7 +669,8 @@ const PCC = (() => {
   const brandIn = (it, line) => { const l = String(line || '').toLowerCase().replace(/\s+/g, ''), e = (toEnglish(String(line || '').toLowerCase()) || '').replace(/\s+/g, ''); return (it.brandKeys || []).some(b => b && (l.includes(b) || (e && e.includes(b)))); };
   function matchLine(db, line) {
     // 1.2.0: 칩셋 등급이 다음 단어와 붙은 표기 'RTX 5060 TiGAMING DUO' → '5060 Ti GAMING DUO'
-    line = String(line || '').replace(/(\d{4}\s?)(Ti|XTX|XT|GRE|SUPER)(?=[A-Za-z가-힣]{2})/g, '$1$2 ');
+    line = String(line || '').replace(/(\d{4}\s?)(Ti|XTX|XT|GRE|SUPER)(?=[A-Za-z가-힣]{2})/g, '$1$2 ')
+      .replace(/(?:(MWE)\s*)?(GOLD|BRONZE)(\d{3,4})\s*(V\d)?\s*(?=ATX\s?\d)/gi, (m, a, b, c, d) => [a, b, c, d].filter(Boolean).join(' ') + ' ').replace(/(ATX\s?[23]\.\d)(?=80\s?PLUS)/gi, '$1 ');   // 1.5.3: 'MWEGOLD750V3ATX3.180PLUS'
     const p = parseLine(expandShort(line));
     if (!p.text || p.text.length < 2) return null;
     const toks = tokenize(p.text), stoks = toks.map(shape);
@@ -709,6 +712,11 @@ const PCC = (() => {
       const has = (it, t, i) => hasTok(it, t) || (stoks[i].length >= 3 && (it.shape || (it.shape = shape(it.search))).includes(stoks[i])) || (/^\d{3,4}w$/.test(t) && new RegExp('[a-z]' + t.slice(0, -1) + '(?!\\d)').test(it.search));   // PN850M의 850 = 850W
       const dis = toks.map((t, i) => i).filter(i => cands.some(x => isDistinct(x.it.cat, toks[i]) && has(x.it, toks[i], i)));
       cands.forEach(x => { if (dis.some(i => isDistinct(x.it.cat, toks[i]) && !has(x.it, toks[i], i))) x.s -= 0.2; });
+    }
+    {   // 1.5.3: CPU 모델 번호가 이름에 그대로 있는 제품이 있으면, 뒤에 글자가 더 붙은 제품은 감점 (250K Plus가 더 싼 250KF Plus로 잡히던 것)
+      const ws = it => it.words || (it.words = new Set(tokenize(it.search))), num = toks.filter(t => /^(2\d{2}|\d{4,5})[a-z0-9]{0,5}$/.test(t));
+      const ex = num.filter(t => cands.some(x => x.it.cat === 'CPU' && ws(x.it).has(t)));
+      if (ex.length) cands.forEach(x => { if (x.it.cat === 'CPU' && ex.some(t => !ws(x.it).has(t) && x.it.search.includes(t))) x.s -= 0.2; });
     }
     // 1.2.0: 그래픽카드 칩셋 등급(Ti·SUPER·XT·XTX·GRE)이 원문에 없는데 후보에만 있으면 감점 (RTX 5060 게이밍 트리오 → 5060 Ti 방지)
     { const lt = new Set(tokenize(p.line)); const lsq = String(p.line || '').toLowerCase().replace(/\s+/g, '');
@@ -3131,6 +3139,8 @@ const PCC = (() => {
   const NOTES_SHEET_URL = 'https://docs.google.com/spreadsheets/d/' + PCC.SHEET_ID + '/htmlview?gid=1908038046';   // 보기 전용 (편집 권한 요청 버튼 안 뜸)
   // 스크립트 패치노트: 1.0 배포부터 기록 (판올림할 때 맨 위에 ['버전', '추가|수정|삭제', '내용'] 추가)
   const SCRIPT_NOTES = [
+    ['1.5.3', '수정', "CPU 이름을 줄여 적으면(예: '울트라5 250K Plus', '14700K') 값이 더 싼 KF 제품으로 잡히던 문제"],
+    ['1.5.3', '수정', "파워 이름의 'ATX3.1'과 'ATX 3.1' 표기 차이 때문에 다른 제품으로 잡히거나 못 찾던 문제 (쿨러마스터 ELITE GOLD, FSP VIC GM·MEGA GM, 마이크로닉스 WIZMAX 등)"],
     ['1.5.2', '추가', "액세서리 직접 추가: 목록에 없는 제품(스트리머 케이블, 유니버설 스크린 등)을 이름·가격·개수로 적어 총합에 더하기. 저장·견적 비교·내보내기·공유 링크에도 같이 나옴"],
     ['1.5.2', '추가', "판정 보류일 때 빠진 부품 분류로 바로 가는 '찾기' 버튼"],
     ['1.5.2', '변경', "부품 비교: 용량·등급마다 기준이 달라 사양이 같아도 한쪽만 적히던 가점·감점(8핀 케이블, Cybenetics 인증 등)은 빼고 스펙 줄에서 비교. PCIe 8핀·12V-2x6 케이블은 개수까지 보고 가장 좋은 값을 초록으로 표시, CPU쿨러는 보증 기간 줄 추가"],
