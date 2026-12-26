@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기 (베타)
 // @namespace    https://github.com/PC-CAL/PC-PARTS-DATA/beta
-// @version      1.5.7.0
+// @version      1.5.7.1
 // @updateURL    https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @downloadURL  https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
@@ -221,6 +221,7 @@ const PCC = (() => {
       version: '', priceDate: '',
       strip: Object.fromEntries(Object.entries(DEFAULT_RULES.strip).map(([k, v]) => [k, new RegExp(v)])),
       aliases: DEFAULT_RULES.aliases.map(([a, b]) => [a.toLowerCase(), b]),
+      topGlass: null,   // 상단 패널로 유리와 메쉬가 함께 들어 있고 보통 유리를 쓰는 케이스 (시트 '상단 유리' 줄, 12/27)
       fanLay: null   // 일반 규칙과 팬 방향이 다른 케이스 { 제품명: { 위치: { blade, role } } } (시트 '팬 배열' 줄, 12/26)
     };
     rules.version = norm(sum[0] && sum[0][6]);
@@ -229,6 +230,7 @@ const PCC = (() => {
       const cat = norm(r[5]), key = norm(r[6]), val = String(r[7] || '').trim();
       if (!cat || !val) continue;
       if (key === '이름에서 지울 패턴') { try { rules.strip[cat] = new RegExp(val); } catch (e) {} }
+      else if (key === '상단 유리') (rules.topGlass ||= new Set()).add(norm(val));
       else if (key === '팬 배열') {
         const [n, v] = val.split(/\s*=>\s*/), o = {};
         for (const m of String(v || '').matchAll(/(전면|상단|후면|하단|측면)\s*(정방향|역방향)\s*(흡기|배기)/g)) o[m[1]] = { blade: m[2], role: m[3] };
@@ -339,7 +341,7 @@ const PCC = (() => {
     ramFromPass(items);
     markBrandReq(items);   // 1.1.30: 제조사 필수 확인 표시
     deriveAll(items);   // 스펙 통합: 검색용 항목 추가
-    if (rules.fanLay) for (const it of items) if (it.cat === '케이스') { const o = rules.fanLay[it.name]; it.fanLay = { own: !!o, pos: o || {} }; }   // 권장 팬 배열: 일반 규칙 + 시트에 적은 케이스별 방향
+    if (rules.fanLay) for (const it of items) if (it.cat === '케이스') { const o = rules.fanLay[it.name]; it.fanLay = { own: !!o, pos: o || {}, glass: !!(rules.topGlass && rules.topGlass.has(it.name)) }; }   // 권장 팬 배열: 일반 규칙 + 시트에 적은 케이스별 방향
     // 번들: 동봉 부품을 가상 부품(가격 0)으로 만들어 본 부품을 담으면 같이 담김
     for (const b of BUNDLES) {
       for (const host of items.filter(it => it.cat === b.host && b.re.test(it.name))) {
@@ -1099,12 +1101,26 @@ const PCC = (() => {
   // 권장 팬 배열: 전면 = 정방향 흡기, 측면·하단 = 역방향 흡기, 상단·후면 = 정방향 배기. 구조가 다른 케이스는 it.fanLay.pos가 먼저
   const fanRole = (cs, p) => (cs.fanLay && cs.fanLay.pos[p]) || { role: /상단|후면/.test(p) ? '배기' : '흡기', blade: /측면|하단/.test(p) ? '역방향' : '정방향' };
   const isRevFan = it => /리버스|역방향/.test(spec(it, '부가기능')) || /리버스|reverse/i.test(it.name);
-  function caseFanLayout(cs) {
+  // 전면·상단에 팬을 달 수 없고 측면·하단·후면으로만 숨 쉬는 어항형: 측면 라디를 흡기로도 배기로도 많이 씀 → 고를 수 있는 배열 목록
+  //   in 측면·하단 흡기 + 후면 배기(제조사 권장, 기본) / out 하단 흡기 + 측면 라디·후면 배기 / mesh 상단을 메쉬로 바꿔 상단 배기 (유리·메쉬가 함께 든 케이스만)
+  function fanModes(cs) {
+    if (!cs || !cs.fanLay || cs.fanLay.own || cs.aioPos !== undefined) return [];
+    const sl = caseFanSlots(cs), has = p => Object.keys(sl[p]).length > 0, glass = cs.fanLay.glass;
+    if (has('전면') || (has('상단') && !glass) || !has('하단') || !has('측면') || !has('후면') || !/\d/.test(String(spec(cs, '측면 라디') || ''))) return [];
+    return ['in', 'out', ...(glass ? ['mesh'] : [])];
+  }
+  // 수랭 라디 위치: '측면 배기'처럼 방향까지 고른 값에서 위치만 / 배기로 골랐는지
+  const radAt = (rows, cool) => String((rows.find(r => r.it === cool) || {}).pos || '').replace(/\s*(흡기|배기)$/, '');
+  const radIsOut = (rows, cool) => /배기$/.test(String((rows.find(r => r.it === cool) || {}).pos || ''));
+  function caseFanLayout(cs, mode) {
     if (!cs || !cs.fanLay) return null;
+    const modes = fanModes(cs), md = modes.includes(mode) ? mode : modes[0] || '', sideRad = Number((String(spec(cs, '측면 라디') || '').match(/(\d{3})\s*mm/) || [])[1] || 0);
     const slots = caseFanSlots(cs), places = caseFanPlaces(cs), list = [], fill = {};
     for (const p of ['전면', '측면', '하단', '상단', '후면']) {
       const per = slots[p], defs = places.state === 'ok' ? places.list.filter(d => d.pos === p) : [];
       if (!Object.keys(per).length && !defs.length) continue;
+      if (p === '상단' && cs.fanLay.glass && md !== 'mesh') continue;   // 상단 유리
+      if (p === '측면' && md === 'out') { list.push({ pos: p, rad: true, role: '배기', blade: '정방향', per, defs, have: 0, left: 0, odd: false }); continue; }   // 수랭 기본 팬을 그대로 씀
       if (p === cs.aioPos) { list.push({ pos: p, aio: true, role: '', blade: '', per, defs: [], have: 0, left: 0, odd: false }); continue; }   // 동봉 수랭 자리
       const { role, blade } = fanRole(cs, p), have = defs.reduce((a, d) => a + d.n, 0);
       const used = defs.reduce((a, d) => a + (per[d.size] ? d.n / per[d.size] : 1), 0), z0 = defs.length ? defs[0].size : 0;
@@ -1114,7 +1130,7 @@ const PCC = (() => {
       list.push({ pos: p, role, blade, per, defs, have, left: z ? rem[z] : 0, odd: defs.some(d => d.rev !== (blade === '역방향')) });
     }
     list.sort((a, b) => (a.role === '배기') - (b.role === '배기'));   // 흡기부터
-    return list.length ? { list, fill, own: cs.fanLay.own, state: places.state, loose: places.loose } : null;
+    return list.length ? { list, fill, own: cs.fanLay.own, state: places.state, loose: places.loose, modes, mode: md, sideRad } : null;
   }
   // 시스템팬 줄의 위치: '' = 자동(위치 안 고름), '전면' = 전부 전면, '전면1/후면2' = 나눠 달기 → { 전면: 1, 후면: 2 }
   function fanPosSplit(pos, units) {
@@ -1137,7 +1153,7 @@ const PCC = (() => {
     const cr = rows.find(r => r.it && r.it.cat === 'CPU쿨러'), it = cr && cr.it, rad = radInfo(it);
     if (!rad || !rad.fans) return null;
     const cs = (rows.find(r => r.it && r.it.cat === '케이스') || {}).it, aio = !!cs && it.bundleOf === cs.name && it.aio !== undefined;   // aio = 케이스 동봉 수랭 (자리 고정)
-    const pos = aio ? it.aio : cr.pos || '', need = rad.fans, z = rad.fanSize;
+    const pos = aio ? it.aio : radAt(rows, it), need = rad.fans, z = rad.fanSize;
     const fanless = !it.noFans && /^\s*(없음|미포함|x)/i.test(spec(it, '팬 사양'));
     const L = rows.filter(r => r.it && r.it.cat === '시스템팬' && fanSize(r.it) === z).map(r => {
       const u = fanUnits(r), sp = fanPosSplit(r.pos, u), here = sp && pos ? sp[pos] || 0 : 0;
@@ -1757,7 +1773,7 @@ const PCC = (() => {
         const fanless = /25T 팬 기준/.test(spec(cool, '라디+팬 두께'));
         if (size) {
           // 1.1.26: 쿨러 줄에서 라디에이터 위치를 골랐으면 그 자리만 판정 (케이스에 그 위치 칸이 없으면 'X'로 봄)
-          const radPos = (rows.find(r => r.it === cool) || {}).pos || '';
+          const radPos = radAt(rows, cool);
           const pos = [['전면', '전면 라디'], ['상단', '상단 라디'], ['하단', '하단 라디'], ['측면', '측면 라디']].filter(([n]) => !radPos || n === radPos)
             .map(([n, h]) => [n, spec(cs, h) || (radPos ? 'X' : '')]).filter(([, t]) => t);
           // 자리별 판정: 크기 미지원 / 두께 초과 / 길이 초과를 따로 구분 (1~2mm 초과는 가벼운 주의)
@@ -1916,6 +1932,9 @@ const PCC = (() => {
     // 1.1.26: 케이스 기본 팬이 장착되지 않고 상자에 따로 들어 있음('기본 팬 위치'가 '동봉 …')
     if (cs) { const cp = caseFanPlaces(cs); if (cp.state === 'loose' && cp.loose) add('note', `케이스 기본 팬 ${cp.loose}개 미장착`); }
     const radPlan = radFanPlan(rows);
+    // 상단이 막힌 어항형에 수랭을 측면 흡기로 달면 기본 팬(정방향)은 바깥쪽에 달려 안쪽에는 라디에이터만 보임 → 보기 좋게 다는 두 방법
+    if (cs && radPlan && radPlan.pos === '측면' && !radPlan.fanless && fanModes(cs).length && !radIsOut(rows, cool) && !radPlan.pp && !isRevFan(cool) && !(opt && opt.partial))
+      add('note', '측면 흡기 라디에이터: 안쪽에 팬이 안 보임', `수랭 기본 팬을 흡기로 달면 팬이 라디에이터 바깥쪽에 가려집니다. 팬이 보이게 하려면 안쪽에 역방향 ${radPlan.fanSize}mm 팬 ${radPlan.need}개를 더해 샌드위치로 달거나, 기본 팬을 떼고 역방향 팬 ${radPlan.need}개로 바꿔 답니다. 기본 팬을 그대로 쓰려면 라디 위치를 '측면 라디 (배기)'로 고르세요.`);
     if (radPlan && radPlan.fanless && !(opt && opt.partial)) {
       const { need, fill, lack, fanSize: z, size } = radPlan;
       if (lack) add('warn', `라디에이터에 달 팬 ${lack}개가 더 필요함`, `팬 미포함 수랭(${size}mm)이라 ${z}mm 팬 ${need}개가 필요한데, ${fill ? `견적의 시스템팬으로 ${fill}개만 채웁니다` : `견적에 ${z}mm 시스템팬이 없습니다`}. ${cs && new RegExp(z + 'mm').test(spec(cs, '기본 제공 팬')) ? `시스템팬을 더 담거나 케이스 기본 팬(${z}mm)을 옮겨 달아야 합니다.` : '시스템팬을 더 담아 주세요.'}`);
@@ -1960,7 +1979,7 @@ const PCC = (() => {
         if (odd.length) add('note', `${odd.map(z => (z === '0' ? '크기 미상' : z + 'mm')).join(', ')} 팬은 케이스 장착 위치 직접 확인 필요`, '케이스 팬 자리는 120mm·140mm 기준으로만 계산합니다.');
         // 1.1.26: 장착 위치 — 위치를 고른 팬(나눠 달기 포함)·라디에이터를 위치별로 모아 그 위치의 자리와 비교
         const slots = caseFanSlots(cs), places = caseFanPlaces(cs);
-        const rad = radInfo(cool), radPos = rad ? (cool.bundleOf === cs.name && cool.aio !== undefined ? cool.aio : (rows.find(r => r.it === cool) || {}).pos || '') : '';
+        const rad = radInfo(cool), radPos = rad ? (cool.bundleOf === cs.name && cool.aio !== undefined ? cool.aio : radAt(rows, cool)) : '';
         const keepAll = def === n(spec(cs, '기본 팬 개수'));   // 팬갈이로 기본 팬을 뗀다고 했으면 기본 팬 위치 안내는 생략
         const at = {}, placed = [];
         fanRows.forEach(r => {
@@ -2048,27 +2067,29 @@ const PCC = (() => {
         if (radPlan) loose = Math.max(0, loose - radPlan.loose);   // 라디에 쓰는 시스템팬은 아래에서 라디 자리에 놓음
         let radNote = '';
         if (rad && rad.fans) {
-          let rp = (rows.find(r => r.it === cool) || {}).pos || '';
+          let rp = radAt(rows, cool);
           if (!rp) {   // 라디 위치를 안 골랐으면 비어 있는 라디 자리 중 상단 → 전면 → 측면 → 하단 순으로 단다고 봄
-            rp = ['상단', '전면', '측면', '하단'].find(p => !used[p] && (t => t && !/^\s*x\s*$/i.test(t) && (!rad.size || radFits(t, rad.size)))(String(spec(cs, p + ' 라디') || ''))) || '';
+            rp = ['상단', '전면', '측면', '하단'].find(p => !used[p] && !(p === '상단' && cs.fanLay && cs.fanLay.glass) && (t => t && !/^\s*x\s*$/i.test(t) && (!rad.size || radFits(t, rad.size)))(String(spec(cs, p + ' 라디') || ''))) || '';
             if (rp) radNote = `라디에이터는 ${rp}으로 가정하였습니다.`;   // 상단·전면·측면·하단 모두 받침 ㄴ → '으로'
             else loose += rad.fans;   // 달 만한 라디 자리를 못 찾으면 '위치 미정' 팬으로 셈
           }
           if (rp) put(rp, rad.fanSize, rad.fans);
         }
-        const empty = p => cap(p) && used[p] < 0.001;
+        const glassTop = !!(cs.fanLay && cs.fanLay.glass) && used['상단'] < 0.001, sideOut = !!rad && radIsOut(rows, cool) && radAt(rows, cool) === '측면';   // 상단 유리로 쓰는 중 / 측면 라디를 배기로
+        const empty = p => cap(p) && used[p] < 0.001 && !(p === '상단' && glassTop);
+        if (cs.fanLay && cs.fanLay.glass && used['상단'] > 0.001) add('note', '상단에 팬·라디를 달려면 메쉬 패널로 바꿔야 함', '상단 유리와 메쉬 패널이 함께 들어 있는 케이스입니다. 유리를 달면 상단에는 팬이나 라디에이터를 달 수 없습니다.');
         // 12/24 통일: 빈 위치마다 '(위치) 팬 빈 상태로 출고, 추가 장착 가능' (역할·권장 문구 없음). 흡기 자리에 팬이 하나도 없을 때만 주의
         //   메인 흡기: 일반 케이스 = 전면 / 어항형(전면 자리 없음) = 측면·하단. 흡기 자리(전면·측면·하단) 어디에도 팬이 없으면 '흡기 팬 없음'
-        const fish = !cap('전면'), main = fish ? ['측면', '하단'].filter(cap) : ['전면'];
+        const fish = !cap('전면'), main = fish ? ['측면', '하단'].filter(p => cap(p) && !(p === '측면' && sideOut)) : ['전면'];
         const own = cs.fanLay && cs.fanLay.own ? FAN_POS.filter(p => cap(p) && fanRole(cs, p).role === '흡기') : null;   // 구조가 다른 케이스의 흡기 자리
-        const noIntake = own ? own.length > 0 && own.every(empty) : main.length && main.every(empty) && !['전면', '측면', '하단'].some(p => cap(p) && !empty(p));
+        const noIntake = own ? own.length > 0 && own.every(empty) : main.length && main.every(empty) && !['전면', '측면', '하단'].some(p => cap(p) && !empty(p) && !(p === '측면' && sideOut));
         const list = FAN_POS.filter(empty), spare = list.reduce((a, p) => a + cap(p), 0);
         if (list.length && spare > loose) {
           const txt = p => Object.entries(slots[p]).sort((a, b) => b[0] - a[0]).map(([z, k]) => `${z}mm ${k}자리`).join(' 또는 ');
           R.push({ level: noIntake ? 'warn' : 'note', tail: true, title: `${noIntake ? '흡기 팬 없음 · ' : ''}빈 팬 자리 (${list.join(', ')})`, detail: [radNote,
             loose ? `위치를 고르지 않은 팬 ${loose}개가 있어 실제 빈 자리는 더 적을 수 있습니다.` : '',
             ...list.map(p => `${p} 팬 빈 상태로 출고, 추가 장착 가능 (${txt(p)})` + (cs.fanLay ? `\n→ ${fanRole(cs, p).blade} 팬, ${fanRole(cs, p).role}` : '')),
-            noIntake ? `흡기 자리(${own ? own.join('·') : fish ? '측면·하단' : '전면'})에 팬이 하나도 없습니다.` : ''].filter(Boolean).join('\n') });
+            noIntake ? `흡기 자리(${own ? own.join('·') : fish ? main.join('·') : '전면'})에 팬이 하나도 없습니다.` : ''].filter(Boolean).join('\n') });
         }
       }
     }
@@ -2241,7 +2262,7 @@ const PCC = (() => {
   // 비교 방식: rank = 순서 목록으로 이상·이하, max = "20+10" 중 큰 값, tags = 쉼표로 나뉜 값 하나하나, num = 첫 숫자
   const FIELD_META = {
     '모스펫 종류': { type: 'rank', order: ['일반', 'Dr.MOS', 'SPS'] },
-    '전원부 방열판 등급': { type: 'rank', order: ['없음', '좌측', '좌측+상단', '좌측+상단 히트파이프 연결', '좌측+상단 쿨링팬', '좌측+상단 쿨링팬, 히트파이프'] },
+    '전원부 방열판 등급': { type: 'rank', order: ['없음', '좌측', '좌측+상단', '좌측+상단 히트파이프 연결', '좌측+상단 쿨링팬', '좌측+상단 쿨링팬·히트파이프'] },
     '사운드 등급': { type: 'rank', order: ['ALC897급', 'ALC1220·ALC4080급', 'ALC1220·ALC4080급+앰프', 'ALC1220·ALC4080급+DAC'] },
     '디버그 표시': { type: 'rank', order: ['없음', '디버그 LED', 'POST CODE'] },
     '부가기능 태그': { type: 'tags' },
@@ -2343,7 +2364,7 @@ const PCC = (() => {
     if (hs) {
       let g;
       if (/^없음/.test(hs)) g = '없음';
-      else if (/쿨링팬/.test(hs) && /히트파이프/.test(hs)) g = '좌측+상단 쿨링팬, 히트파이프';
+      else if (/쿨링팬/.test(hs) && /히트파이프/.test(hs)) g = '좌측+상단 쿨링팬·히트파이프';
       else if (/쿨링팬/.test(hs)) g = '좌측+상단 쿨링팬';
       else if (/히트파이프/.test(hs)) g = '좌측+상단 히트파이프 연결';
       else if (/\+/.test(hs.replace(/\s*\([AS]\)/gi, ''))) g = '좌측+상단';
@@ -3150,7 +3171,7 @@ const PCC = (() => {
     r.hot = price >= r.price * (ssd ? 1.5 : 1.3) && price - r.price >= GA_MIN;
     return r.hot || any ? r : null;
   }
-  return { gradeAlt, mainGpu, gpuSlots, gpuTag, explainItems, buildVerdict, VERDICT, REC_GUIDE, recGuideOf, fanCount, fanUnits, fanBundles, fanUni, fanSize, caseFanSlots, caseFanPlaces, caseFanLayout, fanPosSplit, radInfo, radFanPlan, fanLineCount, FAN_POS, compareRows, partId, specPairsFor, ramCapText, SPEC_KEYS, BIOS_MARK, SHEET_ID, SUMMARY_TAB, PARTS, GPU_CHIP_ORDER, gpuChipRank, pkgSticks, sticksFor, FIELD_META, rankOf, ramCapView, coolerSocketOk, m2Heatsinks, laneClass, chipRank, LANE_ORDER, askSpec, averageScores, checkBuild, psuCalc, caseKeepOf, psuTier, psuWatt, gpuPsuRec, PSU_W, mbForm, isPkg, ramPack, PKG_STICKS, cpuSocket, radFits, psuEps, psuPcie, fetchAll, buildDb, search, parseCsv, num, matchText, matchLine, parseLine, looksLikePart, wordsToText };
+  return { gradeAlt, mainGpu, gpuSlots, gpuTag, explainItems, buildVerdict, VERDICT, REC_GUIDE, recGuideOf, fanCount, fanUnits, fanBundles, fanUni, fanSize, caseFanSlots, caseFanPlaces, caseFanLayout, fanModes, fanPosSplit, radInfo, radFanPlan, fanLineCount, FAN_POS, compareRows, partId, specPairsFor, ramCapText, SPEC_KEYS, BIOS_MARK, SHEET_ID, SUMMARY_TAB, PARTS, GPU_CHIP_ORDER, gpuChipRank, pkgSticks, sticksFor, FIELD_META, rankOf, ramCapView, coolerSocketOk, m2Heatsinks, laneClass, chipRank, LANE_ORDER, askSpec, averageScores, checkBuild, psuCalc, caseKeepOf, psuTier, psuWatt, gpuPsuRec, PSU_W, mbForm, isPkg, ramPack, PKG_STICKS, cpuSocket, radFits, psuEps, psuPcie, fetchAll, buildDb, search, parseCsv, num, matchText, matchLine, parseLine, looksLikePart, wordsToText };
 })();
 
 // ===== 화면 =====
@@ -3905,6 +3926,14 @@ const PCC = (() => {
     .fanl { border: 1px solid #e3e7eb; border-radius: var(--r-md); font-size: var(--fs-md); line-height: 1.45; }
     .fanr { display: grid; grid-template-columns: 34px minmax(0,1fr) auto; gap: 8px; align-items: center; padding: 7px 10px; } .fanr + .fanr { border-top: 1px solid #e3e7eb; } .fanr.need { display: block; }
     .fanb { font-size: var(--fs-sm); font-weight: 700; padding: 1px 9px; border-radius: var(--r-pill); white-space: nowrap; } .fanb.in { background: #ddf0ff; color: #0a4f8f; } .fanb.out { background: #fdebd3; color: #8a4600; }
+    .fanseg { margin-bottom: 8px; }
+    .trend { box-sizing: border-box; width: 100%; clear: both; margin: 10px 0 12px; border: 1px solid #d8dee4; border-radius: var(--r-lg); background: #fff; color: #24292f; } .trend[hidden] { display: none; }
+    .trend .tdh { display: flex; justify-content: space-between; align-items: center; gap: 8px; width: 100%; padding: 9px 11px; background: none; border: 0; font: inherit; color: inherit; text-align: left; } .trend button.tdh { cursor: pointer; } .trend .tdo { margin-right: 6px; } .trend .tdo::after { content: ' ·'; font-weight: 400; }
+    .trend .tdok { color: #1a7f37; } .trend .tdup { color: #bc4c00; } .trend .tdc { margin: 0 11px; } .trend .tdnote { padding: 4px 11px 9px; } .trend .tdseg { margin: 0 11px 6px; }
+    .tdwrap { position: relative; } .tdsvg { display: block; touch-action: pan-y; } .tdsvg .tdg { stroke: #e6e9ed; } .tdsvg .tdt { font-size: 11px; fill: #57606a; } .tdsvg .tdl { fill: none; stroke: var(--tc); stroke-width: 2; stroke-linejoin: round; } .tdsvg .tdnow { fill: var(--tc); } .tdsvg .tdlow { fill: #fff; stroke: #0969da; stroke-width: 2; } .tdsvg .tdv { stroke: #8b949e; stroke-dasharray: 3 3; }
+    .tdread { position: absolute; top: -4px; transform: translateX(-50%); background: #24292f; color: #fff; border-radius: 6px; padding: 3px 8px; font-size: 12px; white-space: nowrap; pointer-events: none; }
+    .detail table.prices td.num .samefrom { display: block; white-space: normal; word-break: keep-all; line-height: 1.4; } .detail table.prices td:first-child .samefrom { white-space: nowrap; }   /* 기준 제품 이름이 길어 램 가격표가 화면 밖으로 넘치던 것 */
+    .detail tr.tdrow { cursor: pointer; } .detail tr.tdsel > :first-child { box-shadow: inset 3px 0 0 var(--tc); }
     .waitc .wv { color: #8b949e !important; } .waitc .sec, .waitc .plt { color: #57606a; }
     .waitrow { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; background: #fff; border: 1px dashed #d0d7de; border-radius: var(--r-lg); padding: 11px 13px; margin-top: 8px; font: inherit; cursor: pointer; } .waitrow .hint { flex: 1; } .waitrow:hover { border-color: var(--tc); }
     .evb { border-left: 3px solid #d0d7de; background: #f6f8fa; border-radius: 0 var(--r-md) var(--r-md) 0; padding: 7px 10px; font-size: var(--fs-md); line-height: 1.45; }
@@ -5035,7 +5064,8 @@ const PCC = (() => {
       for (const p of ['전면', '상단', '하단', '측면']) {
         const t = cs ? String((cs.specs.find(([k]) => k === p + ' 라디') || [])[1] || '') : '';
         const ok = !cs || (t && !/^\s*x\s*$/i.test(t) && (!rad.size || PCC.radFits(t, rad.size)));
-        if (ok) opts.push([p, p + ' 라디']); else if (cur === p) opts.push([p, p + ' 라디 (자리 없음)']);
+        if (ok && p === '측면' && cs && PCC.fanModes(cs).length) opts.push([p, '측면 라디 (흡기)'], ['측면 배기', '측면 라디 (배기)']);
+        else if (ok) opts.push([p, p + ' 라디']); else if (cur === p) opts.push([p, p + ' 라디 (자리 없음)']);
       }
     }
     if (cur && !opts.some(o => o[0] === cur)) opts.push([cur, cur]);
@@ -6254,7 +6284,7 @@ const PCC = (() => {
     'CPU': { hide: ['코어/스레드', '소비 전력 / 권장 전원부', 'L3 캐시'],
       ops: { '제조사': EN, '소켓': EN, '코어 수': EGL, '스레드 수': EGL, '소비 전력': GL, '권장 전원부': GL, '최대 클럭': GL, 'CCD당 L3 캐시': EGL } },
     '메인보드': { hide: ['전원부 성능', '방열판', 'M.2 방열판 여부', 'M.2 이지 클립', 'PCIe 슬롯', '팬/RGB 헤더', '전면 USB 헤더', '후면 USB 포트', '레인 공유 여부', '유선랜 속도', 'WIFI, 블루투스', '부가기능', 'M.2'],
-      ops: { '색상': 'has,eq,not', '슬롯 위치': 'has,eq,not', '소켓': EN, '제조사': EN, '칩셋': 'eq,not,ge,le', '규격': 'eq,not,ge,le', 'BTF': 'eq,not', '전원부 총 전류': GL, '모스펫 종류': EGL, '전원부 방열판 등급': EGL, 'PCB': GL, '보조전원': EGL,
+      ops: { '색상': 'has,all,not', '슬롯 위치': 'has,eq,not', '소켓': EN, '제조사': EN, '칩셋': 'eq,not,ge,le', '규격': 'eq,not,ge,le', 'BTF': 'eq,not', '전원부 총 전류': GL, '모스펫 종류': EGL, '전원부 방열판 등급': EGL, 'PCB': GL, '보조전원': EGL,
         '램 슬롯': 'eq', '램 용량': GL, '램 속도': GL, 'SATA': GL, '메인 슬롯': EGL, '레거시 PCI': 'eq', 'PCIE 슬롯 이지 래치': 'eq,has',
         '전면 C타입 헤더 속도': GL, '후면 C타입 최고 속도': GL, '랜 속도': GL, '썬더볼트': EG, '레인 공유 분류': HAN, 'x8/x8 지원': 'eq', '무선랜·블루투스': 'eq',
         '랜 포트 수': EG, 'WIFI 규격': EG, '블루투스 버전': EG, '사운드칩셋': 'has', '사운드 등급': EG, '디버그 표시': EG, '부가기능 태그': HAN },
@@ -6262,7 +6292,7 @@ const PCC = (() => {
     'RAM': { hide: ['클럭-CL', '다이', '방열판과 RGB 유무', '다이 근거'],
       ops: { '방열판 색상': 'has,eq,not', '세대': 'eq', '클럭': EGL, 'CL': EGL, '클럭÷CL': GL, '유통 용량': HAN, '다이 제조사': EN, '다이 종류': HN, '수율': EGL, '방열판': 'eq', 'RGB': 'eq', '램 높이': GL, '이슈 태그': HN, '보증 기간': EG } },
     '그래픽카드': { hide: ['전원 포트', '전원부', '소비 전력(최대 제한 전력)', '쿨링팬', '히트파이프', '베이퍼챔버', '상·중·하급기 여부', '슬롯 수'],
-      ops: { '색상': 'has,eq,not', '출력 포트': 'has,eq,not', '부가기능': 'has,eq,not', '칩셋 제조사': 'eq', '칩셋': 'eq,not,ge,le', 'VRAM 용량': EGL, '제조사': EN, '가로 길이': GL, '세로 길이': GL, '두께': GL, '커넥터 종류': 'eq', '8핀 개수': EGL, '전원부 총 전류': GL,
+      ops: { '색상': 'has,all,not', '출력 포트': 'has,eq,not', '부가기능': 'has,all,not', '칩셋 제조사': 'eq', '칩셋': 'eq,not,ge,le', 'VRAM 용량': EGL, '제조사': EN, '가로 길이': GL, '세로 길이': GL, '두께': GL, '커넥터 종류': 'eq', '8핀 개수': EGL, '전원부 총 전류': GL,
         '기본 전력': GL, '최대 제한 전력': GL, '파워 리밋': GL, '부스트 클럭': GL, '팩토리 오버': GL, '팬 개수': EGL, '후면 팬': 'eq', '팬 크기': GL, '쿨링 방식': 'eq', '히트파이프 개수': GL, '베이퍼챔버 여부': EG, '쿨링 등급': EGL } },
     'SSD': { hide: ['분류', '용량', '디램 스펙', '낸드 안내', '컨트롤러', '낸드 정보'],
       ops: { '인터페이스': EGL, '낸드 종류': 'eq', '디램': 'eq', '용량 급': EGL, '컨트롤러 제조사': HN, '낸드 제조사': HN, '낸드 혼용': 'eq', '양면/단면': 'eq', '디램 종류': EN, 'TB당 디램': GL,
@@ -6273,13 +6303,13 @@ const PCC = (() => {
         'Cybenetics 효율': EG, 'Cybenetics 소음': EG } },
     '케이스': { hide: ['사이즈', '최대 지원 보드 규격', '기본 제공 팬', '전면팬', '상단팬', '후면팬', '하단팬', '측면팬', '전면 라디', '상단 라디', '하단 라디', '측면 라디', '그래픽카드', '그래픽카드 길이 조건', '파워서플라이', '전면 USB', '확장', '부가기능'],
       hideRe: [/^(전면|상단|후면|하단|측면) 1[24]0mm 팬$/],
-      ops: { '색상': 'has,eq,not', '기본 팬 위치': 'has,eq,not', 'PCIe 슬롯': 'has,eq,not', '제조사': EN, '타입': EN, '가로': GL, '깊이': GL, '높이': GL, '부피': GL, '보드 규격 등급': EGL, 'BTF 지원': HN, '기본 팬 개수': EGL, '리버스팬 개수': EGL, '기본 팬 크기': 'eq', '팬 MOLEX 연결': 'eq',
+      ops: { '색상': 'has,all,not', '기본 팬 위치': 'has,all,not', 'PCIe 슬롯': 'has,eq,not', '제조사': EN, '타입': EN, '가로': GL, '깊이': GL, '높이': GL, '부피': GL, '보드 규격 등급': EGL, 'BTF 지원': HN, '기본 팬 개수': EGL, '리버스팬 개수': EGL, '기본 팬 크기': 'eq', '팬 MOLEX 연결': 'eq',
         '120mm 팬 장착 수': GL, '140mm 팬 장착 수': GL, '기타 크기 팬': 'has', '공랭 쿨러 최대 높이': GL, '그래픽카드 최대 길이': GL, '그래픽카드 최대두께': GL, '파워 규격': HN, '파워 최대 길이': GL,
         '전면 C타입 속도': GL, '전면 C타입 수': GL, '전면 A타입 수': GL, '전면 2.0 수': GL, '2.5" 최대': GL, '3.5" 최대': GL, '부가기능 태그': HAN, '주의사항': 'has' },
       opsRe: [[/라디 1[24]0계열$/, EGL], [/라디 최대(두께|길이)$/, GL]] },
-    '시스템팬': { ops: { '크기': GL, '팬 두께': GL, '최대 RPM': GL, '최대 풍량': GL, '풍압': GL, '최대 소음': GL, '베어링': 'has,eq,not', '커넥터': 'has,eq,not', 'LED': 'has,eq,not', '부가기능': 'has,eq,not' } },
+    '시스템팬': { ops: { '크기': GL, '팬 두께': GL, '최대 RPM': GL, '최대 풍량': GL, '풍압': GL, '최대 소음': GL, '베어링': 'has,eq,not', '커넥터': 'has,eq,not', 'LED': 'has,eq,not', '부가기능': 'has,all,not' } },
     'CPU쿨러': { hide: ['분류', '펌프 RPM', '히트파이프', '팬 사양', '수치', '램 높이', '부가기능', '라디 계열'],
-      ops: { '색상': 'has,eq,not', '쿨러 종류': 'eq', '타워': 'eq', '라디 크기': EGL, '히트파이프 개수': GL, '펌프 최대 RPM': GL, '팬 개수': EGL, '팬 크기': EGL, '리버스팬 개수': EG, '쿨러 높이': GL, '수랭 호스': GL,
+      ops: { '색상': 'has,all,not', '쿨러 종류': 'eq', '타워': 'eq', '라디 크기': EGL, '히트파이프 개수': GL, '펌프 최대 RPM': GL, '팬 개수': EGL, '팬 크기': EGL, '리버스팬 개수': EG, '쿨러 높이': GL, '수랭 호스': GL,
         '램 최대 높이': 'ge', '라디 길이': GL, '라디 두께': GL, '팬 두께': GL, '라디+팬 두께': GL, '부가기능 태그': HAN, '주의사항': 'has' } }
   };
   const FILTER_EX = {
@@ -6317,7 +6347,11 @@ const PCC = (() => {
   }
   const specAll = (it, h) => { const s = (it.allSpecs || it.specs).find(([k]) => k === h); return s ? s[1] : ''; };
   const META = h => (PCC.FIELD_META || {})[h] || null;
-  const isMulti = h => h === '레인 공유 분류' || (META(h) && META(h).type === 'tags');
+  // 한 칸에 여러 값이 쉼표로 들어 있는 항목: 값 목록에 하나씩 나오고, 하나씩 비교 (괄호 안의 쉼표는 나누지 않음)
+  const LIST_COLS = ['색상', '부가기능', '타입', '기본 팬 위치', '주의사항', '유통사'];
+  const isMulti = h => LIST_COLS.includes(h) || (META(h) && META(h).type === 'tags');
+  const listOf = v => String(v || '').split(/\s*,\s*(?![^()]*\))/).map(x => x.trim()).filter(Boolean);
+  const oneVal = v => String(v || '').trim().replace(/,\s+/g, ',');   // 하나의 값인데 쉼표가 든 것: 고른 값이 '여러 값'으로 나뉘지 않게 붙여 씀
   function fieldNumber(h, v) {
     const s = String(v || '');
     if (/전원부/.test(h)) { const m = s.match(/(\d+)\s*A\b/); if (m) return Number(m[1]); }
@@ -6347,8 +6381,8 @@ const PCC = (() => {
   function testOne(it, h, op, v0) {
     const f = { h, op, v: v0 };
     {
-      const raw = fieldValue(it, f.h), low = String(raw).toLowerCase();
-      let v = String(f.v).trim();
+      const list = isMulti(f.h), raw = fieldValue(it, f.h), low = (list ? String(raw) : oneVal(raw)).toLowerCase();
+      let v = list ? String(f.v).trim() : oneVal(f.v);
       if (f.h === '보조전원') v = v.replace(/\s*핀\s*/g, '').replace(/\s*\+\s*/g, '+');   // "8핀", "8 + 4핀"도 같은 값으로
       const vl = v.toLowerCase();
       if (f.h === '보조전원' && (f.op === 'ge' || f.op === 'le')) {   // 핀 수 합계로 비교: 12 이상 = 8+4, 8+8
@@ -6372,8 +6406,8 @@ const PCC = (() => {
       if (/라디 1[24]0계열$/.test(f.h) && /^없음$/.test(String(raw).trim()) && (f.op === 'ge' || f.op === 'le')) return f.op === 'le';   // 없음 = 0
       if (f.h === '양면/단면' && f.op === 'eq') return low.replace(/\?$/, '').trim() === vl;   // '양면?'(추정)은 양면으로
       const meta = META(f.h);
-      if (meta && meta.type === 'tags') {   // 쉼표로 나뉜 값 하나하나와 비교
-        const tags = low.split(/\s*,\s*/).filter(Boolean);
+      if (list) {   // 쉼표로 나뉜 값 하나하나와 비교
+        const tags = listOf(low);
         if (f.op === 'has') return tags.some(t => t.includes(vl));
         if (f.op === 'not') return !tags.some(t => t.includes(vl));
         if (f.op === 'eq') return tags.some(t => t === vl || t.replace(/\s*\(.*\)$/, '') === vl);
@@ -6497,7 +6531,7 @@ const PCC = (() => {
           const have = new Set(db.items.filter(it => it.cat === '그래픽카드').map(it => String(fieldValue(it, '칩셋')).trim()));
           vals = [...PCC.GPU_CHIP_ORDER.NVIDIA, ...PCC.GPU_CHIP_ORDER.AMD].filter(x => have.has(x)); return;
         }
-        if (f.h) db.items.forEach(it => { if (it.cat !== state.cat) return; const vs = multi ? String(fieldValue(it, f.h)).split(/\s*,\s*/).map(x => x.replace(/\s*\(.*\)$/, '')) : [String(fieldValue(it, f.h)).trim()]; vs.forEach(v => { if (v && v.length < 40) seen.set(v, (seen.get(v) || 0) + 1); }); });
+        if (f.h) db.items.forEach(it => { if (it.cat !== state.cat) return; const vs = multi ? listOf(fieldValue(it, f.h)).map(x => x.replace(/\s*\(.*\)$/, '')) : [oneVal(fieldValue(it, f.h))]; vs.forEach(v => { if (v && v.length < 40) seen.set(v, (seen.get(v) || 0) + 1); }); });
         vals = [...seen.entries()].sort((a, b) => b[1] - a[1]).slice(0, 30).map(([v]) => v);
       };
       // 포함·모두 포함·같음·제외는 값을 여러 개 고를 수 있음 (체크), 이상·이하는 하나만
@@ -8052,6 +8086,88 @@ const PCC = (() => {
     }
     save(); showToast('부품 상세 스펙 이미지를 저장했습니다.', 1800);
   }
+  // ===== 가격 추이 (부품 상세) =====
+  // 저장소의 history/trend/<분류>.json(가격이 바뀔 때마다 자동 기록)을 그 분류의 상세를 처음 열 때 한 번 받음
+  //   파일: { dates: ['2026-11-22 00:00', …], items: { '제품명|옵션': [[회차 번호, 가격], …] } }, 가격 0 = 그때 판매 가격 없음
+  const TREND_FILE = { 'CPU': 'cpu', '메인보드': 'mainboard', 'RAM': 'ram', '그래픽카드': 'vga', 'SSD': 'ssd', '파워서플라이': 'psu', '케이스': 'case', 'CPU쿨러': 'cooler', '시스템팬': 'fan' };
+  const trends = {}, DAY = 864e5, trendTime = x => new Date(x.replace(' ', 'T') + ':00+09:00').getTime(), kst = t => new Date(t + 324e5), mdOf = t => `${kst(t).getUTCMonth() + 1}/${kst(t).getUTCDate()}`;
+  const loadTrend = cat => { const c = trends[cat]; if (c && (c.job || c.d && Date.now() - c.ts < 36e5 || c.fail && Date.now() - c.fail < 6e4)) return c.job || Promise.resolve();
+    const n = trends[cat] = { d: c && c.d }; return n.job = fetchText(DATA_BASE + 'history/trend/' + TREND_FILE[cat] + '.json?t=' + Math.floor(Date.now() / 18e5)).then(t => { const j = JSON.parse(t); j.time = j.dates.map(trendTime); n.d = j; n.ts = Date.now(); }).catch(() => { n.fail = Date.now(); }).then(() => { n.job = null; }); };
+  // 한 옵션의 추이 → 구간 [시작, 끝, 가격]. 하루 안팎만 튀었다가 돌아온 값과 보통 가격의 40%가 안 되는 값(다른 용량이 잘못 잡힌 것 등)은 뺌, 끝은 화면에 보이는 지금 가격
+  function trendSeries(d, name, opt, now) {
+    const h = d && d.items[name + '|' + (opt || '')]; if (!h || !h.length) return null;
+    const T = d.time, end = Math.max(T[T.length - 1], Math.min(Date.now(), T[T.length - 1] + 2 * DAY));
+    let g = h.map(([i, p], k) => ({ i, n: (k + 1 < h.length ? h[k + 1][0] : T.length) - i, p, a: T[i], b: k + 1 < h.length ? T[h[k + 1][0]] : end, z: k + 1 < h.length ? T[h[k + 1][0] - 1] : end }));   // z = 그 가격을 마지막으로 본 때
+    if (now && g[g.length - 1].p !== now) { const l = g[g.length - 1]; l.b = T[T.length - 1]; l.z = Math.min(l.z, l.b); g.push({ n: 1, p: now, a: l.b, b: end, z: end }); }
+    const w = g.filter(x => x.p).flatMap(x => Array(x.n).fill(x.p)).sort((a, b) => a - b), mid = w[w.length >> 1], all = w.length;
+    g = g.filter((x, k) => !x.p || k === g.length - 1 || x.p > mid * 0.4 || x.n > all / 2);
+    const far = (a, b) => Math.abs(a / b - 1) > 0.12;
+    for (let more = true; more;) { more = false;
+      for (let k = 1; k < g.length - 1; k++) { const x = g[k], a = g[k - 1], b = g[k + 1];
+        if (x.p && a.p && b.p && x.n <= 2 && x.b - x.a < 1.6 * DAY && a.n + b.n > x.n && far(x.p, a.p) && far(x.p, b.p) && (x.p > a.p) === (x.p > b.p)) { a.b = x.b; a.n += x.n; g.splice(k, 1); more = true; break; } } }
+    g.forEach((x, k) => { if (k + 1 < g.length) x.b = g[k + 1].a; });
+    const o = []; g.forEach(x => { const l = o[o.length - 1]; if (l && l.p === x.p) { l.b = x.b; l.n += x.n; l.z = x.z; } else o.push({ ...x }); });
+    while (o.length && !o[0].p) o.shift();
+    return o.length ? o : null;
+  }
+  // 최근 30일 최저: { lo, t(그 가격이었던 마지막 날), days(기록 기간), flat }
+  function trendLow(g) {
+    const end = g[g.length - 1].b, from = Math.max(g[0].a, end - 30 * DAY), r = g.filter(x => x.p && x.b > from), lo = Math.min(...r.map(x => x.p)), l = r.filter(x => x.p === lo).pop();
+    return { lo, t: l.z, days: Math.round((end - from) / DAY), flat: r.every(x => x.p === lo) };
+  }
+  const manWon = v => v >= 1e7 ? Math.round(v / 1e4).toLocaleString('ko-KR') + '만' : v >= 1e5 ? (v / 1e4).toFixed(1) + '만' : Math.round(v).toLocaleString('ko-KR');
+  function trendChart(g, W, H, low) {
+    const S = (t, a, x) => { const n = document.createElementNS('http://www.w3.org/2000/svg', t); Object.entries(a).forEach(([k, v]) => n.setAttribute(k, v)); if (x != null) n.textContent = x; return n; };
+    const v = g.filter(x => x.p).map(x => x.p), t0 = g[0].a, t1 = g[g.length - 1].b; let lo = Math.min(...v), hi = Math.max(...v);
+    if (hi - lo < lo * 0.1) { const m = (lo + hi) / 2; lo = m * 0.95; hi = m * 1.05; }   // 1% 변동이 폭락처럼 보이지 않게 눈금 폭은 최소 10%
+    const L = 52, Rr = 8, top = 10, bot = H - 22, X = t => L + (t - t0) / ((t1 - t0) || 1) * (W - L - Rr), Y = p => top + (hi - p) / ((hi - lo) || 1) * (bot - top), f = x => x.toFixed(1);
+    const svg = S('svg', { width: W, height: H, viewBox: `0 0 ${W} ${H}`, class: 'tdsvg', role: 'img', 'aria-label': '가격 추이 그래프' });
+    [hi, (hi + lo) / 2, lo].forEach(p => svg.append(S('line', { x1: L, x2: W - Rr, y1: f(Y(p)), y2: f(Y(p)), class: 'tdg' }), S('text', { x: L - 6, y: f(Y(p) + 4), class: 'tdt', 'text-anchor': 'end' }, manWon(p))));
+    const nT = W > 420 ? 4 : 3; for (let k = 0; k < nT; k++) { const t = t0 + (t1 - t0) * k / (nT - 1); svg.append(S('text', { x: f(X(t)), y: H - 5, class: 'tdt', 'text-anchor': k === 0 ? 'start' : k === nT - 1 ? 'end' : 'middle' }, mdOf(t))); }
+    let path = '', prev = 0; g.forEach(x => { if (x.p) path += (prev ? `V${f(Y(x.p))}` : `M${f(X(x.a))} ${f(Y(x.p))}`) + `H${f(X(x.b))}`; prev = x.p; });
+    svg.append(S('path', { d: path, class: 'tdl' }));
+    const last = g[g.length - 1]; if (low.t < last.a) svg.append(S('circle', { cx: f(X(low.t)), cy: f(Y(low.lo)), r: 4, class: 'tdlow' }));
+    svg.append(S('circle', { cx: f(X(t1)), cy: f(Y(last.p)), r: 4, class: 'tdnow' }));
+    const vl = S('line', { y1: top, y2: bot, class: 'tdv' }), dot = S('circle', { r: 4, class: 'tdnow' }), hv = S('g', { style: 'display:none' }); hv.append(vl, dot); svg.append(hv);
+    const read = el('div', { class: 'tdread', hidden: true });
+    const at = e => { const b = svg.getBoundingClientRect(), t = Math.min(t1, Math.max(t0, t0 + ((e.clientX - b.left) * W / b.width - L) / (W - L - Rr) * (t1 - t0))), x = g.find(q => t <= q.b) || last;
+      vl.setAttribute('x1', X(t)); vl.setAttribute('x2', X(t)); dot.setAttribute('cx', X(t)); dot.setAttribute('cy', Y(x.p || lo)); dot.style.display = x.p ? '' : 'none'; hv.style.display = '';
+      read.hidden = false; read.textContent = `${mdOf(t)} · ${x.p ? won(x.p) : '판매 가격 없음'}`; read.style.left = Math.min(Math.max(X(t) / W * 100, 24), 82) + '%'; };
+    svg.addEventListener('pointermove', at); svg.addEventListener('pointerdown', at); svg.addEventListener('pointerleave', () => { hv.style.display = 'none'; read.hidden = true; });
+    return el('div', { class: 'tdwrap' }, svg, read);
+  }
+  // 상세의 가격 아래에 넣는 칸. rows: 옵션이 여러 개인 제품의 가격표 줄 [{ opt, price, tr }] — 줄을 누르면 그 옵션의 추이로 바뀜
+  function trendBox(it, rows) {
+    const live = rows.filter(r => r.price > 0); if (!live.length || !TREND_FILE[it.cat]) return null;
+    const want = it.cat === 'RAM' ? capFilter() : '', id = it.cat + '|' + it.name;
+    let cur = (state.trendSel && state.trendSel.id === id && live.find(r => r.opt === state.trendSel.opt)) || live.find(r => want && String(r.opt).replace(/\s/g, '').toUpperCase() === want) || live.reduce((a, b) => b.price < a.price ? b : a);
+    const opened = () => state.trendOpen == null ? isWide() || !isTouch : state.trendOpen;
+    const box = el('div', { class: 'trend' });
+    const draw = () => {
+      const c = trends[it.cat] || {}, g = c.d && trendSeries(c.d, it.name, cur.opt, cur.price);
+      if (live.length > 1) live.forEach(r => r.tr && r.tr.classList.toggle('tdsel', r === cur));
+      box.hidden = !g && !c.job; box.style.minHeight = '';
+      if (!g) { if (c.job) { box.replaceChildren(el('div', { class: 'tdh' }, el('span', { class: 'hint', text: '가격 추이 불러오는 중…' }))); if (opened()) box.style.minHeight = '222px'; } return; }
+      const low = trendLow(g), up = cur.price / low.lo - 1, whole = g.every(x => x.p === g[0].p), name = low.days >= 25 ? '한 달' : `최근 ${Math.max(1, low.days)}일`;
+      const line = el('span', { class: 'tdx' }, live.length > 1 ? el('b', { class: 'tdo', text: cur.opt }) : '');
+      if (low.flat) line.append(`${name} 동안 가격 변동 없음`);
+      else line.append(el('b', { text: name + ' 최저' }), ` ${won(low.lo)} `, up <= 0 ? '· ' : '', up <= 0 ? el('b', { class: 'tdok', text: '지금이 최저' }) : el('span', { class: 'hint', text: `(${mdOf(low.t)})` }), up > 0 ? ' · 지금 ' : '', up > 0 ? el('b', { class: up >= 0.1 ? 'tdup' : '', text: up < 0.01 ? '+1% 미만' : `+${Math.round(up * 100)}%` }) : '');
+      if (whole) { box.replaceChildren(el('div', { class: 'tdh' }, line)); return; }
+      const op = opened(), head = el('button', { type: 'button', class: 'tdh', 'aria-expanded': String(op), title: op ? '그래프 접기' : '가격 추이 그래프 보기', onclick: () => { state.trendOpen = !op; draw(); } }, line, el('span', { class: 'caret', text: op ? '▴' : '▾' }));
+      box.replaceChildren(head); if (!op) return;
+      const t1 = g[g.length - 1].b, span = (t1 - g[0].a) / DAY, per = [[30, '1개월'], [90, '3개월'], [0, '전체']];
+      const days = span > 92 ? (state.trendDays == null ? 90 : state.trendDays) : 0, from = days ? t1 - days * DAY : 0;
+      const part = g.filter(x => x.b > from).map(x => ({ ...x, a: Math.max(x.a, from) })), hold = el('div', { class: 'tdc' });
+      if (span > 92) box.append(el('div', { class: 'seg tdseg' }, per.map(([n, t]) => el('button', { type: 'button', class: days === n ? 'on' : '', text: t, onclick: () => { state.trendDays = n; draw(); } }))));
+      box.append(hold, el('div', { class: 'hint tdnote', text: '하루 두 번 기록한 다나와 최저가 · 잠깐 튄 값은 뺌' }));
+      const H = isWide() || !isTouch ? 160 : 132, paint = () => { const w = Math.floor(hold.clientWidth); if (w > 80 && w !== hold._w) { hold._w = w; hold.replaceChildren(trendChart(part, w, H, low)); } };
+      hold.style.minHeight = H + 'px'; paint(); if (!hold._w) requestAnimationFrame(paint);
+      if (window.ResizeObserver) { if (box._ro) box._ro.disconnect(); (box._ro = new ResizeObserver(paint)).observe(hold); }
+    };
+    if (live.length > 1) live.forEach(r => { if (!r.tr) return; r.tr.classList.add('tdrow'); r.tr.title = '누르면 이 가격의 추이 보기'; r.tr.addEventListener('click', e => { if (e.target.closest('a,button')) return; cur = r; state.trendSel = { id, opt: r.opt }; draw(); }); });
+    const job = loadTrend(it.cat); draw(); if (job && (trends[it.cat] || {}).job) job.then(draw);
+    return box;
+  }
   function renderDetail(it) {
     // 1.1.31: 순서 — 분류·제품명 → 가격 → 점수 → 핵심 버튼(견적에 담기·비교에 담기). 이미지·복사·공유는 오른쪽 위 작은 버튼
     const d = el('div', { class: 'detail' },
@@ -8073,7 +8189,7 @@ const PCC = (() => {
     const mainBtns = state.pwMode ? el('div', { class: 'btnrow dmain' }, pwBtn(it, true)) : el('div', { class: 'btnrow dmain' },
       el('button', { class: 'btn', text: '견적에 담기', onclick: () => addToBuild(it) }),
       state.cmpMode ? cmpBtn(it, true) : el('button', { class: 'btn ghost', text: inPartCmp(it) ? '비교에서 빼기' : '비교에 담기', onclick: e => { togglePartCmp(it); e.target.textContent = inPartCmp(it) ? '비교에서 빼기' : '비교에 담기'; showToast(inPartCmp(it) ? `부품 비교에 담았습니다 (${loadPartCmp().length}개)` : '부품 비교에서 뺐습니다.', 1500); } }));
-    const onePrice = it.cat !== 'RAM' && it.prices.length === 1;
+    const onePrice = it.cat !== 'RAM' && it.prices.length === 1, trRows = [];
     // 1.1.31: '다나와 최저가'를 누르면 다나와로 (링크가 없으면 다나와 검색)
     const dnUrl = /^https:\/\//.test(it.link) ? it.link : 'https://search.danawa.com/dsearch.php?query=' + encodeURIComponent(it.name);
     const dnA = t => el('a', { class: 'dnlink', href: dnUrl, target: '_blank', rel: 'noopener noreferrer', title: '다나와에서 보기', text: t + ' ↗' });
@@ -8095,14 +8211,17 @@ const PCC = (() => {
         if (cv['다이 종류'] === 'M다이') oc.append(el('div', { class: 'hint', text: 'M다이' }));
         for (const m of spec(it, '이슈 태그').matchAll(/([^,]+?)\s*\((\d+)GB 모델만\)/g)) if (Number(m[2]) === gb) oc.append(el('div', { class: 'hint', text: m[1].trim() }));
         oc.append(el('a', { class: 'samefrom', href: 'https://search.danawa.com/dsearch.php?query=' + encodeURIComponent(it.name + ' ' + p.opt), target: '_blank', rel: 'noopener noreferrer', text: '다나와 검색' }));
-        t.append(el('tr', { style: want && want === String(p.opt).replace(/\s/g, '').toUpperCase() ? 'background:rgba(255,200,0,.12)' : null }, oc, pc, sc));
+        const tr = el('tr', { style: want && want === String(p.opt).replace(/\s/g, '').toUpperCase() ? 'background:rgba(255,200,0,.12)' : null }, oc, pc, sc);
+        t.append(tr); trRows.push({ opt: p.opt, price: p.price, tr });
       });
       d.append(t, el('div', { class: 'hint py6', text: PCC.isPkg(it) ? '1세트 기준 가격입니다. (용량 옆 괄호가 세트 구성)' : '1개 기준 가격입니다.' }), PCC.isPkg(it) ? pkgNote() : '');
     } else {
       const t = el('table', { class: 'prices' });
-      it.prices.forEach(p => t.append(el('tr', {}, el('th', { text: p.opt || (it.prices.length === 1 ? '가격' : optLabel(it.cat)) }), el('td', { class: 'num', text: won(p.price) }))));
+      it.prices.forEach(p => { const tr = el('tr', {}, el('th', { text: p.opt || (it.prices.length === 1 ? '가격' : optLabel(it.cat)) }), el('td', { class: 'num', text: won(p.price) })); t.append(tr); trRows.push({ opt: p.opt, price: p.price, tr }); });
       d.append(t);
     }
+    if (onePrice) trRows.push({ opt: it.prices[0].opt, price: it.prices[0].price });
+    { const tb = trendBox(it, trRows); if (tb) d.append(tb); }
     if (it.perf || it.rec) {
       const sbox = el('div', { class: 'scores' },
         el('div', { class: 'score' }, '성능', el('b', { text: it.perf || '-' })), el('div', { class: 'score' }, '추천', el('b', { text: it.rec || '-' })));
@@ -8145,19 +8264,27 @@ const PCC = (() => {
       d.append(wrap); }
     if (it.note) d.append(el('div', { class: 'sec', text: '주의사항' }), el('div', { class: 'note', text: it.note }));
     // 케이스: 권장 팬 배열 (팬 자리가 없는 케이스는 표시 안 함)
-    const fl = it.cat === '케이스' ? PCC.caseFanLayout(it) : null;
-    if (fl) {
-      const box = el('div', { class: 'fanl' });
+    const fanWrap = it.cat === '케이스' && PCC.caseFanLayout(it) ? el('div') : null;
+    const drawFan = () => {
+      const fl = PCC.caseFanLayout(it, state.fanMode), box = el('div', { class: 'fanl' });
+      const NAME = { in: '측면 흡기', out: '측면 라디 배기', mesh: '상단 메쉬' };
+      const seg = fl.modes.length ? el('div', { class: 'seg fanseg' }, fl.modes.map(m => el('button', { type: 'button', class: m === fl.mode ? 'on' : '', text: NAME[m], onclick: () => { state.fanMode = m; drawFan(); } }))) : null;
       fl.list.forEach(x => {
         if (x.aio) { box.append(el('div', { class: 'fanr' }, el('b', { text: x.pos }), el('div', {}, el('div', { text: '기본 제공 수랭 쿨러' }), el('div', { class: 'hint', text: '라디에이터가 달려 있어 팬을 따로 달지 않음' })), el('span'))); return; }
+        if (x.rad) { box.append(el('div', { class: 'fanr' }, el('b', { text: x.pos }), el('div', {}, el('div', { text: `수랭 라디에이터 (최대 ${fl.sideRad}mm)` }), el('div', { class: 'hint', text: '수랭 기본 팬을 그대로 사용' + (x.defs.length ? ', 케이스 기본 팬은 떼고 장착' : '') })), el('span', { class: 'fanb out', text: '배기' }))); return; }
         const cap = Object.entries(x.per).sort((a, b) => b[0] - a[0]).map(([z, n]) => `${z}mm ${n}개`).join(' 또는 ') || x.defs.map(d => `${d.size}mm ${d.n}개`).join(', ');
         const st = fl.state === 'unknown' ? '' : fl.state === 'loose' ? '비어 있음 (동봉 팬을 직접 장착)' : !x.have ? '비어 있음' : `기본 제공 ${x.have}개${x.odd ? ` (${x.blade === '역방향' ? '정방향' : '역방향'} 팬)` : ''}${x.left ? `, ${x.left}자리 비어 있음` : ''}`;
         box.append(el('div', { class: 'fanr' }, el('b', { text: x.pos }), el('div', {}, el('div', { text: `${x.blade} ${cap}` }), st ? el('div', { class: 'hint', text: st }) : null), el('span', { class: 'fanb ' + (x.role === '흡기' ? 'in' : 'out'), text: x.role })));
       });
       const need = fl.state === 'unknown' ? '' : ['역방향', '정방향'].flatMap(b => Object.entries(fl.fill[b] || {}).sort((m, n) => n[0] - m[0]).map(([z, n]) => `${b} ${z}mm ${n}개`)).join(' + ');
       if (need) box.append(el('div', { class: 'fanr need' }, el('div', {}, el('div', { class: 'hint', text: '모두 채우려면' }), el('div', { text: need }))));
-      d.append(el('div', { class: 'sec', text: '권장 팬 배열' }), box, el('div', { class: 'hint py6', text: (fl.own ? '이 케이스의 구조에 맞춘 배열입니다.' : '일반적인 공기 흐름 기준입니다.') + (it.aioPos ? '' : ' 라디에이터를 다는 자리는 라디에이터 팬이 대신합니다.') }));
-    }
+      const note = fl.mode === 'in' ? `상단${it.fanLay.glass ? '을 유리로 쓸 때' : '에 팬을 달 수 없는 케이스'}의 기본 배열입니다. 측면에 라디를 달면 역방향 팬을 안쪽에 더해 샌드위치로 달거나, 수랭 기본 팬을 떼고 역방향 팬으로 바꿔야 팬이 보입니다.`
+        : fl.mode === 'out' ? '측면에 라디를 달면서 수랭 기본 팬을 그대로 쓰는 배열입니다. 흡기는 하단이 맡습니다.'
+        : fl.mode === 'mesh' ? '상단 유리 대신 함께 들어 있는 메쉬 패널을 달 때의 배열입니다. 라디에이터를 다는 자리는 라디에이터 팬이 대신합니다.'
+        : (fl.own ? '이 케이스의 구조에 맞춘 배열입니다.' : '일반적인 공기 흐름 기준입니다.') + (it.aioPos ? '' : ' 라디에이터를 다는 자리는 라디에이터 팬이 대신합니다.');
+      fanWrap.replaceChildren(el('div', { class: 'sec', text: '권장 팬 배열' }), ...(seg ? [seg] : []), box, el('div', { class: 'hint py6', text: note }));
+    };
+    if (fanWrap) { drawFan(); d.append(fanWrap); }
     // 스펙: 견적 공유 '전체 항목'과 같은 정리본 (시트 원래 칸 + 새 정보를 주는 검색용 항목만, 합친 칸은 나눈 항목으로). 검색 조건은 그대로 모든 항목 사용 (1.1.21~)
     const specRows = PCC.specPairsFor(it, {}, true).slice(3);
     if (specRows.length) {
