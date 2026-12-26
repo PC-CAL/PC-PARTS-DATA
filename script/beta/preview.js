@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기 (베타)
 // @namespace    https://github.com/PC-CAL/PC-PARTS-DATA/beta
-// @version      1.5.7.4
+// @version      1.5.7.5
 // @updateURL    https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @downloadURL  https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
@@ -222,6 +222,7 @@ const PCC = (() => {
       strip: Object.fromEntries(Object.entries(DEFAULT_RULES.strip).map(([k, v]) => [k, new RegExp(v)])),
       aliases: DEFAULT_RULES.aliases.map(([a, b]) => [a.toLowerCase(), b]),
       specNotes: null,   // 상세 스펙 항목 안내 { 분류: { 항목: 글 } } (시트 '스펙 안내' 줄 = 각 탭 2행 메모, 12/27)
+      perfGuide: null,   // 성능 점수 기준 { 분류: [{ s: 점수, t: 기준, x: 예시 }] } (시트 '성능 기준' 줄 = '점수 기준' 탭, 12/27)
       topGlass: null,   // 상단 패널로 유리와 메쉬가 함께 들어 있고 보통 유리를 쓰는 케이스 (시트 '상단 유리' 줄, 12/27)
       fanLay: null   // 일반 규칙과 팬 방향이 다른 케이스 { 제품명: { 위치: { blade, role } } } (시트 '팬 배열' 줄, 12/26)
     };
@@ -232,6 +233,7 @@ const PCC = (() => {
       if (!cat || !val) continue;
       if (key === '이름에서 지울 패턴') { try { rules.strip[cat] = new RegExp(val); } catch (e) {} }
       else if (key === '스펙 안내') { const m = val.match(/^(.+?)\s*=>\s*([\s\S]+)$/); if (m) ((rules.specNotes ||= {})[cat] ||= {})[m[1]] = m[2]; }
+      else if (key === '성능 기준') { const m = val.match(/^(.+?)\s*=>\s*(.+?)(?:\s*\|\|\s*(.*))?$/s); if (m) ((rules.perfGuide ||= {})[cat] ||= []).push({ s: m[1], t: m[2], x: m[3] || '' }); }
       else if (key === '상단 유리') (rules.topGlass ||= new Set()).add(norm(val));
       else if (key === '팬 배열') {
         const [n, v] = val.split(/\s*=>\s*/), o = {};
@@ -3977,6 +3979,11 @@ const PCC = (() => {
     .expgrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; } .expgrid .btn { padding: 11px 6px; font-size: var(--fs-lg); font-weight: 600; }
     .recguide div { display: flex; gap: 8px; padding: 2px 0; } .recguide b { flex: none; width: 34px; text-align: right; } .recguide .cur { background: #f6f8fa; font-weight: 600; border-radius: var(--r-xs); }
     .recguide .z { color: #cf222e; }
+    .score .scl { display: inline-flex; align-items: center; justify-content: center; gap: 5px; } .score .ginfo, th .ginfo { position: relative; } .score .ginfo::after { content: ''; position: absolute; inset: -9px; } .ginfo.on { border-color: var(--tc); color: var(--tc); }
+    .recguide.pg b { width: 58px; text-align: center; } .recguide.pg > div { padding: 4px 6px; line-height: 1.5; } .recguide.pg span { word-break: keep-all; overflow-wrap: anywhere; } .recguide.pg i { font-style: normal; font-weight: 400; color: #6b7280; }
+    .recguide.pg .pgh { display: block; border-bottom: 1px solid #e5e7eb; margin-bottom: 4px; padding-bottom: 6px; } .recguide.pg .pgh b { width: auto; display: block; text-align: left; } .recguide.pg .pgh span, .recguide.pg .pga span { color: #57606a; }
+    .recguide.pg .cur { background: var(--tc-b3); } .recguide.pg .pga { border-top: 1px solid #e5e7eb; margin-top: 4px; padding-top: 6px; }
+    .pgr > td .recguide { position: sticky; left: 0; margin: 2px 0; max-width: min(640px, calc(100vw - 48px)); white-space: normal; text-align: left; }
     .pev { margin: 3px 0 2px; font-size: var(--fs-sm); line-height: 1.5; } .pevl b { font-weight: 600; } .pevl.plus b { color: #1a7f37; } .pevl.minus b { color: #cf222e; } .pevl.iss { color: #7d5600; } .pevl .hasd { border-bottom: 1px dotted #b0b7bf; cursor: pointer; } .pevl .hasd:hover, .pevl .hasd.on { background: #eef1f4; border-radius: var(--r-xs); }
     .pevpop { margin: 2px 0 4px 14px; padding: 5px 9px; background: #f6f8fa; border: 1px solid #d0d7de; border-radius: var(--r-sm); font-size: var(--fs-sm); color: #3d444d; line-height: 1.5; } .pevpop b { color: #1f2328; }
     .lowrec { font-size: var(--fs-sm); color: #9a6700; margin: 2px 0; line-height: 1.45; } .lowrec.z { color: #cf222e; font-weight: 600; }
@@ -7038,7 +7045,7 @@ const PCC = (() => {
       const boxes = items.map(it => picBox(it, () => chk())); tr.append(...boxes.map(b => el('td', {}, b))); chk(); t.append(tr);
     }
     for (const r of PCC.compareRows(items, onlyDiff))   // 비교표 내용은 core.js 공용 (공유 페이지와 같음)
-      t.append(el('tr', { class: r.differ ? 'drow' : '' }, r.label === '추천 점수' ? el('th', {}, r.label + ' ', recInfoBtn(new Set(items.map(it => PCC.recGuideOf(it.rec))))) : el('th', { text: r.label }), ...r.txt.map((v, i) => r.parts ? el('td', { class: ['plist', r.label === '가점 요소' ? 'pl-plus' : 'pl-minus', r.parts[i].length ? '' : 'iss-none'].filter(Boolean).join(' ') }, ...(r.parts[i].length ? r.parts[i].flatMap((x, j) => [j ? ', ' : '', el('span', { class: x.u ? 'uq' : 'cm', text: x.t })]) : [r.txt[i]])) : el('td', { class: [r.best.has(i) ? 'best' : ''].filter(Boolean).join(' '), style: slotStyle(r.label) }, ...cmpCell(r.label, v, r.seg && r.seg[i])))));   // 1.1.31: 이슈 '없음'은 옅게, 있으면 빨강
+      t.append(el('tr', { class: r.differ ? 'drow' : '' }, r.label === '추천 점수' ? el('th', {}, r.label + ' ', recInfoBtn(new Set(items.map(it => PCC.recGuideOf(it.rec))))) : r.label === '성능 점수' && perfGuideOf(items[0].cat) ? el('th', {}, r.label + ' ', infoBtn('성능 점수 기준 보기', b => { const tr = b.closest('tr'), nx = tr.nextElementSibling; if (nx && nx.classList.contains('pgr')) { nx.remove(); b.classList.remove('on'); } else { b.classList.add('on'); tr.after(el('tr', { class: 'pgr' }, el('td', { colspan: items.length + 1 }, perfGuideBox(items)))); } })) : el('th', { text: r.label }), ...r.txt.map((v, i) => r.parts ? el('td', { class: ['plist', r.label === '가점 요소' ? 'pl-plus' : 'pl-minus', r.parts[i].length ? '' : 'iss-none'].filter(Boolean).join(' ') }, ...(r.parts[i].length ? r.parts[i].flatMap((x, j) => [j ? ', ' : '', el('span', { class: x.u ? 'uq' : 'cm', text: x.t })]) : [r.txt[i]])) : el('td', { class: [r.best.has(i) ? 'best' : ''].filter(Boolean).join(' '), style: slotStyle(r.label) }, ...cmpCell(r.label, v, r.seg && r.seg[i])))));   // 1.1.31: 이슈 '없음'은 옅게, 있으면 빨강
     return t;
   }
   // 1.2.0: 파워 계산 '부품 바로 담기'·부품 비교 검색창을 부품 검색 탭과 같은 모양으로 (돋보기·지우기 × + 5×2 분류 칸)
@@ -7827,6 +7834,35 @@ const PCC = (() => {
       el('div', { class: 'sgrid2' }, tile('평균 성능', avg.perf), tile('평균 추천', avg.rec)), vbox);   // 1.2.2: '케이스를 뺀 부품의 평균 점수' 안내 줄은 뺌 (다 아는 내용)
   }
   // 1.2.0: 추천 점수 기준표 — ⓘ를 누르면 바로 아래에 펼침(터치 화면 포함), 견적에 쓰인 점수 단계는 진하게
+  // 12/27: 성능 점수 기준표 — 추천과 달리 분류마다 기준이 달라 그 부품의 표만 보여 주고, 이 제품이 해당하는 줄을 진하게
+  const perfGuideOf = cat => ((db.rules || {}).perfGuide || {})[cat] || null;
+  function perfRowIdx(it, rows) {
+    const v = parseFloat(it.perf); if (isNaN(v)) return -1;
+    const at = f => rows.findIndex(f);
+    if (it.cat === '파워서플라이') {   // 80PLUS 가산이 붙어 점수만으로는 줄을 고를 수 없음 → 용량으로
+      const w = PCC.psuWatt(it);
+      if (w) return at(r => r.s === (v === 0 ? '0' : v >= 10 ? '10' : w >= 1000 ? '9' : w >= 850 ? '8' : w >= 800 ? '7' : w >= 700 ? '6' : w >= 600 ? '4' : '2~3'));
+    }
+    if (it.cat === 'CPU쿨러') {   // 종류끼리 점수가 겹쳐서 종류·크기로
+      const k = spec(it, '쿨러 종류') + ' ' + spec(it, '타워') + ' ' + spec(it, '분류'), rd = PCC.radInfo(it), z = rd && rd.size;
+      const i = z ? at(r => r.t.includes('수랭') && r.t.includes(z + 'mm')) : at(r => /듀얼/.test(k) ? r.t.includes('듀얼타워') : /싱글/.test(k) ? r.t.includes('싱글타워') : false);
+      if (i >= 0) return i;
+    }
+    let best = -1, bd = 9;
+    rows.forEach((r, i) => {
+      const n = (r.s.match(/[\d.]+/g) || []).map(Number); if (!n.length) return;
+      const lo = /미만/.test(r.s) ? 0 : n[0], hi = /이상/.test(r.s) ? 10 : n.length > 1 ? n[1] : /미만/.test(r.s) ? n[0] - 0.01 : n[0], d = v < lo ? lo - v : v > hi ? v - hi : 0;
+      if (d < bd - 1e-9) { bd = d; best = i; }
+    });
+    return best;
+  }
+  function perfGuideBox(items) {
+    const g = perfGuideOf(items[0].cat) || [], rows = g.filter(r => /^[\d.]/.test(r.s)), intro = g.find(r => r.s === '기준'), adj = g.find(r => r.s === '가감'), cur = new Set(items.map(it => perfRowIdx(it, rows)));
+    return el('div', { class: 'recguide pg' }, el('div', { class: 'pgh' }, el('b', { text: items[0].cat + ' 성능 점수 기준' }), intro ? el('span', { text: intro.t }) : null),
+      ...rows.map((r, i) => el('div', { class: cur.has(i) ? 'cur' : '' }, el('b', { text: r.s }), el('span', {}, r.t, r.x ? el('i', { text: ' ' + r.x }) : null))),
+      adj ? el('div', { class: 'pga' }, el('b', { text: '가감' }), el('span', { text: adj.t })) : null);
+  }
+  const infoBtn = (title, onclick) => el('button', { type: 'button', class: 'ginfo', text: 'i', title, 'aria-label': title, onclick: e => { e.stopPropagation(); onclick(e.currentTarget); } });
   function recInfoBtn(used) {
     const b = el('button', { class: 'ginfo', text: 'i', title: '추천 점수 기준 보기' });
     b.addEventListener('click', e => {
@@ -8243,10 +8279,13 @@ const PCC = (() => {
     { const tb = trendBox(it, trRows); if (tb) d.append(tb); }
     if (it.perf || it.rec) {
       const sbox = el('div', { class: 'scores' },
-        el('div', { class: 'score' }, '성능', el('b', { text: it.perf || '-' })), el('div', { class: 'score' }, '추천', el('b', { text: it.rec || '-' })));
+        el('div', { class: 'score' }, el('span', { class: 'scl' }, '성능', it.perf && perfGuideOf(it.cat) ? infoBtn('성능 점수 기준 보기', b => showG('perf', b)) : null), el('b', { text: it.perf || '-' })),
+        el('div', { class: 'score' }, el('span', { class: 'scl' }, '추천', it.cat !== '케이스' && it.rec ? infoBtn('추천 점수 기준 보기', b => showG('rec', b)) : null), el('b', { text: it.rec || '-' })));
+      // 12/27: 기준표는 점수 칸 아래 전체 폭에 하나씩 (성능·추천 어느 쪽 i든 같은 자리)
+      const gw = el('div'); let gOn = '';
+      const showG = (k, b) => { gOn = gOn === k ? '' : k; sbox.querySelectorAll('.ginfo').forEach(x => x.classList.toggle('on', x === b && !!gOn)); gw.replaceChildren(...(gOn ? [gOn === 'perf' ? perfGuideBox([it]) : recGuideBox(new Set([PCC.recGuideOf(it.rec)]))] : [])); };
       const sec = el('div', { class: 'sec dhead', style: 'display:flex;align-items:center;gap:6px;flex-wrap:wrap' }, el('span', { text: '점수 (10점 만점)' }));
-      if (it.cat !== '케이스' && it.rec) sec.append(recInfoBtn(new Set([PCC.recGuideOf(it.rec)])));   // 1.2.0: 추천 점수 기준 ⓘ
-      d.append(sec, sbox);
+      d.append(sec, sbox, gw);
       const w = lowRecWarn(it); if (w) d.append(w);
     }
     d.append(mainBtns);
