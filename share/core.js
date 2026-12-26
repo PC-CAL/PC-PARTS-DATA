@@ -212,9 +212,9 @@ const PCC = (() => {
           if (!it.prices.length) it.prices = [{ opt: '', price: null }];
         } else it.prices = priceFor(it, price, rules, strip);
         if (part.cat === 'RAM') it.kits = kits[strip('RAM', name)] || null;
-        it.search = (it.alias + ' ' + it.name).toLowerCase();
+        it.search = atxJoin((it.alias + ' ' + it.name).toLowerCase());
         it.search += ' ' + toEnglish(it.name.toLowerCase());   // 라이젠7 → ryzen7 처럼 영문 표기로도 찾기
-        it.nameToks = it.name.toLowerCase().replace(/[()\[\]]/g, ' ').split(/\s+/).filter(t => t.length > 1 && t !== '패키지');   // 패키지는 판매 페이지에 잘 안 적혀서 일치율에서 뺌
+        it.nameToks = atxJoin(it.name.toLowerCase()).replace(/[()\[\]]/g, ' ').split(/\s+/).filter(t => t.length > 1 && t !== '패키지');   // 패키지는 판매 페이지에 잘 안 적혀서 일치율에서 뺌
         items.push(it);
       }
     }
@@ -408,11 +408,13 @@ const PCC = (() => {
   ];
   const NOISE = /(?<![가-힣A-Za-z])(국내\s*정품|정품|멀티팩|벌크|국내|정발|병행|박스|tray|bulk|box|신품|새제품|무상|as|기본|포함|장착|업그레이드)(?![가-힣A-Za-z])/gi;
   const LABEL = /^\s*(시스템\s*(?:팬|쿨러)|케이스\s*팬|쿨링\s*팬|(cpu\s*)?쿨러|cpu\s*cooler|cooler|cpu|프로세서|메인\s*보드|마더\s*보드|m\/b|mainboard|motherboard|ram|램|메모리|memory|그래픽\s*카드|vga|gpu|ssd|저장\s*장치|storage|하드|파워(\s*서플라이)?|power|psu|케이스|case|os|운영\s*체제)(?![a-z0-9가-힣])(?!\s*(master|마스터))\s*(\[[^\]]*\])?\s*[:：\-=]?\s*/i;
+  // 파워 규격은 'ATX 3.1'·'ATX3.1' 두 가지로 적혀서 한 단어로 맞춤 (시트 이름도 섞여 있음)
+  function atxJoin(t) { return t.replace(/\batx\s+(?=[23]\.\d)/g, 'atx'); }
   // OCR이 헷갈리는 비슷한 모양 글자를 같은 글자로 취급
   const SHAPE = { 'o': '0', 'd': '0', 'q': '0', 'i': '1', 'l': '1', '|': '1', 't': '1', '!': '1', 'b': '8', 'r': '8', 's': '5', 'g': '6', 'z': '2' };
   const shape = s => String(s).toLowerCase().replace(/[odqilt|!brsgz]/g, ch => SHAPE[ch]);
   const tokenize = s => {
-    const base = String(s).toLowerCase().replace(/[()\[\]{}|,·•★☆▶►※]/g, ' ').split(/\s+/).filter(t => t && t.length > 0);
+    const base = atxJoin(String(s).toLowerCase()).replace(/[()\[\]{}|,·•★☆▶►※]/g, ' ').split(/\s+/).filter(t => t && t.length > 0);
     const extra = [];
     for (const t of base) {
       if (t.includes('-')) for (const p of t.split('-')) if (p.length >= 3) extra.push(p);   // PC5-5600 → 5600
@@ -563,7 +565,8 @@ const PCC = (() => {
   const brandIn = (it, line) => { const l = String(line || '').toLowerCase().replace(/\s+/g, ''), e = (toEnglish(String(line || '').toLowerCase()) || '').replace(/\s+/g, ''); return (it.brandKeys || []).some(b => b && (l.includes(b) || (e && e.includes(b)))); };
   function matchLine(db, line) {
     // 1.2.0: 칩셋 등급이 다음 단어와 붙은 표기 'RTX 5060 TiGAMING DUO' → '5060 Ti GAMING DUO'
-    line = String(line || '').replace(/(\d{4}\s?)(Ti|XTX|XT|GRE|SUPER)(?=[A-Za-z가-힣]{2})/g, '$1$2 ');
+    line = String(line || '').replace(/(\d{4}\s?)(Ti|XTX|XT|GRE|SUPER)(?=[A-Za-z가-힣]{2})/g, '$1$2 ')
+      .replace(/(?:(MWE)\s*)?(GOLD|BRONZE)(\d{3,4})\s*(V\d)?\s*(?=ATX\s?\d)/gi, (m, a, b, c, d) => [a, b, c, d].filter(Boolean).join(' ') + ' ').replace(/(ATX\s?[23]\.\d)(?=80\s?PLUS)/gi, '$1 ');   // 1.5.3: 'MWEGOLD750V3ATX3.180PLUS'
     const p = parseLine(expandShort(line));
     if (!p.text || p.text.length < 2) return null;
     const toks = tokenize(p.text), stoks = toks.map(shape);
@@ -605,6 +608,11 @@ const PCC = (() => {
       const has = (it, t, i) => hasTok(it, t) || (stoks[i].length >= 3 && (it.shape || (it.shape = shape(it.search))).includes(stoks[i])) || (/^\d{3,4}w$/.test(t) && new RegExp('[a-z]' + t.slice(0, -1) + '(?!\\d)').test(it.search));   // PN850M의 850 = 850W
       const dis = toks.map((t, i) => i).filter(i => cands.some(x => isDistinct(x.it.cat, toks[i]) && has(x.it, toks[i], i)));
       cands.forEach(x => { if (dis.some(i => isDistinct(x.it.cat, toks[i]) && !has(x.it, toks[i], i))) x.s -= 0.2; });
+    }
+    {   // 1.5.3: CPU 모델 번호가 이름에 그대로 있는 제품이 있으면, 뒤에 글자가 더 붙은 제품은 감점 (250K Plus가 더 싼 250KF Plus로 잡히던 것)
+      const ws = it => it.words || (it.words = new Set(tokenize(it.search))), num = toks.filter(t => /^(2\d{2}|\d{4,5})[a-z0-9]{0,5}$/.test(t));
+      const ex = num.filter(t => cands.some(x => x.it.cat === 'CPU' && ws(x.it).has(t)));
+      if (ex.length) cands.forEach(x => { if (x.it.cat === 'CPU' && ex.some(t => !ws(x.it).has(t) && x.it.search.includes(t))) x.s -= 0.2; });
     }
     // 1.2.0: 그래픽카드 칩셋 등급(Ti·SUPER·XT·XTX·GRE)이 원문에 없는데 후보에만 있으면 감점 (RTX 5060 게이밍 트리오 → 5060 Ti 방지)
     { const lt = new Set(tokenize(p.line)); const lsq = String(p.line || '').toLowerCase().replace(/\s+/g, '');
