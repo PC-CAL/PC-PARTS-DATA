@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기
 // @namespace    https://docs.google.com/spreadsheets/d/1BzS5KSx11k-oaLxc37x33lahjWviZfCqObnbBw54D0I
-// @version      1.5.5
+// @version      1.5.6
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
 // @license      MIT
 // @match        *://*/*
@@ -3272,6 +3272,7 @@ const PCC = (() => {
   const NOTES_SHEET_URL = 'https://docs.google.com/spreadsheets/d/' + PCC.SHEET_ID + '/htmlview?gid=1908038046';   // 보기 전용 (편집 권한 요청 버튼 안 뜸)
   // 스크립트 패치노트: 1.0 배포부터 기록 (판올림할 때 맨 위에 ['버전', '추가|수정|삭제', '내용'] 추가)
   const SCRIPT_NOTES = [
+    ['1.5.6', '수정', "부품 검색 '+ 조건 추가'의 조건 검색칸에 한글을 입력하면 자음·모음이 따로 떨어지던 문제"],
     ['1.5.5', '추가', "SSD 상세와 부품 비교의 용량에 실제 용량을 괄호로 표시: 1TB (1000GB), 1TB (1024GB). 가격과 동급 최저가는 지금처럼 같은 1TB로 계산"],
     ['1.5.4', '추가', "SSD 가격 기준 '동급 최저가': 램의 동일스펙 최저가처럼, 같은 급이거나 더 좋은 SSD 중 가장 싼 가격으로 계산(기본값). 제품은 그대로 두고 가격만 바뀌며, '제품 최저가'로 바꿀 수 있음. 동급 기준은 가격 기준 옆 ⓘ에서 확인"],
     ['1.5.4', '추가', "부품 비교: 숫자가 아닌 스펙도 우열이 분명하면 더 좋은 쪽을 초록으로 표시. 한 칸에 여러 값이 있으면 더 좋은 부분만 표시"],
@@ -6521,7 +6522,8 @@ const PCC = (() => {
     let search = null;
     if (big) {
       search = el('input', { type: 'search', class: 'fpq', placeholder: '조건 검색 (예: ' + ({ CPU: '코어, 클럭, 내장 그래픽', 메인보드: '전원부, M.2, 팬 헤더', RAM: '클럭, CL, 높이', 그래픽카드: '길이, 두께, 보조전원', SSD: '디램, 낸드, 읽기', 파워서플라이: '용량, 모듈러, 12V-2x6', 케이스: '그래픽카드 길이, 라디, 팬', CPU쿨러: '높이, 라디, 팬', 시스템팬: '크기, 풍량, 소음' }[state.cat] || '이름, 크기, 개수').split(',')[0] + ')', value: state.fQ || '' });   // 12/24: 분류별 예시 (한 단어만 — 좁은 폰에서 잘리지 않게)
-      search.addEventListener('input', () => { state.fQ = search.value; const pos = search.selectionStart; render(); const n = root.querySelector('.fpq'); if (n) { n.focus(); try { n.setSelectionRange(pos, pos); } catch (e) {} } });
+      // 1.5.6: 입력칸을 새로 만들면 한글 조합이 끊겨 자모가 분리됨 → 입력칸은 두고 아래 조건 목록만 바꿈
+      search.addEventListener('input', () => { state.fQ = search.value; const head = search.parentNode, fresh = filterPopover(cols).firstChild; while (pop.lastChild !== head) pop.lastChild.remove(); pop.append(...[...fresh.children].slice(1)); });
       pop.append(el('div', { class: 'fpqw' }, search));
     }
     const groups = (FGROUPS[state.cat] || []).map(([g, list]) => [g, list]);
