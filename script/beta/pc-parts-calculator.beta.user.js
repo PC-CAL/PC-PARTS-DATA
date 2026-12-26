@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기 (베타)
 // @namespace    https://github.com/PC-CAL/PC-PARTS-DATA/beta
-// @version      1.5.2.4
+// @version      1.5.2.5
 // @updateURL    https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @downloadURL  https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
@@ -326,6 +326,7 @@ const PCC = (() => {
       }
     }
     blackRamPass(items);
+    ramFromPass(items);
     markBrandReq(items);   // 1.1.30: 제조사 필수 확인 표시
     deriveAll(items);   // 스펙 통합: 검색용 항목 추가
     // 번들: 동봉 부품을 가상 부품(가격 0)으로 만들어 본 부품을 담으면 같이 담김
@@ -399,6 +400,18 @@ const PCC = (() => {
   const ramDie = d => /하이닉스/.test(d) ? '하이닉스' : /^\s*삼성/.test(d) ? '삼성' : /^\s*마이크론/.test(d) ? '마이크론' : '랜덤';
   const asOk = w => /라이프타임|5년/.test(String(w || ''));
   const isBlackRam = it => it.cat === 'RAM' && String(spec(it, '방열판과 RGB 유무')).trim() === '없음';
+  // 12/26: 튜닝램 동일스펙 최저가는 시트 표에 가격만 있어, 세대·클럭·CL·패키지·용량과 가격이 같은 제품을 찾아 이름을 붙임 (없으면 시트에 없는 다나와 매물)
+  function ramFromPass(items) {
+    const ddrOf = it => (it.name.match(/DDR\d-\d+/) || [])[0] || (/DDR\d/.test(it.name) && /PC\d-\d+/.test(it.name) ? it.name.match(/DDR\d/)[0] + '-' + it.name.match(/PC\d-(\d+)/)[1] : '');
+    const keyOfRam = it => `${ddrOf(it)}|${(it.name.match(/CL(\d+)/) || [])[1] || ''}|${/패키지/.test(it.name)}`, m = new Map();
+    const rams = items.filter(x => x.cat === 'RAM');
+    for (const it of rams) for (const p of it.prices) if (p.price != null) { const k = `${keyOfRam(it)}|${p.opt}|${p.price}`; if (!m.has(k)) m.set(k, []); m.get(k).push(it); }
+    for (const it of rams) for (const p of it.prices) {
+      if (p.sameSpec == null || p.sameFrom) continue;
+      const l = m.get(`${keyOfRam(it)}|${p.opt}|${p.sameSpec}`) || [], f = l.includes(it) ? it : l[0];
+      p.sameFrom = f ? { name: f.name, link: f.link, more: l.length - 1 } : { name: '시트에 없는 다나와 판매 제품', link: '' };
+    }
+  }
   function blackRamPass(items) {
     const black = items.filter(isBlackRam);
     const groups = new Map();
@@ -3047,7 +3060,8 @@ const PCC = (() => {
     }
     gaCache.set(it, g); return g;
   }
-  function gradeAlt(items, it, opt, price) {
+  //   any: 튀지 않았어도 더 싼 동급이 있으면 돌려줌 (hot: 튄 것인지)
+  function gradeAlt(items, it, opt, price, any) {
     if (!it || !(price > 0) || (it.cat !== 'SSD' && it.cat !== '그래픽카드')) return null;
     const ssd = it.cat === 'SSD', a = gaInfo(it), out = [];
     if (ssd ? !a.cap : !a.chip) return null;
@@ -3062,7 +3076,9 @@ const PCC = (() => {
     }
     out.sort((m, n) => m.price - n.price);
     const r = out[ssd ? 0 : 1];
-    return r && price >= r.price * (ssd ? 1.5 : 1.3) && price - r.price >= GA_MIN ? r : null;
+    if (!r) return null;
+    r.hot = price >= r.price * (ssd ? 1.5 : 1.3) && price - r.price >= GA_MIN;
+    return r.hot || any ? r : null;
   }
   return { gradeAlt, mainGpu, gpuSlots, gpuTag, explainItems, buildVerdict, VERDICT, REC_GUIDE, recGuideOf, fanCount, fanUnits, fanBundles, fanUni, fanSize, caseFanSlots, caseFanPlaces, fanPosSplit, radInfo, radFanPlan, fanLineCount, FAN_POS, compareRows, partId, specPairsFor, ramCapText, SPEC_KEYS, BIOS_MARK, SHEET_ID, SUMMARY_TAB, PARTS, GPU_CHIP_ORDER, gpuChipRank, pkgSticks, sticksFor, FIELD_META, rankOf, ramCapView, coolerSocketOk, m2Heatsinks, laneClass, chipRank, LANE_ORDER, askSpec, averageScores, checkBuild, psuCalc, caseKeepOf, psuTier, psuWatt, gpuPsuRec, PSU_W, mbForm, isPkg, ramPack, PKG_STICKS, cpuSocket, radFits, psuEps, psuPcie, fetchAll, buildDb, search, parseCsv, num, matchText, matchLine, parseLine, looksLikePart, wordsToText };
 })();
@@ -4231,13 +4247,16 @@ const PCC = (() => {
   }
   // 12/26: 값이 크게 튄 SSD·그래픽카드의 비교 기준 제품 (없으면 null). 가격 자료가 바뀌면 새로 계산
   const altCache = new WeakMap();
-  const altOf = (it, p) => { if (!it || !p || !p.price || (it.cat !== 'SSD' && it.cat !== '그래픽카드')) return null; if (!altCache.has(p)) altCache.set(p, PCC.gradeAlt(db.items, it, p.opt || '', p.price)); return altCache.get(p); };
+  const altOf = (it, p) => { if (!it || !p || !p.price || (it.cat !== 'SSD' && it.cat !== '그래픽카드')) return null; if (!altCache.has(p)) altCache.set(p, PCC.gradeAlt(db.items, it, p.opt || '', p.price, it.cat === 'SSD')); return altCache.get(p); };
+  // 직접 고른 기준(altMode)이 먼저, 안 골랐으면 값이 튄 SSD만 동급 최저가 (1.5.2.4에서 고른 'product'도 존중)
+  const altSame = (row, a) => { const m = row.altMode || (row.ramMode === 'product' ? 'product' : ''); return m ? m === 'same' : !!a.hot; };
+  const altShow = a => a.on || a.hot;   // 노란 안내를 띄울 때: 동급 가격을 쓰고 있거나 값이 튄 제품
   // 견적 한 줄의 동급 정보: SSD는 '동급 최저가'가 기본(row.ramMode가 'product'가 아니면), 제품은 그대로 두고 가격만 불러옴. 그래픽카드는 안내만(on: false)
   function rowAlt(row) {
     const it = byKey.get(row.key); if (!it || row.custom != null) return null;
     const p = row.opt ? it.prices.find(x => x.opt === row.opt) : it.prices[0], a = altOf(it, p); if (!a) return null;
     const n = row.count || 1;
-    return { ssd: it.cat === 'SSD', on: it.cat === 'SSD' && row.ramMode !== 'product', it: a.it, name: a.it.name, unit: a.price, price: a.price * n, own: p.price * n, n, pct: Math.round((p.price / a.price - 1) * 100) };
+    return { ssd: it.cat === 'SSD', on: it.cat === 'SSD' && altSame(row, a), hot: !!a.hot, it: a.it, name: a.it.name, unit: a.price, price: a.price * n, own: p.price * n, n, pct: Math.round((p.price / a.price - 1) * 100) };
   }
   const altTag = row => { const a = rowAlt(row); return a && a.on ? ' (동급 최저가 기준)' : ''; };
   // 안내 글: 화면·이미지·글 복사·링크 공유에서 같은 문장
@@ -4247,7 +4266,7 @@ const PCC = (() => {
   const altWarn = (h, t, extra) => el('div', { class: 'altnote' }, el('i', { class: 'wi' }, '!'), el('div', {}, el('b', { text: h }), t ? el('div', { text: t }) : null, extra || null));
   // 합계 옆 안내: 반대 기준으로 계산하면 총합·할인율이 얼마인지
   function altTotal(rows, total, sale, real) {
-    const L = rows.map(rowAlt).filter(a => a && a.ssd); if (!L.length) return null;
+    const L = rows.map(rowAlt).filter(a => a && a.ssd && altShow(a)); if (!L.length) return null;
     const on = L.filter(a => a.on), use = on.length ? on : L, t2 = total + use.reduce((s, a) => s + (a.on ? a.own - a.price : a.price - a.own), 0);
     const pc = sale && t2 > 0 ? (t2 - real) / t2 * 100 : null, tail = pc == null ? '' : pc >= 0 ? `, 할인율은 ${pc.toFixed(1)}%` : `, 총합보다 ${Math.abs(pc).toFixed(1)}% 비쌈`;
     return on.length ? { h: `SSD ${on.length > 1 ? on.length + '종은' : '가격은'} 동급 최저가 기준입니다`, t: `실제 제품 최저가로 계산하면 총합은 ${won(t2)}${tail}입니다.`.replace('비쌈입니다', '비쌉니다') }
@@ -4269,9 +4288,11 @@ const PCC = (() => {
   const ramQty = r => (r.count || 1) > 1 ? (PCC.isPkg(byKey.get(r.key)) ? ` × ${r.count}세트` : ' × ' + r.count) : '';
   const rowQty = r => ['RAM', '그래픽카드', '시스템팬', 'SSD'].includes(r.cat) ? ramQty(r) : '';   // 1.1.30: 견적 비교에 그래픽카드·시스템팬 개수도
   // 흑금치 동일스펙 최저가의 기준 제품 (다나와 링크)
-  function sameFromEl(p) {
+  function sameFromEl(p, own) {
     const f = p && p.sameFrom; if (!f) return null;
-    const txt = f.sub ? `AS 정상 제품이 더 저렴 → ${f.name}` : (f.shortAs ? `동일스펙 최저가 (AS ${f.warranty}): ${f.name}` : `동일스펙 최저가: ${f.name}`);   // 12/24: 무슨 최저가인지 바로 읽히게
+    // 12/26: 튜닝램도 제품 이름이 나오고, 담은 제품 자신이 최저가면 그렇게 적음
+    const nm = own && f.name === own.name ? '이 제품' : f.name + (f.more ? ` 외 ${f.more}개` : ''), mine = own && f.name !== own.name && p.price != null && p.price !== p.sameSpec ? ` (이 제품은 1${PCC.isPkg(own) ? '세트' : '개'} ${won(p.price)})` : '';
+    const txt = (f.sub ? `AS 정상 제품이 더 저렴 → ${nm}` : f.shortAs ? `동일스펙 최저가 (AS ${f.warranty}): ${nm}` : `동일스펙 최저가: ${nm}`) + mine;   // 12/24: 무슨 최저가인지 바로 읽히게
     return /^https?:/.test(f.link || '') ? el('a', { class: 'samefrom' + (f.sub ? ' sub' : ''), href: f.link, target: '_blank', rel: 'noopener', text: txt }) : el('span', { class: 'samefrom' + (f.sub ? ' sub' : ''), text: txt });
   }
   const PKG_NOTE = '2개 묶음으로 파는 튜닝램(패키지)은 전체 용량(예: 32GB)으로 고르고, 개수는 1세트로 두세요.';
@@ -4391,7 +4412,7 @@ const PCC = (() => {
     for (const r of build.rows) {
       const o = prev.find(x => x.line && x.line === r.line);
       if (!o) continue;
-      Object.assign(r, { key: o.key, cat: o.cat, opt: o.opt, count: o.count, custom: o.custom, ramMode: o.ramMode, check: o.check });
+      Object.assign(r, { key: o.key, cat: o.cat, opt: o.opt, count: o.count, custom: o.custom, ramMode: o.ramMode, altMode: o.altMode, check: o.check });
       if (!r.cands.includes(o.key)) r.cands.unshift(o.key);
     }
     for (const o of prev) if (!o.line && !build.rows.some(x => x.key === o.key)) build.rows.push(o);
@@ -4962,7 +4983,8 @@ const PCC = (() => {
       const clean = s => (/^(없음|x|-|해당\s*없음|불명|\s*)$/i.test(String(s || '').trim()) ? '' : String(s).trim());
       return { it, cat: it.cat, name: parts.join(' ') + (r.custom != null ? ' (가격 직접 입력)' : ''), price: p, perf: it.perf, rec: it.rec,
         plus: clean(it.plus) && withCTail(it, clean(it.plus).split(',').map(t => ({ t: t.trim() }))).map(x => x.t).join(', '), minus: clean(it.minus), issue: clean(it.issue),   // 12/24: C타입 꼬리말
-        ram: it.cat === 'RAM' ? (r.ramMode === 'same' ? '동일스펙 최저가' : '제품 최저가') : '', alt: rowAlt(r) };
+        ram: it.cat === 'RAM' ? (r.ramMode === 'same' ? '동일스펙 최저가' : '제품 최저가') : '', alt: rowAlt(r),
+        ramFrom: (() => { if (it.cat !== 'RAM' || r.ramMode !== 'same' || r.custom != null) return ''; const q = it.prices.find(x => x.opt === r.opt) || it.prices[0], e = sameFromEl(q, it); return e && q.sameSpec !== q.price ? e.textContent : ''; })() };   // 12/26: 램 동일스펙 최저가의 기준 제품
     }).filter(Boolean);
     const parts = rows.reduce((s, r) => s + (r.price || 0), 0);
     const asm = asmCalc(build);
@@ -5025,7 +5047,8 @@ const PCC = (() => {
   function toPlain(d, withEval) {
     const blocks = d.rows.map(r => {
       const out = [`[${r.cat}] ${r.name} - ${rowPT(r)}`];
-      if (r.alt) out.push('  ' + altLine(r.alt));
+      if (r.alt && altShow(r.alt)) out.push('  ' + altLine(r.alt));
+      if (r.ramFrom) out.push('  ※ ' + r.ramFrom);
       if (withEval) {
         if (hasScore(r)) out.push(`  점수: 성능 ${r.perf || '-'} / 추천 ${r.rec || '-'}`);
         EVAL.forEach(([k, label, mark]) => { if (r[k]) out.push(`  ${mark} ${label}: ${r[k]}`); });
@@ -5041,7 +5064,7 @@ const PCC = (() => {
     const body = d.rows.map(r => `| ${r.cat} | ${esc(r.name)} | ${rowPT(r)} |` +
       (withEval ? ` ${hasScore(r) ? scoreText(r) : '-'} | ${esc(r.plus) || '-'} | ${esc(r.minus) || '-'} | ${esc(r.issue) || '-'} |` : '')).join('\n');
     const iss = issueLines(d, withEval);
-    return [head, body, '', ...summaryLines(d, withEval).map(l => /^· /.test(l) ? '- ' + l.slice(2) : /:$/.test(l) ? '**' + l + '**' : '**' + l.replace(/: /, ':** ')), ...(d.altT ? ['', '> **' + altTLine(d) + '**'] : []), ...d.rows.filter(r => r.alt).map(r => `> **${r.cat}** ${altLine(r.alt)}`), ...(iss.length ? ['', ...iss.map(l => /:$/.test(l) ? '**' + l + '**' : '- ' + l)] : []), '', '_' + footer(d) + '_'].join('\n');
+    return [head, body, '', ...summaryLines(d, withEval).map(l => /^· /.test(l) ? '- ' + l.slice(2) : /:$/.test(l) ? '**' + l + '**' : '**' + l.replace(/: /, ':** ')), ...(d.altT ? ['', '> **' + altTLine(d) + '**'] : []), ...d.rows.filter(r => r.alt && altShow(r.alt)).map(r => `> **${r.cat}** ${altLine(r.alt)}`), ...d.rows.filter(r => r.ramFrom).map(r => `> **RAM** ※ ${r.ramFrom}`), ...(iss.length ? ['', ...iss.map(l => /:$/.test(l) ? '**' + l + '**' : '- ' + l)] : []), '', '_' + footer(d) + '_'].join('\n');
   }
   function toHtml(d, withEval) {
     const e = s => String(s || '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -5049,7 +5072,7 @@ const PCC = (() => {
     const tdS = c => `style="border:1px solid #999;padding:4px 8px;vertical-align:top;font-size:12px;color:${c}"`;
     const th = 'style="border:1px solid #999;padding:4px 8px;background:' + tc('#e2efda') + '"';
     const heads = withEval ? ['부품', '제품명', '가격', '성능/추천', '가점 요소', '감점 요소', '이슈'] : ['부품', '제품명', '가격'];
-    const rows = d.rows.map(r => `<tr><td ${td}>${e(r.cat)}</td><td ${td}>${e(r.name)}${r.alt ? `<br><span style="background:#fff4d6;color:#8a4b00;font-size:12px"><b>${e(altLine(r.alt))}</b></span>` : ''}</td><td ${td} align="right">${e(rowPT(r))}</td>` +
+    const rows = d.rows.map(r => `<tr><td ${td}>${e(r.cat)}</td><td ${td}>${e(r.name)}${r.ramFrom ? `<br><span style="font-size:12px;color:#57606a">${e(r.ramFrom)}</span>` : ''}${r.alt && altShow(r.alt) ? `<br><span style="background:#fff4d6;color:#8a4b00;font-size:12px"><b>${e(altLine(r.alt))}</b></span>` : ''}</td><td ${td} align="right">${e(rowPT(r))}</td>` +
       (withEval ? `<td ${td} align="center">${e(hasScore(r) ? scoreText(r) : '-')}</td>` + EVAL.map(([k, , , c]) => `<td ${tdS(c)}>${e(r[k]) || '-'}</td>`).join('') : '') + '</tr>').join('');
     const sums = summaryLines(d, withEval).reduce((a, l) => { if (/^· /.test(l) && a.length) a[a.length - 1] += '\n' + l; else a.push(l); return a; }, [])   // '· 항목'은 제목과 한 칸에
       .map(l => `<tr><td ${td} colspan="${heads.length}"><b>${e(l).replace(/\n/g, '<br>')}</b></td></tr>`).join('');
@@ -5097,6 +5120,7 @@ const PCC = (() => {
       // 12/24: 가감점 줄 — 꺼짐: '가점: a, b' 한 줄 압축 / 켜짐(설명 포함): 항목마다 '굵은 키워드: 회색 설명'(설명 없으면 키워드만)
       //   점수 알약 아래부터는 오른쪽 끝까지 넓게 씀 (알약과 겹치는 위쪽 줄만 좁게)
       const entries = [];
+      if (r.ramFrom) entries.push({ mark: '※', c: '#57606a', segs: [{ t: r.ramFrom, col: '#57606a' }] });
       if (withEval) for (const [k, label, mark, c] of EVAL) {
         if (!r[k]) continue;
         const kc = EV_KEY[k];
@@ -5111,7 +5135,7 @@ const PCC = (() => {
       tmp.font = font('bold', 13); const pillW = withEval && hasScore(r) ? tmp.measureText(`성능 ${r.perf || '-'}`).width / S + tmp.measureText(`추천 ${r.rec || '-'}`).width / S + 32 + 6 : 0, narrowW = evalFull - pillW - 16 - 8;   // 글 시작(+16)·알약과 8px 띄움
       for (const e of entries) { const ls = layoutSegs(e.segs, ly => ly < narrowTo ? narrowW : evalFull - 18, ry, 18); ev.push({ mark: e.mark, c: e.c, y: ry, lines: ls }); ry += ls.length * 18; }
       const h = Math.max(ev.length ? ry + 4 : top - 2, withEval && hasScore(r) ? 66 : 40);
-      const nt = r.alt ? altNote(r.alt) : null, al = nt ? { h: nt.h, L: wrap(nt.t, evalFull - 30, 12.5) } : null;   // 12/26: 동급 최저가 안내 상자 (가감점을 꺼도 나옴)
+      const nt = r.alt && altShow(r.alt) ? altNote(r.alt) : null, al = nt ? { h: nt.h, L: wrap(nt.t, evalFull - 30, 12.5) } : null;   // 12/26: 동급 최저가 안내 상자 (가감점을 꺼도 나옴)
       return { r, name, ev, al, y0: h, h: h + (al ? 34 + al.L.length * 18 + 8 : 0) };
     });
     const altT = d.altT ? { h: d.altT.h, L: wrap(d.altT.t, W - pad * 2 - 30, 13) } : null, altH = altT ? 34 + altT.L.length * 18 + 14 : 0;
@@ -7029,7 +7053,7 @@ const PCC = (() => {
   async function estCmpLink(items) {
     const txt = items.map(s => { const st = buildStats(s.build);
       return [cEsc(String(s.name).slice(0, 40)), st.asm ? st.asm.fee : '', st.sale || '', st.disc || '', ...(st.ex.length ? [st.ex.map(x => cEsc(x.n.slice(0, 40)) + ':' + (x.p ?? '') + '*' + x.c).join(',')] : [])].join('|') + ';' +
-        st.rows.map(r => PCC.partId(r.key) + ((r.count || 1) > 1 ? '*' + r.count : '') + (r.opt ? ':' + cEsc(r.opt) : '') + ((r.cat === 'RAM' && r.ramMode !== 'same') || (r.cat === 'SSD' && r.ramMode === 'product') ? '!' : '')).join(','); }).join('~');
+        st.rows.map(r => PCC.partId(r.key) + ((r.count || 1) > 1 ? '*' + r.count : '') + (r.opt ? ':' + cEsc(r.opt) : '') + ((r.cat === 'RAM' && r.ramMode !== 'same') || (r.cat === 'SSD' && (rowAlt(r) || {}).hot && !rowAlt(r).on) ? '!' : '')).join(','); }).join('~');
     const raw = new TextEncoder().encode(txt);
     let url = SHARE_PAGE + '?g=' + b64u(raw);
     try {
@@ -7270,7 +7294,7 @@ const PCC = (() => {
       const sibs = db.items.filter(x => x.cat === 'SSD' && x.base === it.base);
       const capOf = x => (x.prices[0] && x.prices[0].opt) || x.name;
       const os = el('select', { title: '용량' }, sibs.map(x => el('option', { value: keyOf(x), selected: keyOf(x) === row.key,
-        text: (() => { const q = x.prices[0], a = row.ramMode !== 'product' ? altOf(x, q) : null; return capOf(x) + (q && q.price != null ? ' · ' + won(a ? a.price : q.price) + (a ? ' (동급)' : '') : ' (판매 정보 없음)'); })() })));
+        text: (() => { const q = x.prices[0], b = altOf(x, q), a = b && altSame(row, b) ? b : null; return capOf(x) + (q && q.price != null ? ' · ' + won(a ? a.price : q.price) + (a ? ' (동급)' : '') : ' (판매 정보 없음)'); })() })));
       os.addEventListener('change', () => { const n = byKey.get(os.value); row.key = os.value; row.opt = defaultOpt(n); row.custom = null; if (!row.cands.includes(os.value)) row.cands.push(os.value); saveBuild(); render(); });
       sub.append(os);
     } else if (it.prices.length > 1 || (it.prices.length === 1 && it.prices[0].opt) || (row.opt && it.cat !== 'SSD')) {
@@ -7316,15 +7340,17 @@ const PCC = (() => {
       sub.append(cs, ms);
       if (pk) below.push(pkgNote());
       const po = it.prices.find(x => x.opt === row.opt) || it.prices[0];
-      if (row.ramMode === 'same' && row.custom == null) { const n = sameFromEl(po); if (n) below.push(el('div', { class: 'sfline' }, n)); }
+      if (row.ramMode === 'same' && row.custom == null) { const n = sameFromEl(po, it); if (n) below.push(el('div', { class: 'sfline' }, n)); }
     }
     const ra = rowAlt(row);
-    if (it.cat === 'SSD' && ra) {
-      const ms = el('select', { title: '가격 기준 (제품은 그대로, 가격만 바뀜)' }, [['same', '동급 최저가'], ['product', '제품 최저가']].map(([v, t]) => el('option', { value: v, selected: (v === 'product') === !ra.on, text: t })));
-      ms.addEventListener('change', () => { row.ramMode = ms.value; saveBuild(); render(); });
+    if (it.cat === 'SSD') {
+      const ms = el('select', { title: '가격 기준 (제품은 그대로, 가격만 바뀜)' }, [['same', '동급 최저가'], ['product', '제품 최저가']].map(([v, t]) => el('option', { value: v, selected: (v === 'product') === !(ra ? ra.on : row.altMode === 'same'), text: t })));
+      ms.addEventListener('change', () => { row.altMode = ms.value; saveBuild(); render(); });
       sub.append(ms);
     }
-    if (ra) { const nt = altNote(ra); below.push(altWarn(nt.h, nt.t, ra.ssd && /^https:/.test(ra.it.link || '') ? el('a', { class: 'altlink', href: ra.it.link, target: '_blank', rel: 'noopener noreferrer', text: '비교한 제품 다나와에서 보기 ↗' }) : null)); }
+    if (it.cat === 'SSD' && !ra && row.custom == null && (it.prices[0] || {}).price) below.push(el('div', { class: 'sfline' }, el('span', { class: 'samefrom', text: '이 제품이 동급 최저가입니다' })));
+    if (ra && !altShow(ra)) below.push(el('div', { class: 'sfline' }, el('a', { class: 'samefrom', href: /^https:/.test(ra.it.link || '') ? ra.it.link : null, target: '_blank', rel: 'noopener noreferrer', text: `동급 최저가: ${ra.name} ${won(ra.price)}` })));
+    if (ra && altShow(ra)) { const nt = altNote(ra); below.push(altWarn(nt.h, nt.t, ra.ssd && /^https:/.test(ra.it.link || '') ? el('a', { class: 'altlink', href: ra.it.link, target: '_blank', rel: 'noopener noreferrer', text: '비교한 제품 다나와에서 보기 ↗' }) : null)); }
     const p = rowPrice(row);
     const priceEl = el('span', { class: 'pr editable' + (p == null ? ' bad' : ''), title: '눌러서 가격 직접 입력', text: p == null ? '판매 정보 없음' : won(p) });
     if (row.custom != null) priceEl.append(el('span', { class: 'tag', text: '직접 입력' }));
