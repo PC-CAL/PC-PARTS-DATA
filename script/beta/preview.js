@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기 (베타)
 // @namespace    https://github.com/PC-CAL/PC-PARTS-DATA/beta
-// @version      1.5.4.0
+// @version      1.5.5.0
 // @updateURL    https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @downloadURL  https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
@@ -292,7 +292,11 @@ const PCC = (() => {
           plus: get(cols.plus), minus: get(cols.minus), note: get(cols.note),
           link: get(cols.link), warranty: get(cols.warranty)
         };
-        if (part.cat === 'SSD') it.base = strip('SSD', name);
+        if (part.cat === 'SSD') {
+          it.base = strip('SSD', name);
+          // 1.5.5: 시트 용량 '1TB (1024GB)' → 가격·제품 찾기에는 앞의 1TB, 괄호(실제 용량)는 표시용으로 따로
+          for (const arr of [it.allSpecs, it.specs]) { const c = arr.find(([h]) => h === '용량'), m = /^([\d.]+\s*[TG]B)\s*\(\s*([\d.]+\s*[TG]B)\s*\)$/i.exec(c ? c[1] : ''); if (m) { c[1] = m[1]; it.capReal = m[2]; } }
+        }
         if (part.cat === '메인보드') {   // 규격(ATX·M-ATX·ITX·E-ATX)을 스펙 항목으로 넣음 (칩셋 바로 뒤)
           it.form = mbForm(it); it.formW = mbWidth(it);   // 1.2.2: E-ATX는 시트 '폼팩터'의 가로 폭(예: E-ATX(277mm))도 같이
           const f = ['규격', it.form + (it.formW ? `(${it.formW}mm)` : '')];
@@ -2873,6 +2877,10 @@ const PCC = (() => {
   }
   // full=true: 시트의 모든 스펙 항목 (용량·개수, 메인보드 규격은 맨 앞에 덧붙임)
   function specPairsBody(it, r, full) {
+    const ps = specPairsBase(it, r, full);
+    return it.capReal ? ps.map(([h, v]) => [h, h === '용량' ? `${v} (${it.capReal})` : v]) : ps;
+  }
+  function specPairsBase(it, r, full) {
     r = r || {};
     if (full) {
       const head = [];
@@ -3267,6 +3275,7 @@ const PCC = (() => {
   const NOTES_SHEET_URL = 'https://docs.google.com/spreadsheets/d/' + PCC.SHEET_ID + '/htmlview?gid=1908038046';   // 보기 전용 (편집 권한 요청 버튼 안 뜸)
   // 스크립트 패치노트: 1.0 배포부터 기록 (판올림할 때 맨 위에 ['버전', '추가|수정|삭제', '내용'] 추가)
   const SCRIPT_NOTES = [
+    ['1.5.5', '추가', "SSD 상세와 부품 비교의 용량에 실제 용량을 괄호로 표시: 1TB (1000GB), 1TB (1024GB). 가격과 동급 최저가는 지금처럼 같은 1TB로 계산"],
     ['1.5.4', '추가', "SSD 가격 기준 '동급 최저가': 램의 동일스펙 최저가처럼, 같은 급이거나 더 좋은 SSD 중 가장 싼 가격으로 계산(기본값). 제품은 그대로 두고 가격만 바뀌며, '제품 최저가'로 바꿀 수 있음. 동급 기준은 가격 기준 옆 ⓘ에서 확인"],
     ['1.5.4', '추가', "부품 비교: 숫자가 아닌 스펙도 우열이 분명하면 더 좋은 쪽을 초록으로 표시. 한 칸에 여러 값이 있으면 더 좋은 부분만 표시"],
     ['1.5.4', '추가', "그래픽카드 값이 같은 칩셋의 다른 제품보다 30% 이상 비싸면 노란 안내로 알림"],
