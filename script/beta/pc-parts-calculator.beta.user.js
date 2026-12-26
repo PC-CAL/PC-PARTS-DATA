@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기 (베타)
 // @namespace    https://github.com/PC-CAL/PC-PARTS-DATA/beta
-// @version      1.5.2.7
+// @version      1.5.2.8
 // @updateURL    https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @downloadURL  https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
@@ -4286,7 +4286,7 @@ const PCC = (() => {
     const on = L.filter(a => a.on), use = on.length ? on : L, t2 = total + use.reduce((s, a) => s + (a.on ? a.own - a.price : a.price - a.own), 0);
     const pc = sale && t2 > 0 ? (t2 - real) / t2 * 100 : null, tail = pc == null ? '' : pc >= 0 ? `, 할인율은 ${pc.toFixed(1)}%` : `, 총합보다 ${Math.abs(pc).toFixed(1)}% 비쌈`;
     return on.length ? { calm, h: `SSD ${on.length > 1 ? on.length + '종은' : '가격은'} 동급 최저가 기준입니다`, t: `실제 제품 최저가로 계산하면 총합은 ${won(t2)}${tail}입니다.`.replace('비쌈입니다', '비쌉니다') }
-      : { h: '값이 크게 오른 SSD가 있습니다', t: `동급 최저가로 계산하면 총합은 ${won(t2)}${tail}입니다.`.replace('비쌈입니다', '비쌉니다') };
+      : { h: '동급에 비해 가격이 높은 SSD가 있습니다', t: `동급 최저가로 계산하면 총합은 ${won(t2)}${tail}입니다.`.replace('비쌈입니다', '비쌉니다') };
   }
   function rowPrice(row) {
     if (row.custom != null) return row.custom;   // 사용자가 직접 입력한 가격 우선
@@ -7326,6 +7326,11 @@ const PCC = (() => {
         recheckBuild({ rows: [row] }); saveBuild(); render(); } }),
       el('button', { class: 'btn ghost sm', text: '그대로 두기', onclick: () => { row.suggestNo = row.suggest; row.suggest = null; saveBuild(); render(); } }));
   }
+  // 선택 칸 폭을 '나올 수 있는 글자'(wide) 중 가장 긴 것에 맞춤: 안 보이는 선택 칸을 겹쳐 둠
+  function fixW(sel, wide) {
+    const ghost = el('select', { tabindex: '-1', 'aria-hidden': 'true', style: 'grid-area:1/1;visibility:hidden;pointer-events:none' }, wide.map(t => el('option', { text: t })));
+    sel.style.gridArea = '1/1'; return el('span', { style: 'display:inline-grid;max-width:100%' }, ghost, sel);
+  }
   function renderPart(row, idx) {
     const it = byKey.get(row.key);
     if (!it) return el('div', { class: 'miss' }, el('span', { text: '데이터에서 사라진 부품: ' + row.key.split('|')[1] }),
@@ -7345,7 +7350,8 @@ const PCC = (() => {
       const os = el('select', { title: '용량' }, sibs.map(x => el('option', { value: keyOf(x), selected: keyOf(x) === row.key,
         text: (() => { const q = x.prices[0], b = altOf(x, q), a = b && altSame(row, b) ? b : null; return capOf(x) + (q && q.price != null ? ' · ' + won(a ? a.price : q.price) + (a ? ' (동급)' : '') : ' (판매 정보 없음)'); })() })));
       os.addEventListener('change', () => { const n = byKey.get(os.value); row.key = os.value; row.opt = defaultOpt(n); row.custom = null; if (!row.cands.includes(os.value)) row.cands.push(os.value); saveBuild(); render(); });
-      sub.append(os);
+      // '(동급)' 글자 유무로 폭이 달라져 옆 칸이 움직이지 않게: 램과 같은 방식(fixW)
+      sub.append(fixW(os, sibs.flatMap(x => { const q = x.prices[0], b = altOf(x, q); return !q || q.price == null ? [capOf(x) + ' (판매 정보 없음)'] : [capOf(x) + ' · ' + won(q.price), ...(b ? [capOf(x) + ' · ' + won(b.price) + ' (동급)'] : [])]; })));
     } else if (it.prices.length > 1 || (it.prices.length === 1 && it.prices[0].opt) || (row.opt && it.cat !== 'SSD')) {
       // 12/24: 램을 '동일스펙 최저가'로 계산 중이면 옵션 단가도 그 값으로 (단가 × 개수 = 오른쪽 금액이 맞게)
       const unit = p => (it.cat === 'RAM' && row.ramMode === 'same' && p.sameSpec != null ? p.sameSpec : p.price);
@@ -7355,8 +7361,7 @@ const PCC = (() => {
       os.addEventListener('change', () => { row.opt = os.value; row.custom = null; saveBuild(); render(); });
       if (it.cat === 'RAM') {   // 12/26: '(동일스펙)' 글자 유무로 폭이 달라져 옆 드롭다운이 움직이던 것 — 두 경우의 글자를 모두 넣은 안 보이는 드롭다운을 겹쳐 폭을 맞춤
         const wide = it.prices.flatMap(p => [p.price, p.sameSpec].map(v => (p.opt || '기본') + (v == null ? ' (판매 정보 없음)' : ' · ' + won(v) + (v !== p.price ? ' (동일스펙)' : ''))));
-        const ghost = el('select', { tabindex: '-1', 'aria-hidden': 'true', style: 'grid-area:1/1;visibility:hidden;pointer-events:none' }, wide.map(t => el('option', { text: t })));
-        os.style.gridArea = '1/1'; sub.append(el('span', { style: 'display:inline-grid;max-width:100%' }, ghost, os));
+        sub.append(fixW(os, wide));
       } else sub.append(os);
     }
     if (it.cat === '그래픽카드') {
