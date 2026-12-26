@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기 (베타)
 // @namespace    https://github.com/PC-CAL/PC-PARTS-DATA/beta
-// @version      1.5.2.0
+// @version      1.5.2.1
 // @updateURL    https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @downloadURL  https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
@@ -2963,7 +2963,44 @@ const PCC = (() => {
     for (let i = 0; i < 5; i++) { s = A[n % 62] + s; n = Math.floor(n / 62); }
     return s + A[h2 % 62];
   }
-  return { mainGpu, gpuSlots, gpuTag, explainItems, buildVerdict, VERDICT, REC_GUIDE, recGuideOf, fanCount, fanUnits, fanBundles, fanUni, fanSize, caseFanSlots, caseFanPlaces, fanPosSplit, radInfo, radFanPlan, fanLineCount, FAN_POS, compareRows, partId, specPairsFor, ramCapText, SPEC_KEYS, BIOS_MARK, SHEET_ID, SUMMARY_TAB, PARTS, GPU_CHIP_ORDER, gpuChipRank, pkgSticks, sticksFor, FIELD_META, rankOf, ramCapView, coolerSocketOk, m2Heatsinks, laneClass, chipRank, LANE_ORDER, askSpec, averageScores, checkBuild, psuCalc, caseKeepOf, psuTier, psuWatt, gpuPsuRec, PSU_W, mbForm, isPkg, ramPack, PKG_STICKS, cpuSocket, radFits, psuEps, psuPcie, fetchAll, buildDb, search, parseCsv, num, matchText, matchLine, parseLine, looksLikePart, wordsToText };
+  // ── 동급 대체 부품 (12/26) ── 값이 크게 튄 제품이면 대신 쓸 수 있는 더 싼 제품을 돌려줌, 아니면 null
+  //   SSD: 같은 용량, 인터페이스·낸드·디램이 같거나 위(3.0 디램 탑재는 4.0 이상과), 원래 제품에 없던 감점이 있는 제품은 뺌 → 가장 싼 것보다 50% 이상 비쌀 때
+  //   그래픽카드: 같은 칩셋·용량·화이트 여부, 급이 같거나 위, 수랭 제외 → 두 번째로 싼 것보다 30% 이상 비쌀 때 (하나만 유독 싼 값에 맞추지 않으려고)
+  const GA_MIN = 30000, GA_TIER = ['최하급기', '하급기', '중하급기', '중급기', '중상급기', '상급기', '최상급기'];
+  const gaCache = new WeakMap();
+  const gaTags = t => String(t || '').split(',').map(x => x.trim()).filter(x => x && x !== '없음');
+  function gaInfo(it) {
+    let g = gaCache.get(it); if (g) return g;
+    const s = Object.fromEntries(specPairsFor(it, {}, true)), minus = gaTags(it.minus), all = `${it.minus || ''} ${it.issue || ''}`;
+    g = { perf: Number(it.perf) || 0, rec: Number(it.rec) || 0, minus };
+    if (it.cat === 'SSD') {
+      const f = /PCIe (\d)/.exec(s['인터페이스'] || ''), m = String((it.prices[0] || {}).opt || s['용량'] || '').match(/([\d.]+)\s*(TB|GB)/), gb = m ? (m[2] === 'TB' ? m[1] * 1000 : Number(m[1])) : 0;
+      Object.assign(g, { cap: !gb ? '' : gb <= 140 ? 128 : gb <= 280 ? 256 : gb <= 520 ? 512 : Math.round(gb / 1000) * 1000, gen: f ? Number(f[1]) : 2, tlc: s['낸드 종류'] === 'TLC' ? 1 : 0, dram: f && s['디램'] !== '미탑재' ? 1 : 0,
+        bulk: /벌크|병행/.test(it.name), small: /2230|2242/.test(it.name), bad: /급사|환불|재생낸드|상세스펙 불명/.test(all) });
+    } else if (it.cat === '그래픽카드') {
+      Object.assign(g, { chip: String(s['칩셋'] || '').replace(/\s*\d+GB$/, ''), vram: (it.name.match(/(\d+)GB/g) || []).pop() || '', white: /화이트/.test(s['색상'] || '') && !/블랙/.test(s['색상'] || ''),
+        tier: GA_TIER.indexOf(String(s['상·중·하급기 여부'] || '').replace(/\(.*\)/, '').trim()), aio: /워터포스|수랭|LIQUID|리퀴드|하이드로/i.test(it.name) });
+    }
+    gaCache.set(it, g); return g;
+  }
+  function gradeAlt(items, it, opt, price) {
+    if (!it || !(price > 0) || (it.cat !== 'SSD' && it.cat !== '그래픽카드')) return null;
+    const ssd = it.cat === 'SSD', a = gaInfo(it), out = [];
+    if (ssd ? !a.cap : !a.chip) return null;
+    const known = t => a.minus.includes(t) || (/^중국산 (낸드|컨트롤러)$/.test(t) && a.minus.includes('중국산 컨트롤러·낸드'));
+    for (const x of items) {
+      if (x === it || x.cat !== it.cat || !(x.prices || []).length) continue;
+      const p = x.prices.filter(q => q.price > 0).sort((m, n) => m.price - n.price)[0]; if (!p || p.price >= price) continue;
+      const b = gaInfo(x); if (b.rec < a.rec - 2) continue;
+      if (ssd ? b.cap !== a.cap || (b.bulk && !a.bulk) || b.small !== a.small || b.gen < (a.gen === 3 && a.dram ? 4 : a.gen) || b.tlc < a.tlc || b.dram < a.dram || b.perf < a.perf - 0.301 || b.bad || !b.minus.every(known)
+        : b.chip !== a.chip || b.vram !== a.vram || b.white !== a.white || b.aio || b.tier < a.tier || b.perf < a.perf - 0.101) continue;
+      out.push({ it: x, opt: p.opt || '', price: p.price });
+    }
+    out.sort((m, n) => m.price - n.price);
+    const r = out[ssd ? 0 : 1];
+    return r && price >= r.price * (ssd ? 1.5 : 1.3) && price - r.price >= GA_MIN ? r : null;
+  }
+  return { gradeAlt, mainGpu, gpuSlots, gpuTag, explainItems, buildVerdict, VERDICT, REC_GUIDE, recGuideOf, fanCount, fanUnits, fanBundles, fanUni, fanSize, caseFanSlots, caseFanPlaces, fanPosSplit, radInfo, radFanPlan, fanLineCount, FAN_POS, compareRows, partId, specPairsFor, ramCapText, SPEC_KEYS, BIOS_MARK, SHEET_ID, SUMMARY_TAB, PARTS, GPU_CHIP_ORDER, gpuChipRank, pkgSticks, sticksFor, FIELD_META, rankOf, ramCapView, coolerSocketOk, m2Heatsinks, laneClass, chipRank, LANE_ORDER, askSpec, averageScores, checkBuild, psuCalc, caseKeepOf, psuTier, psuWatt, gpuPsuRec, PSU_W, mbForm, isPkg, ramPack, PKG_STICKS, cpuSocket, radFits, psuEps, psuPcie, fetchAll, buildDb, search, parseCsv, num, matchText, matchLine, parseLine, looksLikePart, wordsToText };
 })();
 
 // ===== 화면 =====
@@ -7468,6 +7505,14 @@ const PCC = (() => {
     box.input = i;
     return box;
   }
+  // 동급 대체 부품: 담은 SSD·그래픽카드 중 값이 크게 튄 것과 대신 쓸 제품 (가격을 직접 적은 줄은 뺌)
+  function gradeAlts() {
+    return build.rows.map(r => {
+      const it = byKey.get(r.key); if (!it || r.custom != null || !['SSD', '그래픽카드'].includes(it.cat)) return null;
+      const p = (r.opt ? it.prices.find(x => x.opt === r.opt) : it.prices[0]) || {}, alt = p.price ? PCC.gradeAlt(db.items, it, r.opt || p.opt || '', p.price) : null;
+      return alt ? { it, price: p.price, alt, save: (p.price - alt.price) * (r.count || 1) } : null;
+    }).filter(Boolean);
+  }
   function renderSum() {
     const parts = build.rows.reduce((s, r) => s + (rowPrice(r) || 0), 0);
     const asm = asmCalc(build), ex = exOf(build), exS = exSum(ex);
@@ -7502,6 +7547,15 @@ const PCC = (() => {
       box.append(el('div', { class: 'line' }, el('span', { text: '체감가' }), el('span', { text: won(real) })),
         el('div', { class: 'line big' }, el('span', { text: '총합보다 ' + (diff >= 0 ? '저렴' : '비쌈') }),
           el('span', { class: diff >= 0 ? 'good' : 'bad', text: won(Math.abs(diff)) + ` (${Math.abs(rate).toFixed(1)}%)` })));
+      // 12/26: 값이 크게 튄 SSD·그래픽카드가 있으면 같은 급 제품 값으로 바꿨을 때의 할인율도 (총합·원래 할인율은 그대로)
+      const ga = gradeAlts();
+      if (ga.length) {
+        const t2 = total - ga.reduce((s, x) => s + x.save, 0), r2 = t2 > 0 ? (t2 - real) / t2 * 100 : 0;
+        box.append(el('div', { class: 'line' }, el('span', { class: 'galt' }, '동급 대체 부품 사용 시 할인율 ', el('button', { class: 'ginfo', text: 'i', title: '어떤 부품을 바꿔 계산했는지 보기', onclick: () => { state.showAlt = !state.showAlt; render(); } })),
+          el('span', { class: r2 >= 0 ? 'good' : 'bad', text: r2.toFixed(1).replace(/^-0\.0$/, '0.0') + '%' })));
+        if (state.showAlt) box.append(el('div', { class: 'hint' }, '사양이 비슷한 제품보다 가격이 크게 높은 부품을 아래 제품 가격으로 바꿔 계산한 값입니다.',
+          ...ga.map(x => el('div', { class: 'mt6' }, `${x.it.name} ${won(x.price)}`, el('br'), `→ ${x.alt.it.name} ${won(x.alt.price)}`))));
+      }
     }
     // 1.2.2: 기준 안내 3줄은 '컴퓨존 기준' 옆 ⓘ로 접음
     return box;
