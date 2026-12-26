@@ -20,7 +20,7 @@
   .seg { display: inline-flex; border: 1px solid #d0d7de; border-radius: 8px; overflow: hidden; margin: 0 0 10px; }
   .seg button { border: 0; background: #fff; padding: 6px 12px; font-size: 13px; cursor: pointer; }
   .seg button.on { background: var(--g); color: #fff; }
-  table.cmp td.best { background: #dafbe1; color: #1a7f37; font-weight: 700; }
+  table.cmp td.best { background: #dafbe1; color: #1a7f37; font-weight: 700; } table.cmp td .bs { background: #dafbe1; color: #1a7f37; border-radius: 3px; padding: 0 3px; }
   table.cmp tr.drow td { font-weight: 600; }
   table.cmp th:first-child { white-space: nowrap; }
   .pname { font-size: 17px; font-weight: 700; margin: 4px 0 8px; }
@@ -158,7 +158,7 @@
           var gx = picked.filter(function (x) { return x.it.cat === cat; }); if (!gx.length) return;
           var g = gx.map(function (x) { return x.it; }), go = gx.map(function (x) { return x.o; });
           h += '<table class="cmp" style="margin-bottom:16px"><tr><th>' + esc(cat) + '</th>' + gx.map(function (x) { return '<th>' + esc(x.it.name + (x.o && x.it.name.indexOf(x.o) < 0 ? ' ' + x.o : '')) + '</th>'; }).join('') + '</tr>' +
-            PCC.compareRows(g, only && g.length > 1, go).map(function (r) { return '<tr class="' + (r.differ ? 'drow' : '') + '"><th>' + esc(r.label) + '</th>' + r.txt.map(function (t, i) { return '<td class="' + (r.best.has(i) ? 'best' : '') + '">' + esc(t) + '</td>'; }).join('') + '</tr>'; }).join('') + '</table>';
+            PCC.compareRows(g, only && g.length > 1, go).map(function (r) { return '<tr class="' + (r.differ ? 'drow' : '') + '"><th>' + esc(r.label) + '</th>' + r.txt.map(function (t, i) { var sg = (r.seg || [])[i] || [], at = 0, o = ''; sg.forEach(function (x) { o += esc(t.slice(at, x[0])) + '<span class="bs">' + esc(t.slice(x[0], x[1])) + '</span>'; at = x[1]; }); return '<td class="' + (r.best.has(i) ? 'best' : '') + '">' + o + esc(t.slice(at)) + '</td>'; }).join('') + '</tr>'; }).join('') + '</table>';
         });
         box.innerHTML = h + '<div class="meta">초록: 가장 좋은 값 · 굵게: 제품마다 다른 항목 · 다나와 가격 갱신 ' + esc(date0) + (items.length < ids.length ? ' · 찾지 못한 부품 ' + (ids.length - items.length) + '개' : '') + '</div>';
         box.querySelectorAll('.seg button').forEach(function (b) { b.onclick = function () { drawC(b.dataset.o === '1'); }; });
@@ -202,8 +202,9 @@
           var it = byIdE.get(q[0]); if (!it) { lost++; return null; }
           var opt = q[2] || '', p = opt ? it.prices.find(function (z) { return z.opt === opt; }) : it.prices[0], v = p ? p.price : null;
           if (it.cat === 'RAM' && p) { if (q[3] === 'same' && p.sameSpec != null) v = p.sameSpec; if (v != null) v *= (q[1] || 1); }
+          var al = it.cat === 'SSD' && q[3] === 'same' && v && PCC.gradeAlt ? PCC.gradeAlt(dbE.items, it, p.opt || '', v, true) : null; if (al) v = al.price;   // 1.5.4: SSD는 동급 최저가가 기본 ('!'면 제품 최저가)
           if ((it.cat === '그래픽카드' || it.cat === '시스템팬' || it.cat === 'SSD') && v != null) v *= (q[1] || 1);
-          return { it: it, count: q[1] || 1, opt: opt, price: v };
+          return { it: it, count: q[1] || 1, opt: opt, price: v, alt: !!al };
         }).filter(Boolean);
         var parts = rows.reduce(function (a, r) { return a + (r.price || 0); }, 0), ex = exFix(x.x), exS = exAdd(ex), total = parts + exS + (x.a || 0), real = Math.max(0, (x.s || 0) - (x.d || 0));
         var checks = PCC.checkBuild(rows, { psu: {} }).filter(function (c) { return c.level === 'bad' || c.level === 'warn'; });
@@ -221,7 +222,7 @@
         hE += '<tr class="' + (differ ? 'drow' : '') + '"><th>' + esc(cat) + '</th>' + cells.map(function (rs, ci) {
           return '<td' + (differ && keys[ci] ? ' style="background:' + (TN[uq.indexOf(keys[ci])] || '') + '"' : '') + '>' + (rs.length ? rs.map(function (r) {
             var nm = r.it.name + (r.opt && cat !== 'SSD' && r.it.name.indexOf(r.opt) < 0 ? ' ' + r.opt : '') + (r.count > 1 ? ' × ' + r.count : '');
-            return '<div><b>' + esc(nm) + '</b><br><span class="same">' + won(r.price) + (cat !== '케이스' && (r.it.perf || r.it.rec) ? ' · 성능 ' + esc(r.it.perf || '-') + ' · 추천 ' + esc(r.it.rec || '-') : '') + '</span></div>';
+            return '<div><b>' + esc(nm) + '</b><br><span class="same">' + won(r.price) + (r.alt ? ' (동급 최저가)' : '') + (cat !== '케이스' && (r.it.perf || r.it.rec) ? ' · 성능 ' + esc(r.it.perf || '-') + ' · 추천 ' + esc(r.it.rec || '-') : '') + '</span></div>';
           }).join('') : '<span class="same">없음</span>') + '</td>';
         }).join('') + '</tr>';
       });
@@ -268,7 +269,7 @@
       } else D = JSON.parse(decodeURIComponent(escape(atob(b64d))));
       var byIdD = new Map(); db.items.forEach(function (it) { var k = PCC.partId(it.cat + '|' + it.name); if (!byIdD.has(k)) byIdD.set(k, it); });
       // 행: [부품ID, 개수, 당시 가격, 옵션, 램 기준, 직접 입력 여부, 이름(못 찾을 때 표시용), 가격 메모(예: 품절, 칩셋 최저가로 계산)]
-      d = { rows: (D.r || []).map(function (q) { var it = byIdD.get(q[0]); var o = { k: it ? it.cat + '|' + it.name : '?|' + (q[6] || '알 수 없는 부품'), c: q[1] || 1, p: q[2] == null ? null : q[2] }; if (q[3]) o.o = q[3]; if (q[4]) o.rm = q[4]; if (q[5]) o.cu = 1; if (q[7]) o.nt = String(q[7]); return o; }),
+      d = { rows: (D.r || []).map(function (q) { var it = byIdD.get(q[0]); var o = { k: it ? it.cat + '|' + it.name : '?|' + (q[6] || '알 수 없는 부품'), c: q[1] || 1, p: q[2] == null ? null : q[2] }; if (q[3]) o.o = q[3]; if (q[4]) o.rm = q[4]; if (q[5]) o.cu = 1; if (q[7]) o.nt = String(q[7]); if (it && it.cat === 'SSD' && o.cu && /^(⚠ )?동급 최저가 기준/.test(o.nt || '') && PCC.gradeAlt) { o.cu = 0; o.rm = 'same'; } return o; }),
         asm: D.a ? { fee: D.a[0], label: D.a[1] || '조립비' } : null, psu: D.u || null, date: D.t || '', ts: D.s || Date.now() };
       d.ex = exFix(D.x);
       if (D.k && D.k[0]) d.sale = { s: D.k[0], d: D.k[1] || 0 };
@@ -282,6 +283,7 @@
       var p = r.o ? it.prices.find(function (x) { return x.opt === r.o; }) : it.prices[0];
       if (!p) return null; var v = p.price;
       if (it.cat === 'RAM') { if (r.rm === 'same' && p.sameSpec != null) v = p.sameSpec; if (v != null) v *= (r.c || 1); }
+      if (it.cat === 'SSD' && r.rm === 'same' && v) { var al = PCC.gradeAlt(db.items, it, p.opt || '', v, true); if (al) v = al.price; }
       if ((it.cat === '그래픽카드' || it.cat === '시스템팬' || it.cat === 'SSD') && v != null) v *= (r.c || 1);   // 1.1.26: 듀얼 그래픽카드·시스템팬 여러 개 (공유 당시 가격과 같은 기준)
       return v;
     };
