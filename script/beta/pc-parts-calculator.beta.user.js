@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기 (베타)
 // @namespace    https://github.com/PC-CAL/PC-PARTS-DATA/beta
-// @version      1.5.6.1
+// @version      1.5.6.2
 // @updateURL    https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @downloadURL  https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
@@ -353,11 +353,12 @@ const PCC = (() => {
             const it = { cat: c.cat, name, alias: '', allSpecs: sp, specs: src ? src.specs.map(x => x.slice()) : sp, perf: src ? src.perf : c.perf, rec: src ? src.rec : c.rec,
               issue: src ? src.issue : c.issue, plus: src ? src.plus : c.plus, minus: src ? src.minus : c.minus,
               note: `${host.name}에 동봉 (가격은 ${b.host}에 포함)`, link: host.link, warranty: '', prices: [{ opt: '', price: 0, bundled: true }],
-              bundleOf: host.name, bundleHost: b.host, noFans: !!c.noFans, derived: new Set() };
+              bundleOf: host.name, bundleHost: b.host, noFans: !!c.noFans, aio: c.aio, derived: new Set() };
             it.search = name.toLowerCase(); it.nameToks = name.toLowerCase().split(/\s+/).filter(t => t.length > 1);
             items.push(it);
           }
           host.bundleKeys.push(c.cat + '|' + name);
+          if (b.host === '케이스' && c.aio !== undefined) host.aioPos = c.aio;   // 동봉 수랭이 달려 있는 자리
         }
         if (b.host === '메인보드') host.bundleCooler = host.bundleKeys[0];   // 예전 이름 (호환)
       }
@@ -1104,6 +1105,7 @@ const PCC = (() => {
     for (const p of ['전면', '측면', '하단', '상단', '후면']) {
       const per = slots[p], defs = places.state === 'ok' ? places.list.filter(d => d.pos === p) : [];
       if (!Object.keys(per).length && !defs.length) continue;
+      if (p === cs.aioPos) { list.push({ pos: p, aio: true, role: '', blade: '', per, defs: [], have: 0, left: 0, odd: false }); continue; }   // 동봉 수랭 자리
       const { role, blade } = fanRole(cs, p), have = defs.reduce((a, d) => a + d.n, 0);
       const used = defs.reduce((a, d) => a + (per[d.size] ? d.n / per[d.size] : 1), 0), z0 = defs.length ? defs[0].size : 0;
       const rem = used > 0.999 ? {} : defs.length ? { [z0]: per[z0] - have } : per;   // 기본 팬이 일부만 달렸으면 같은 크기로 나머지
@@ -1134,7 +1136,8 @@ const PCC = (() => {
   function radFanPlan(rows) {
     const cr = rows.find(r => r.it && r.it.cat === 'CPU쿨러'), it = cr && cr.it, rad = radInfo(it);
     if (!rad || !rad.fans) return null;
-    const pos = cr.pos || '', need = rad.fans, z = rad.fanSize, cs = (rows.find(r => r.it && r.it.cat === '케이스') || {}).it;
+    const cs = (rows.find(r => r.it && r.it.cat === '케이스') || {}).it, aio = !!cs && it.bundleOf === cs.name && it.aio !== undefined;   // aio = 케이스 동봉 수랭 (자리 고정)
+    const pos = aio ? it.aio : cr.pos || '', need = rad.fans, z = rad.fanSize;
     const fanless = !it.noFans && /^\s*(없음|미포함|x)/i.test(spec(it, '팬 사양'));
     const L = rows.filter(r => r.it && r.it.cat === '시스템팬' && fanSize(r.it) === z).map(r => {
       const u = fanUnits(r), sp = fanPosSplit(r.pos, u), here = sp && pos ? sp[pos] || 0 : 0;
@@ -1142,10 +1145,10 @@ const PCC = (() => {
     }).filter(x => x.n).sort((a, b) => (b.here > 0) - (a.here > 0) || (b.n >= need) - (a.n >= need));   // 라디 위치로 고른 팬 → 한 줄로 다 채우는 팬 순으로 먼저 씀
     const all = L.reduce((a, x) => a + x.n, 0), at = L.reduce((a, x) => a + x.here, 0);
     const take = (from, k) => { let left = k, skip = from, t = 0, loose = 0; for (const x of L) { const s = Math.min(skip, x.n); skip -= s; const g = Math.min(left, x.n - s); if (g > 0) { left -= g; t = Math.max(t, x.t); if (x.free) loose += g; } } return { t, loose }; };
-    const fill = fanless ? Math.min(need, all) : 0, lack = fanless ? need - fill : 0, extra = fanless ? lack : it.noFans ? 0 : need, second = Math.min(need, all - fill);
+    const fill = fanless ? Math.min(need, all) : 0, lack = fanless ? need - fill : 0, extra = fanless ? lack : it.noFans || (aio && !pos) ? 0 : need, second = aio ? 0 : Math.min(need, all - fill);
     const one = take(0, fill), two = take(fill, second);
     const cap = cs && pos ? (caseFanSlots(cs)[pos] || {})[z] || 0 : 0, tot = at + (fanless ? Math.max(0, need - at) : need);
-    const pp = cap ? Math.max(0, Math.min(tot - cap, need, tot - need)) : 0;
+    const pp = cap && !aio ? Math.max(0, Math.min(tot - cap, need, tot - need)) : 0;
     const rt = parseFloat(spec(it, '라디 두께')) || 0, base = parseFloat(spec(it, '라디+팬 두께')) || 0;
     const thick = fanless && one.t && rt ? Math.round((rt + one.t) * 10) / 10 : base;
     return { fanless, size: rad.size, fanSize: z, pos, need, fill, lack, extra, second, at, tot, pp, uni: Math.min(...L.map(x => x.uni), 9), loose: one.loose, fanT: one.t, thick, thick2: thick ? Math.round((thick + (two.t || 25)) * 10) / 10 : 0 };
@@ -1228,20 +1231,28 @@ const PCC = (() => {
   // 동봉 부품: 쿨러가 들어 있는 메인보드, 수랭 쿨러·파워가 들어 있는 케이스 (시트에는 본 부품으로만 등록, 가격은 본 부품에 포함)
   // host = 본 부품 분류, re = 본 부품 이름, parts = 같이 담길 가상 부품 (스펙은 아는 것만, 점수 모르면 빈칸 → 평균에서 빠짐)
   // noFans: 쿨러 팬이 케이스 기본 팬으로 이미 잡혀 있어 파워 계산에서 쿨러 팬을 따로 세지 않음
+  const AIO_ = (name, size, aio, plus, fans) => ({ cat: 'CPU쿨러', name, perf: '', rec: '', plus, minus: '', issue: '없음', noFans: !fans, aio, specs: [['분류', '수랭'], ['라디 크기', size], ...(fans ? [['팬 사양', fans]] : [])] });
+  const V850_ = c => ({ cat: '파워서플라이', name: `쿨러마스터 V SFX Gold 850 (${c} 케이스 동봉)`, like: '쿨러마스터 V SFX Gold 850 ATX3.1', perf: '', rec: '', plus: '80PLUS 골드, SFX', minus: '', issue: '없음', specs: [['정격 출력', '850W'], ['80PLUS 인증', '골드'], ['80PLUS 등급', '골드'], ['규격', 'SFX']] });
   const BUNDLES = [
     { host: '메인보드', re: /CROSSHAIR\s*X870E.*류진\s*360.*20주년/i,
       parts: [{ cat: 'CPU쿨러', name: 'ASUS ROG 류진 360 20주년 리미티드 에디션 (메인보드 동봉)', perf: '8.3', rec: '10', plus: '커브드 OLED', minus: '없음', issue: '없음' }] },
     // 12/3: 케이스 탭 부가기능에 수랭 쿨러가 적힌 제품 (DeepCool 공식: 상단 칸에 360mm 수랭 기본 장착)
     { host: '케이스', re: /^DEEPCOOL\s+CL6600\b/i,
-      parts: [{ cat: 'CPU쿨러', name: 'DeepCool 360mm 수랭 쿨러 (CL6600 케이스 동봉)', perf: '', rec: '', plus: '케이스 상단 칸에 미리 장착', minus: '', issue: '없음', noFans: true,
+      parts: [{ cat: 'CPU쿨러', name: 'DeepCool 360mm 수랭 쿨러 (CL6600 케이스 동봉)', perf: '', rec: '', plus: '케이스 상단 칸에 미리 장착', minus: '', issue: '없음', noFans: true, aio: '상단',
         specs: [['분류', '수랭'], ['라디 크기', '360mm']] }] },
     // 쿨러마스터 공식: 280mm 수랭(140mm 팬 2개) + V850 SFX Gold 파워 동봉
     { host: '케이스', re: /NR200P\s*MAX/i,
-      parts: [{ cat: 'CPU쿨러', name: '쿨러마스터 280mm 수랭 쿨러 (NR200P MAX 케이스 동봉)', perf: '', rec: '', plus: '케이스 상단에 미리 장착', minus: '', issue: '없음',
+      parts: [{ cat: 'CPU쿨러', name: '쿨러마스터 280mm 수랭 쿨러 (NR200P MAX 케이스 동봉)', perf: '', rec: '', plus: '케이스 상단에 미리 장착', minus: '', issue: '없음', aio: '상단',
                 specs: [['분류', '수랭'], ['라디 크기', '280mm'], ['팬 사양', '140mm*2']] },
               // 1.2.2: 시트의 일반 모델(쿨러마스터 V SFX Gold 850 ATX3.1)과 통일 — 스펙·점수·가감점을 그 행에서 가져옴 (없으면 아래 기본값)
               { cat: '파워서플라이', name: '쿨러마스터 V SFX Gold 850 (NR200P MAX 케이스 동봉)', like: '쿨러마스터 V SFX Gold 850 ATX3.1', perf: '', rec: '', plus: '80PLUS 골드, SFX', minus: '', issue: '없음',
-                specs: [['정격 출력', '850W'], ['80PLUS 인증', '골드'], ['80PLUS 등급', '골드'], ['규격', 'SFX']] }] }
+                specs: [['정격 출력', '850W'], ['80PLUS 인증', '골드'], ['80PLUS 등급', '골드'], ['규격', 'SFX']] }] },
+    // 12/27: 시트에서 '수랭 쿨러 기본 제공'인 나머지 케이스. aio = 동봉 수랭이 차지하는 팬 자리 ('' = 시트의 팬 자리와 따로)
+    { host: '케이스', re: /^Phanteks\s+EX5\s+PLUS$/i, parts: [AIO_('Phanteks Glacier One 360S25-SE (EX5 PLUS 케이스 동봉)', '360mm', '측면', '케이스 측면에 미리 장착')] },
+    { host: '케이스', re: /^Phanteks\s+EX5\s+MAX$/i, parts: [AIO_('Phanteks Glacier One 360S25-SE LCD (EX5 MAX 케이스 동봉)', '360mm', '측면', '케이스 측면에 미리 장착, 6" LCD')] },
+    { host: '케이스', re: /Ncore\s*100\s*MAX$/i, parts: [AIO_('쿨러마스터 120mm 수랭 쿨러 (Ncore 100 MAX 케이스 동봉)', '120mm', '', '케이스에 미리 장착', '120mm*1'), V850_('Ncore 100 MAX')] },
+    { host: '케이스', re: /쿨러마스터\s+SHARK\s*X$/i, parts: [AIO_('쿨러마스터 MASTERLIQUID 120 ATMOS (SHARK X 케이스 동봉)', '120mm', '', '케이스에 미리 장착'), V850_('SHARK X')] },
+    { host: '케이스', re: /쿨러마스터\s+SNEAKER\s*X$/i, parts: [{ ...AIO_('쿨러마스터 MasterLiquid PL360 FLUX (SNEAKER X 케이스 동봉)', '360mm', '', '케이스에 미리 장착', '120mm*3'), like: '쿨러마스터 MasterLiquid PL360 FLUX' }, V850_('SNEAKER X')] }
   ];
   // M.2 칸 읽기: '5.0 1개, 4.0 2개' / '5.0 x4 1개, 4.0 x2 1개' / '1번 5.0 x4, 2번 4.0 x2(SATA)' 모두 → [{gen, lanes, sata}]
   //   (SATA) = 그 슬롯이 M.2 SATA SSD도 지원 (12/10 시트 표기)
@@ -1634,7 +1645,8 @@ const PCC = (() => {
     }
     }
     // 1.1.32: 파워 ↔ 케이스 (파워 탭 '규격'·'깊이' / 케이스 '파워서플라이' 칸의 규격·최대 길이)
-    if (psu && cs) {
+    if (psu && cs && psu.bundleOf === cs.name) add('ok', '케이스 동봉 파워 (미리 장착, 규격·길이 검사 생략)');
+    else if (psu && cs) {
       const pf = String(spec(psu, '규격') || '').toUpperCase().trim(), pd = Number((String(spec(psu, '깊이') || '').match(/(\d{2,3})\s*mm/) || [])[1] || 0);
       const csTxt = spec(cs, '파워서플라이') || '', cf = String(spec(cs, '파워 규격') || ''), cmax = Number((String(spec(cs, '파워 최대 길이') || '').match(/(\d{2,3})/) || [])[1] || 0);
       const forms = cf.split(/\s*,\s*/).filter(Boolean), atxOk = !csTxt || forms.includes('ATX') || !forms.length;
@@ -1948,7 +1960,7 @@ const PCC = (() => {
         if (odd.length) add('note', `${odd.map(z => (z === '0' ? '크기 미상' : z + 'mm')).join(', ')} 팬은 케이스 장착 위치 직접 확인 필요`, '케이스 팬 자리는 120mm·140mm 기준으로만 계산합니다.');
         // 1.1.26: 장착 위치 — 위치를 고른 팬(나눠 달기 포함)·라디에이터를 위치별로 모아 그 위치의 자리와 비교
         const slots = caseFanSlots(cs), places = caseFanPlaces(cs);
-        const rad = radInfo(cool), radPos = rad ? ((rows.find(r => r.it === cool) || {}).pos || '') : '';
+        const rad = radInfo(cool), radPos = rad ? (cool.bundleOf === cs.name && cool.aio !== undefined ? cool.aio : (rows.find(r => r.it === cool) || {}).pos || '') : '';
         const keepAll = def === n(spec(cs, '기본 팬 개수'));   // 팬갈이로 기본 팬을 뗀다고 했으면 기본 팬 위치 안내는 생략
         const at = {}, placed = [];
         fanRows.forEach(r => {
@@ -1996,7 +2008,7 @@ const PCC = (() => {
           if (ps.length) add('note', `${ps.join('·')}에 정방향 팬`, `${ps.join('·')}은 흡기 자리입니다. 정방향 팬을 흡기로 쓰려면 뒤집어 달아야 하고, 팬 뒷면이 보여 깔끔해 보이지 않습니다. 역방향(리버스) 팬을 권장합니다.`);
         }
         // 위치를 골랐고 기본 팬 위치도 알면 위치별 안내('○○ 기본 팬을 떼고 교체')가 더 정확하므로 전체 개수 기준 안내는 뺌
-        if ((placed.length || radPos) && places.state === 'ok') { const k = R.findIndex(x => x.title === '케이스 기본 팬을 바꿔 달아야 다 들어감'); if (k >= 0) R.splice(k, 1); }
+        if ((placed.length || (radPos && cool.bundleOf !== cs.name)) && places.state === 'ok') { const k = R.findIndex(x => x.title === '케이스 기본 팬을 바꿔 달아야 다 들어감'); if (k >= 0) R.splice(k, 1); }
       }
       if (mb) {
         const heads = n(spec(mb, '팬헤더 수')), argbH = n(spec(mb, 'ARGB 헤더 수'));
@@ -2030,7 +2042,9 @@ const PCC = (() => {
         if (places.state === 'ok' && def === defAll) places.list.forEach(d => put(d.pos, d.size, d.n)); else loose += def;   // 팬갈이로 일부만 남기면 어디 남길지 몰라 '위치 미정'으로 셈
         const sfRows = rows.filter(r => r.it && r.it.cat === '시스템팬');
         sfRows.forEach(r => { const u = fanUnits(r), sp = fanPosSplit(r.pos, u); if (sp) Object.entries(sp).forEach(([p, k]) => put(p, fanSize(r.it), k)); else loose += u; });
-        const rad = radInfo(cool);
+        const aioOn = cs.aioPos !== undefined && (!cool || rows.some(r => r.it && r.it.cat === 'CPU쿨러' && r.it.bundleOf === cs.name));   // 케이스에 수랭이 미리 달려 있음
+        if (aioOn && cs.aioPos) used[cs.aioPos] = Math.max(1, used[cs.aioPos]);
+        const rad = aioOn && cool && cool.bundleOf === cs.name ? null : radInfo(cool);
         if (radPlan) loose = Math.max(0, loose - radPlan.loose);   // 라디에 쓰는 시스템팬은 아래에서 라디 자리에 놓음
         let radNote = '';
         if (rad && rad.fans) {
@@ -5001,6 +5015,7 @@ const PCC = (() => {
         const cap = (slots[p] || {})[z] || 0;
         if (!cap || (N > 1 && cap < N)) { if (cur === p) opts.push([p, p + ' (자리 없음)']); continue; }
         const dn = places && places.state === 'ok' ? places.list.filter(d => d.pos === p).reduce((a, d) => a + d.n, 0) : 0;
+        if (cs.aioPos === p) { if (cur === p) opts.push([p, p + ' (기본 제공 수랭 자리)']); continue; }
         opts.push([p, `${p} (${z ? z + 'mm ' : ''}${cap}자리${dn ? ' · 기본 팬 ' + dn : ''})`]);
       }
       if (N > 1) { /* 일체형은 나눠 달 수 없음 */ } else if (units > 1) {
@@ -7429,7 +7444,7 @@ const PCC = (() => {
       cs.addEventListener('change', () => { row.count = Number(cs.value); saveBuild(); render(); });
       sub.append(cs);
     }
-    if (it.cat === '시스템팬' || (it.cat === 'CPU쿨러' && PCC.radInfo(it))) sub.append(posSelect(row, it));
+    if (it.cat === '시스템팬' || (it.cat === 'CPU쿨러' && it.aio === undefined && PCC.radInfo(it))) sub.append(posSelect(row, it));
     if (it.cat === 'RAM') {
       const pk = PCC.isPkg(it);
       const cs = el('select', { title: pk ? '세트 수 (패키지 한 세트 = 램 ' + PCC.PKG_STICKS + '개)' : '개수' }, (pk ? [1, 2] : [1, 2, 4]).map(n => el('option', { value: n, selected: n === row.count, text: n + (pk ? '세트' : '개') })));
@@ -7895,13 +7910,14 @@ const PCC = (() => {
     if (fl) {
       const box = el('div', { class: 'fanl' });
       fl.list.forEach(x => {
+        if (x.aio) { box.append(el('div', { class: 'fanr' }, el('b', { text: x.pos }), el('div', {}, el('div', { text: '기본 제공 수랭 쿨러' }), el('div', { class: 'hint', text: '라디에이터가 달려 있어 팬을 따로 달지 않음' })), el('span'))); return; }
         const cap = Object.entries(x.per).sort((a, b) => b[0] - a[0]).map(([z, n]) => `${z}mm ${n}개`).join(' 또는 ') || x.defs.map(d => `${d.size}mm ${d.n}개`).join(', ');
         const st = fl.state === 'unknown' ? '' : fl.state === 'loose' ? '비어 있음 (동봉 팬을 직접 장착)' : !x.have ? '비어 있음' : `기본 제공 ${x.have}개${x.odd ? ` (${x.blade === '역방향' ? '정방향' : '역방향'} 팬)` : ''}${x.left ? `, ${x.left}자리 비어 있음` : ''}`;
         box.append(el('div', { class: 'fanr' }, el('b', { text: x.pos }), el('div', {}, el('div', { text: `${x.blade} ${cap}` }), st ? el('div', { class: 'hint', text: st }) : null), el('span', { class: 'fanb ' + (x.role === '흡기' ? 'in' : 'out'), text: x.role })));
       });
       const need = fl.state === 'unknown' ? '' : ['역방향', '정방향'].flatMap(b => Object.entries(fl.fill[b] || {}).sort((m, n) => n[0] - m[0]).map(([z, n]) => `${b} ${z}mm ${n}개`)).join(' + ');
       if (need) box.append(el('div', { class: 'fanr need' }, el('div', {}, el('div', { class: 'hint', text: '모두 채우려면' }), el('div', { text: need }))));
-      d.append(el('div', { class: 'sec', text: '권장 팬 배열' }), box, el('div', { class: 'hint py6', text: (fl.own ? '이 케이스의 구조에 맞춘 배열입니다.' : '일반적인 공기 흐름 기준입니다.') + ' 라디에이터를 다는 자리는 라디에이터 팬이 대신합니다.' }));
+      d.append(el('div', { class: 'sec', text: '권장 팬 배열' }), box, el('div', { class: 'hint py6', text: (fl.own ? '이 케이스의 구조에 맞춘 배열입니다.' : '일반적인 공기 흐름 기준입니다.') + (it.aioPos ? '' : ' 라디에이터를 다는 자리는 라디에이터 팬이 대신합니다.') }));
     }
     // 스펙: 견적 공유 '전체 항목'과 같은 정리본 (시트 원래 칸 + 새 정보를 주는 검색용 항목만, 합친 칸은 나눈 항목으로). 검색 조건은 그대로 모든 항목 사용 (1.1.21~)
     const specRows = PCC.specPairsFor(it, {}, true).slice(3);
