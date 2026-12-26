@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기 (베타)
 // @namespace    https://github.com/PC-CAL/PC-PARTS-DATA/beta
-// @version      1.5.7.3
+// @version      1.5.7.4
 // @updateURL    https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @downloadURL  https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
@@ -221,6 +221,7 @@ const PCC = (() => {
       version: '', priceDate: '',
       strip: Object.fromEntries(Object.entries(DEFAULT_RULES.strip).map(([k, v]) => [k, new RegExp(v)])),
       aliases: DEFAULT_RULES.aliases.map(([a, b]) => [a.toLowerCase(), b]),
+      specNotes: null,   // 상세 스펙 항목 안내 { 분류: { 항목: 글 } } (시트 '스펙 안내' 줄 = 각 탭 2행 메모, 12/27)
       topGlass: null,   // 상단 패널로 유리와 메쉬가 함께 들어 있고 보통 유리를 쓰는 케이스 (시트 '상단 유리' 줄, 12/27)
       fanLay: null   // 일반 규칙과 팬 방향이 다른 케이스 { 제품명: { 위치: { blade, role } } } (시트 '팬 배열' 줄, 12/26)
     };
@@ -230,6 +231,7 @@ const PCC = (() => {
       const cat = norm(r[5]), key = norm(r[6]), val = String(r[7] || '').trim();
       if (!cat || !val) continue;
       if (key === '이름에서 지울 패턴') { try { rules.strip[cat] = new RegExp(val); } catch (e) {} }
+      else if (key === '스펙 안내') { const m = val.match(/^(.+?)\s*=>\s*([\s\S]+)$/); if (m) ((rules.specNotes ||= {})[cat] ||= {})[m[1]] = m[2]; }
       else if (key === '상단 유리') (rules.topGlass ||= new Set()).add(norm(val));
       else if (key === '팬 배열') {
         const [n, v] = val.split(/\s*=>\s*/), o = {};
@@ -3501,7 +3503,7 @@ const PCC = (() => {
   // ----- 테마 색 (12/25, 1.4.2.1) -----
   //   설정 > 테마 색. 기본은 초록. 이미지·표 복사·공유 링크도 같은 색. 점수(좋음 초록)·주의·문제·참고 색은 뜻이 있어서 그대로 둠
   const THEME_KEY = 'pcc_theme', THEME_VARS = { '#375623': 'tc', '#2d5016': 'tc-d', '#2b4516': 'tc-k', '#3a5a1f': 'tc-kb', '#5b7f3a': 'tc-s', '#8fb07a': 'tc-l1', '#b7cfa6': 'tc-l2', '#e2efda': 'tc-b3', '#e6f2df': 'tc-b2', '#eef6ea': 'tc-b1', '#f4f8f1': 'tc-b0', '#edf0eb': 'tc-ln', '#dfe9d6': 'tc-hs', '#e7efe1': 'tc-b4', '#f3f6f1': 'tc-b5', '#1a7f37': 'tc-a', '#116329': 'tc-ah' };   // 뒤의 둘은 링크 글자 (초록 테마에서는 예전 색 그대로)
-  const THEMES = { green: ['초록', null], navy: ['남색', ['#1f3d64', '#103360', '#122e53', '#1a3c6a', '#345c8f', '#7390b7', '#a1b7d4', '#d7e3f2', '#dde7f4', '#e8eff8', '#f0f4f9', '#eaedf1', '#d4deeb', '#dfe7f1', '#f0f3f7', '#1f3d64', '#103360']],
+  const THEMES = { green: ['초록', null], navy: ['남색', ['#1f3b8c', '#102a8d', '#10287a', '#193797', '#3457b7', '#738dc9', '#a3b5dc', '#dae2f3', '#dfe6f5', '#eaeef8', '#f1f4f9', '#ebedf1', '#d6ddec', '#e1e6f2', '#f1f3f7', '#1f3b8c', '#102a8d']],
     teal: ['청록', ['#17555d', '#094f58', '#0b444b', '#115963', '#297f8b', '#6eb3bc', '#9dd1d8', '#d5f0f4', '#dbf3f6', '#e7f7f9', '#eff8fa', '#eaf0f1', '#d2eaed', '#def0f2', '#f0f6f7', '#17555d', '#094f58']],
     ink: ['먹색', ['#2e343c', '#242b33', '#20252c', '#2d343d', '#4b545e', '#8d949d', '#b4bac1', '#e1e4e8', '#e6e8eb', '#eef0f2', '#f3f4f6', '#ededee', '#dddfe2', '#e6e8ea', '#f3f3f4', '#2e343c', '#242b33']],
     violet: ['보라', ['#3e2d6a', '#321e66', '#2f1f5b', '#3b296f', '#5a4692', '#897baf', '#b1a7ce', '#e0dbee', '#e4dff2', '#edeaf6', '#f3f1f8', '#ecebf0', '#dbd6e9', '#e5e1ef', '#f2f1f6', '#3e2d6a', '#321e66']] };
@@ -4130,6 +4132,7 @@ const PCC = (() => {
     .altnote { display: flex; gap: 8px; align-items: flex-start; margin: 8px 0; padding: 9px 11px; border-radius: var(--r-sm); background: #fff4d6; border: 1.5px solid #e0a100; border-left-width: 5px; color: #4a3500; font-size: var(--fs-md); line-height: 1.5; text-align: left; } .altnote b { color: #8a4b00; } .altnote .wi { flex: none; margin-top: 2px; } .altnote .altlink { color: #8a4b00; font-size: var(--fs-sm); }
     .pkgnote { margin: 6px 0; padding: 6px 10px; border-radius: var(--r-sm); background: #fff8c5; border: 1px solid #d4a72c; color: #5c4400; font-size: var(--fs-md); font-weight: 600; }
     .difflbl { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; color: #1f2328; font-size: var(--fs-sm); cursor: pointer; }
+    .spi { vertical-align: 1px; margin-left: 2px; position: relative; } .spi::after { content: ''; position: absolute; inset: -9px; } .spi:hover, .spi.on { border-color: var(--tc); color: var(--tc); } .spnote { margin-top: 5px; padding: 6px 9px; border-left: 3px solid var(--tc); background: #f6f8fa; color: #57606a; font-size: var(--fs-sm); line-height: 1.5; font-weight: 400; white-space: normal; word-break: keep-all; }
     .spect td, .spect th { overflow-wrap: anywhere; }   /* 상세 스펙 표: 긴 값(띄어쓰기 없는 영문 등)도 칸 안에서 줄바꿈 */
     .part .sub .ptail { margin-left: auto; display: inline-flex; align-items: center; gap: 8px; flex-wrap: nowrap; }
     .part .sub .ptail .scorebox, .part .sub .ptail .pr, .part .sub .scorebox + .pr { margin-left: 0; }
@@ -5684,6 +5687,15 @@ const PCC = (() => {
   const { SPEC_KEYS, BIOS_MARK } = PCC; const BIOS_NOTE = '', hasBios = () => false;
   const specPairs = (r, full) => PCC.specPairsFor(byKey.get(r.key), r, full);
   // 1.1.27: 화면에서는 PCIe 슬롯을 한 줄에 슬롯 하나씩 (좁은 화면에서 '(…간섭) (2번 칸)'이 중간에 잘리지 않게). 복사 글·이미지는 그대로
+  // 12/27: 항목 이름 옆 'i' — 시트 2행 메모. 누르면 값 아래에 글이 펼쳐짐. 바이오스 괄호는 화면에서만 'i'로 바꾸고 복사·이미지·공유 링크에는 그대로 둠 (거기서는 누를 수 없음)
+  const NOTE_KEYS = { '전력·권장 전원부': ['소비 전력', '권장 전원부'], '낸드': ['낸드 정보'] };   // '주요 항목'에서 이름이 다른 칸
+  function specInfo(it, k, v) {
+    const o = ((db.rules || {}).specNotes || {})[it.cat], t = o && v && v !== '-' ? (NOTE_KEYS[k] || [k]).map(x => o[x]).filter(Boolean).join(' ') : '';
+    if (!t) return { k: [k], v: slotLines(k, v) || '-', more: null };
+    const more = el('div', { class: 'spnote', text: t }), b = el('button', { type: 'button', class: 'ginfo spi', text: 'i', title: t, 'aria-label': k + ' 안내', 'aria-expanded': 'false' }); more.hidden = true;
+    b.addEventListener('click', e => { e.stopPropagation(); more.hidden = !more.hidden; b.classList.toggle('on', !more.hidden); b.setAttribute('aria-expanded', String(!more.hidden)); });
+    return { k: [k + ' ', b], v: (slotLines(k, v) || '-').replace(BIOS_MARK, ''), more };
+  }
   const slotLines = (k, v) => /^PCIe 슬롯$/i.test(k) && v ? String(v).split(/,\s*(?![^()]*\))/).join('\n') : v;
   const slotStyle = k => /^PCIe 슬롯$/i.test(k) ? 'white-space:pre-line' : null;
   const specRows = () => build.rows.filter(r => byKey.get(r.key)).sort((a, b) => CAT_ORDER.indexOf(a.cat) - CAT_ORDER.indexOf(b.cat));
@@ -5709,7 +5721,7 @@ const PCC = (() => {
     if (!rows.length) { body.append(el('div', { class: 'msg', text: '견적에 부품이 없습니다.' })); return; }
     rows.forEach(r => {
       const it = byKey.get(r.key);
-      const grid = el('div', { class: 'sgrid' }, specPairs(r, full).flatMap(([k, v]) => [el('div', { class: 'sk', text: k }), el('div', { class: 'sv' + (v === '-' ? ' empty' : ''), style: slotStyle(k), text: slotLines(k, v) })]));
+      const grid = el('div', { class: 'sgrid' }, specPairs(r, full).flatMap(([k, v]) => { const x = specInfo(it, k, v); return [el('div', { class: 'sk' }, x.k), el('div', { class: 'sv' + (v === '-' ? ' empty' : ''), style: slotStyle(k) }, x.v, x.more)]; }));
       body.append(el('div', { class: 'scard' },
         el('div', { class: 'shead' }, el('span', { class: 'cat', text: it.cat }), el('span', { class: 'snm', text: rowTitle(r) }),
           el('button', { class: 'info', text: '전체 스펙', onclick: () => { state.selected = it; render(); } })),
@@ -8296,7 +8308,7 @@ const PCC = (() => {
     const specRows = PCC.specPairsFor(it, {}, true).slice(3);
     if (specRows.length) {
       d.append(el('div', { class: 'sec', text: '스펙' })); const t = el('table', { class: 'spect' });
-      specRows.forEach(([k, v]) => t.append(el('tr', {}, el('th', { text: k }), el('td', { style: slotStyle(k), text: slotLines(k, v) || '-' }))));
+      specRows.forEach(([k, v]) => { const x = specInfo(it, k, v); t.append(el('tr', {}, el('th', {}, x.k), el('td', { style: slotStyle(k) }, x.v, x.more))); });
       d.append(t);
     }
     if (it.cat === 'RAM' && spec(it, '다이')) d.append(el('div', { class: 'hint py6', text: '다이 정보는 유통사·제조사 공지나 수율을 보고 판단한 값이라 실제 제품과 다를 수 있습니다.' }));
