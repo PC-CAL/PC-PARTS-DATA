@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기 (베타)
 // @namespace    https://github.com/PC-CAL/PC-PARTS-DATA/beta
-// @version      1.5.6.2
+// @version      1.5.6.3
 // @updateURL    https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @downloadURL  https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
@@ -3899,6 +3899,8 @@ const PCC = (() => {
     .fanl { border: 1px solid #e3e7eb; border-radius: var(--r-md); font-size: var(--fs-md); line-height: 1.45; }
     .fanr { display: grid; grid-template-columns: 34px minmax(0,1fr) auto; gap: 8px; align-items: center; padding: 7px 10px; } .fanr + .fanr { border-top: 1px solid #e3e7eb; } .fanr.need { display: block; }
     .fanb { font-size: var(--fs-sm); font-weight: 700; padding: 1px 9px; border-radius: var(--r-pill); white-space: nowrap; } .fanb.in { background: #ddf0ff; color: #0a4f8f; } .fanb.out { background: #fdebd3; color: #8a4600; }
+    .waitc .wv { color: #8b949e !important; } .waitc .sec, .waitc .plt { color: #57606a; }
+    .waitrow { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; background: #fff; border: 1px dashed #d0d7de; border-radius: var(--r-lg); padding: 11px 13px; margin-top: 8px; font: inherit; cursor: pointer; } .waitrow .hint { flex: 1; } .waitrow:hover { border-color: var(--tc); }
     .evb { border-left: 3px solid #d0d7de; background: #f6f8fa; border-radius: 0 var(--r-md) var(--r-md) 0; padding: 7px 10px; font-size: var(--fs-md); line-height: 1.45; }
     .evb + .evb { margin-top: 9px; }
     .evb.plus { border-left-color: #4b7a2a; background: #f1f7ec; } .evb.minus { border-left-color: #cf222e; background: #fff1f0; } .evb.issue { border-left-color: #d4760b; background: #fff6e8; }
@@ -6071,9 +6073,20 @@ const PCC = (() => {
   }
   // 1.2.2: 계산기에 이미 담긴 부품의 상세에서는 '견적에 담기' 버튼을 뺌
   function noAddBtn(det) { det.querySelectorAll('.dmain button').forEach(b => { if (b.textContent === '견적에 담기') b.remove(); }); return det; }
+  // 빈 견적의 오른쪽 칸: 카드 자리는 그대로 두고 값만 '–'·'대기 중'
+  function waitCards() {
+    const tile = l => el('div', { class: 'stile' }, el('div', { class: 'sl', text: l }), el('div', { class: 'sv' }, el('b', { class: 'wv', text: '–' }), el('span', { text: ' / 10' })));
+    const ln = (k, big) => el('div', { class: 'line' + (big ? ' big' : '') }, el('span', { text: k }), el('span', { class: 'wv', text: '–' }));
+    return [
+      el('div', { class: 'sum scores waitc' }, el('div', { class: 'sgrid2' }, tile('평균 성능'), tile('평균 추천')), el('div', { class: 'verdict hold' }, el('div', { class: 'vt' }, el('b', { text: '대기 중' })), el('div', { class: 'vtx', text: '부품을 담으면 판정합니다.' }))),
+      el('div', { class: 'sum pline1 waitc' }, el('span', { class: 'pl' }, el('b', { class: 'plt', text: '파워 계산' }), el('span', { class: 'plv hint' }, '대기 중'))),
+      el('div', { class: 'sum compat waitc' }, el('div', { class: 'sec', text: '호환성 검사' }), el('div', { class: 'hint', text: '대기 중' })),
+      el('div', { class: 'sum totals waitc' }, ln('부품 합계'), ln('조립비'), ln('총합', true)),
+      el('div', { class: 'sum waitc' }, el('div', { class: 'sec mt4', text: '내보내기' }), el('div', { class: 'hint', text: '대기 중' }))];
+  }
   function splitBuild() {
-    if (!isWide() || !build.rows.length) return;
-    const kids = [...body.children], left = kids.filter(n => n.classList.contains('part') || n.classList.contains('miss') || n.classList.contains('lackcats') || n.classList.contains('err'));
+    if (!isWide()) return;
+    const kids = [...body.children], left = kids.filter(n => n.classList.contains('part') || n.classList.contains('miss') || n.classList.contains('lackcats') || n.classList.contains('err') || (!build.rows.length && !n.classList.contains('waitc')));
     let right = kids.filter(n => !left.includes(n));
     // 1.2.2: 상세를 누른 부품이 있으면 오른쪽 칸을 그 부품 상세로 바꿈 (× 닫으면 점수·합계로 돌아감)
     const sideIt = state.buildSide && build.rows.some(r => r.key === state.buildSide) && byKey.get(state.buildSide);
@@ -6570,13 +6583,229 @@ const PCC = (() => {
     else { const al = opsFor(state.cat, h); state.filters.push(isRangeCol(state.cat, h) ? { h, op: 'range', min: '', max: '' } : { h, op: al[0], v: '' }); state.fEdit = state.filters.length - 1; }
     state.fPop = false; state.fQ = ''; state.fFocus = true; render();
   }
+  // 조건 검색에서 같은 뜻으로 쓰는 말 (조건 이름에 없는 말만). 앞부분만 쳐도 찾음
+  const COND_SYN = {
+    '메인보드': { '성능 점수': '벤치',
+      '추천 점수': '가성비',
+      '소켓': 'CPU 소켓, 플랫폼, 호환 CPU, LGA1700, LGA1851, 1700, 1851',
+      '칩셋': '보드 등급',
+      '규격': '크기, 사이즈, 폼팩터, 보드 크기, ATX, M-ATX, 엠에이티엑스, ITX, E-ATX',
+      'BTF': '후면 커넥터, 백커넥트, 뒷면 커넥터, 선정리, 스텔스, 프로젝트 제로, 히든',
+      '제조사': '브랜드, 회사, 메이커, 업체, 만든 곳',
+      '색상': '컬러, 색깔, 흰색, 검정, 하얀색, 검은색, 핑크, 실버, 회색',
+      '전원부 총 전류': 'VRM, 페이즈, 암페어, A',
+      '모스펫 종류': '전원부, MOSFET, DrMOS, 닥터모스, SPS, VRM',
+      'PCB': '기판, 레이어, 층수, 몇 층, 8층, 6층',
+      '전원부 방열판 등급': '히트싱크, 발열, VRM 방열판',
+      '보조전원': 'CPU 전원, CPU 보조전원, EPS, 8핀, 4핀, 8+8',
+      '램 슬롯': '메모리 슬롯, 딤, DIMM, 램 개수, 2슬롯, 4슬롯',
+      '램 용량': '메모리 용량, 최대 램, 최대 메모리, 256GB, 128GB',
+      '램 속도': '메모리 속도, 램 클럭, 램 오버, 메모리 클럭, 오버클럭, MT/s, XMP, EXPO',
+      'M.2 전체 슬롯 수': 'SSD 슬롯, SSD 개수, 엠닷투, NVMe, 저장장치, 스토리지',
+      'M.2 5.0 슬롯 수': 'SSD 슬롯, PCIe 5.0, 젠5, Gen5, NVMe, 엠닷투',
+      'M.2 SATA 지원 슬롯 수': 'M.2 사타, 사타 SSD, 엠닷투',
+      'SATA': '사타, 하드, HDD, 하드디스크, 저장장치, 스토리지',
+      'M.2 방열판 슬롯 수': 'SSD 방열판, 엠닷투 방열판, 히트싱크',
+      '양면 방열판 슬롯 수': 'M.2 양면 방열판, SSD 방열판, 하단 방열판, 써멀패드',
+      '무나사 방열판 슬롯 수': 'M.2 방열판, 나사 없는, 툴리스, 원터치, 공구 없는',
+      '이지 클립 슬롯 수': 'M.2 클립, 나사 없는, 툴리스, 원터치, EZ, 래치',
+      '메인 슬롯': '그래픽카드 슬롯, 글카 슬롯, PCIe, x16, PCIe 5.0, PCIe 4.0',
+      'x16 형태 슬롯 수': '그래픽카드 슬롯, PCIe 슬롯, 확장 슬롯, 듀얼 그래픽카드',
+      '전체 슬롯 수': 'PCIe 슬롯, 확장 슬롯, PCI 슬롯',
+      '슬롯 위치': 'PCIe 위치, 그래픽카드 위치, 간섭, 첫 번째 슬롯',
+      '레거시 PCI': '구형 PCI, 옛날 PCI, 일반 PCI, 사운드카드',
+      '우측 뚫림 슬롯 수': '오픈 슬롯, 뚫린 슬롯, 뒤 트임, PCIe x1',
+      'PCIE 슬롯 이지 래치': '그래픽카드 분리, 퀵 릴리즈, EZ, 원터치, 버튼',
+      '레인 공유 분류': '대역폭, 속도 저하, 레인 분할, 슬롯 공유',
+      'x8/x8 지원': '레인 분할, 바이퍼케이션, 듀얼 그래픽카드, SLI, 8배속',
+      '팬헤더 수': '팬 커넥터, 시스템팬, 쿨링팬, SYS_FAN',
+      'ARGB 헤더 수': 'LED, 5V, 3핀, 조명',
+      '12V RGB 헤더 수': 'LED, 4핀, 조명',
+      '전용 커넥터 수': '전용 헤더, 독자 규격, EZ, 자체 커넥터',
+      '전면 C타입 헤더 속도': 'USB, USB-C, 케이스 C타입, 타입C, Type-C, 전면 USB, 20Gbps, Type-E, 타입E, 키-A, Key-A',
+      '전면 C타입 헤더 수': 'USB, USB-C, 케이스 C타입, 타입C, Type-C, 전면 USB, Type-E, 타입E, 키-A, Key-A',
+      '전면 A타입 헤더 수': 'USB 3.0, USB, 전면 USB, 19핀, 타입A',
+      '전면 2.0 헤더 수': 'USB 2.0, USB, 전면 USB, 9핀, 수랭 LCD, AIO 컨트롤러, 수랭 USB',
+      '썬더볼트': 'Thunderbolt, USB4, 40Gbps, 80Gbps, 선더볼트',
+      '후면 C타입 최고 속도': 'USB, USB-C, 백패널, 타입C, Type-C, 포트, 20Gbps',
+      '후면 C타입 수': 'USB, USB-C, 백패널, 타입C, Type-C, 포트',
+      '후면 A타입 3.x 수': 'USB 3.0, USB 3.2, USB, 백패널, 포트, 타입A',
+      '후면 A타입 수': 'USB, USB 개수, 백패널, 포트, 타입A',
+      '후면 2.0 수': 'USB 2.0, USB, 백패널, 포트, 키보드, 마우스',
+      '랜 속도': '유선랜, 이더넷, LAN, 인터넷, 네트워크, 2.5G, 5G, 10G, 기가',
+      '랜 포트 수': '유선랜, 듀얼랜, 이더넷, LAN, 네트워크',
+      '무선랜·블루투스': '와이파이, WIFI, 블투, Bluetooth',
+      'WIFI 규격': '와이파이, 무선랜, 와이파이7, 와이파이6, 와이파이6E',
+      '블루투스 버전': '블투, Bluetooth, 무선',
+      '사운드칩셋': '오디오, 소리, Realtek',
+      '사운드 등급': '오디오, 소리, 앰프, DAC, 음질',
+      '부가기능 태그': '특징, 옵션, Q-LED',
+      '디버그 표시': 'Q-LED, 디버그 LED, POST 코드, 에러 표시, 진단' },
+    '그래픽카드': { '성능 점수': '벤치',
+      '추천 점수': '가성비',
+      '칩셋 제조사': '엔비디아, 지포스, 라데온, 인텔, 아크',
+      '칩셋': 'GPU, 모델, 등급, RTX, 9070 XT',
+      'VRAM 용량': '브이램, 비램, 메모리, 그래픽 메모리, GB, 8GB, 12GB, 16GB',
+      '제조사': '브랜드, 회사, 메이커, 업체, 만든 곳',
+      '색상': '컬러, 색깔, 흰색, 검정, 하얀색, 검은색, 핑크, 실버, 회색',
+      '가로 길이': '크기, 사이즈, 장착 길이, mm',
+      '세로 길이': '높이, 폭, 크기, 사이즈, mm',
+      '두께': '슬롯, 몇 슬롯, 크기, 사이즈, 2슬롯, 3슬롯, mm',
+      '커넥터 종류': '보조전원, 전원, 전원 포트, 케이블, 12V-2x6, 12VHPWR, 16핀, 8핀',
+      '8핀 개수': '보조전원, 전원, 전원 포트, 케이블, PCIe 8핀',
+      '전원부 총 전류': 'VRM, 페이즈, 암페어, A',
+      '기본 전력': '소비 전력, 전기, TDP, TGP, 와트, W, 전력 제한',
+      '최대 제한 전력': '소비 전력, 전기, TGP, 와트, W, 전력 제한, 전력 해제',
+      '파워 리밋': '전력 제한, PL, 전력 해제, 오버',
+      '부스트 클럭': '속도, MHz, 오버클럭, OC',
+      '팩토리 오버': '오버클럭, OC, 팩토리 OC, 공장 오버, 공오버',
+      '쿨링 등급': '티어, 체급, 쿨러, 발열, 온도',
+      '쿨링 방식': '쿨러, 수랭, 공랭, 수냉, 공냉, 블로워, 발열',
+      '팬 개수': '쿨링팬, 팬 수, 몇 팬, 2팬, 3팬, 듀얼팬, 트리플팬, 쿨링, 1팬',
+      '후면 팬': '뒷면 팬, 4팬, 백플레이트 팬',
+      '팬 크기': '쿨링팬, 팬 사이즈, 팬 지름, 구경, 92mm, 120mm, 140mm',
+      '히트파이프 개수': '구리관, 쿨링, 쿨러',
+      '베이퍼챔버 여부': '베챔, 쿨링, 쿨러',
+      '출력 포트': 'HDMI, DP, 디스플레이포트, 모니터, 단자, 영상 출력',
+      '부가기능': '특징, RGB, ARGB, 제로팬' },
+    'SSD': { '성능 점수': '벤치',
+      '추천 점수': '가성비',
+      '인터페이스': '규격, 세대, 속도, PCIe, NVMe, SATA, 사타, M.2, 젠4, 젠5, Gen4, Gen5, 4.0, 5.0, 3.0',
+      '용량 급': '테라, TB, GB, 250GB, 256GB, 500GB, 512GB, 1TB, 2TB, 4TB, 8TB, 1테라, 2테라, 4테라, 8테라',
+      '양면/단면': '두께, 칩 배치, 노트북',
+      '낸드 종류': 'NAND, 플래시, 셀, MLC, SLC',
+      '낸드 제조사': 'NAND, 플래시, 하이닉스, Hynix, Samsung, Micron, Kioxia, 솔리다임, Solidigm, 양쯔',
+      '낸드 혼용': '섞임, 낸드 변경, 뒤바뀜, 돌려막기',
+      '컨트롤러 제조사': '맥시오, Phison, SMI, Maxio, InnoGrit, Realtek',
+      '디램': 'DRAM, 디램리스, DRAM리스, 디램 있음, 디램 없음, HMB, 캐시 메모리',
+      '디램 종류': 'DRAM, DDR4, LPDDR4',
+      'TB당 디램': 'DRAM, 디램 용량, 캐시 메모리',
+      '순차 읽기': '읽기 속도, 속도, 리드, MB/s',
+      '순차 쓰기': '쓰기 속도, 속도, 라이트, MB/s',
+      '랜덤 4K 읽기': '속도, IOPS, 랜덤 읽기',
+      '랜덤 4K 쓰기': '속도, IOPS, 랜덤 쓰기',
+      'SLC 캐싱': '캐시, 쓰기 캐시, 속도 저하, 지속 쓰기',
+      'TBW': '수명, 내구성, 쓰기 수명, 내구',
+      'TB당 TBW': '수명, 내구성, 쓰기 수명, 내구, DWPD',
+      '보증 기간': 'AS, A/S, 에이에스, 워런티, 무상 AS, 품질보증, 몇 년' },
+    '파워서플라이': { '성능 점수': '벤치',
+      '추천 점수': '가성비',
+      '정격 출력': '용량, 파워 용량, 와트, W, 전력, 650W, 750W, 850W, 1000W, 1200W',
+      '규격': '크기, 사이즈, 폼팩터, 파워 크기, ATX, SFX, SFX-L, ATX 3.0, ATX 3.1',
+      '깊이': '길이, 파워 길이, 크기, 사이즈, mm',
+      '모듈러 방식': '케이블 분리, 선 분리, 선정리, 비모듈러, 일체형',
+      '유통사': '수입사, AS, 브랜드, 판매사',
+      'OEM 제조사': '실제 제조사, 플랫폼, 만든 곳',
+      '무상 AS': 'A/S, 에이에스, 보증, 보증 기간, 워런티, 품질보증, 몇 년',
+      '80PLUS 등급': '효율, 인증, 80플러스, 에이티플러스',
+      'Cybenetics 효율': '인증, 사이베네틱스, 사이버네틱스, 등급, ETA',
+      'Cybenetics 소음': '조용한, 저소음, 사이베네틱스, 사이버네틱스, 람다, LAMBDA, dB, 데시벨',
+      '1차 콘덴서 원산지': '캐패시터, 커패시터, 일제, 일본산, 일본제, 대만산, 대만제, 중국산, 중국제',
+      '1차 콘덴서 온도': '캐패시터, 커패시터, 105도, 85도, 내열',
+      '2차 콘덴서 원산지': '캐패시터, 커패시터, 일제, 일본산, 일본제, 대만산, 대만제, 중국산, 중국제',
+      'CPU 보조전원 구성': 'CPU 케이블, EPS, 8핀, 4+4, 8+8, 8+4, 듀얼 8핀',
+      '보조전원 케이블': '그래픽카드 케이블, 글카 케이블, PCIe 케이블, 8핀, 12V-2x6',
+      'PCIe 8핀 커넥터 수': '그래픽카드 케이블, 글카 케이블, 6+2핀, 보조전원',
+      'PCIe 케이블 가닥 수': '그래픽카드 케이블, 글카 케이블, 8핀, 독립 케이블, Y자, 보조전원',
+      '12V-2x6 개수': '네이티브, 12VHPWR, 16핀, 그래픽카드 케이블, 글카 케이블, 보조전원, 신형 케이블',
+      '12V-2x6 최대 W': '12VHPWR, 16핀, 600W, 450W, 그래픽카드 케이블, 보조전원, 신형 케이블',
+      'SATA 커넥터 수': '사타, 하드 케이블, SSD 케이블, 케이블',
+      'MOLEX 커넥터 수': '몰렉스, IDE, 4핀, 케이블' },
+    '케이스': { '성능 점수': '벤치',
+      '추천 점수': '가성비',
+      '제조사': '브랜드, 회사, 메이커, 업체, 만든 곳',
+      '타입': '종류, 디자인, 파노라마, 메쉬, 강화유리',
+      '색상': '컬러, 색깔, 흰색, 검정, 하얀색, 검은색, 회색',
+      '보드 규격 등급': '보드 크기, 메인보드 크기, 메인보드 규격, 폼팩터, 크기, 사이즈, 타워, ATX, M-ATX, ITX, E-ATX, 미들타워, 미니타워, 빅타워',
+      'BTF 지원': '후면 커넥터, 백커넥트, 뒷면 커넥터, 스텔스, 프로젝트 제로',
+      '가로': '폭, 너비, 크기, 사이즈, mm',
+      '깊이': '길이, 크기, 사이즈, 앞뒤, 앞뒤 길이, mm',
+      '높이': '키, 세로, 크기, 사이즈, mm',
+      '부피': '용량, 리터, L, 크기, 사이즈',
+      '공랭 쿨러 최대 높이': 'CPU 쿨러 높이, 쿨러 장착, 쿨러 크기, 타워 쿨러, 호환',
+      '그래픽카드 최대 길이': '글카 길이, VGA 길이, 그래픽카드 크기, 글카 크기, 호환',
+      '그래픽카드 최대두께': '글카 두께, VGA 두께, 그래픽카드 슬롯, 그래픽카드 크기, 글카 크기, 호환',
+      'PCIe 슬롯': '확장 슬롯, 그래픽카드 슬롯, 수직 장착, 라이저',
+      '파워 규격': '파워서플라이, PSU, 파워 크기, SFX, ATX 파워',
+      '파워 최대 길이': '파워 깊이, 파워서플라이 길이, PSU, 파워 크기',
+      '기본 팬 개수': '기본 제공 팬, 팬 포함, 번들 팬, 쿨링팬, 팬 수',
+      '리버스팬 개수': '역방향 팬, 역날개',
+      '기본 팬 크기': '기본 제공 팬, 쿨링팬, 팬 사이즈, 120mm, 140mm',
+      '팬 MOLEX 연결': '몰렉스, IDE, 팬 전원, PWM, 팬 연결',
+      '기본 팬 위치': '기본 제공 팬, 전면 팬, 후면 팬, 상단 팬, 하단 팬, 측면 팬',
+      '120mm 팬 장착 수': '팬 자리, 팬 추가, 팬 슬롯, 시스템팬',
+      '140mm 팬 장착 수': '팬 자리, 팬 추가, 팬 슬롯, 시스템팬',
+      '기타 크기 팬': '팬 자리, 160mm, 180mm, 200mm, 92mm, 80mm, 대형 팬',
+      '전면 C타입 속도': 'USB, 전면 USB, USB-C, 타입C, Type-C, 포트, 20Gbps',
+      '전면 C타입 수': 'USB, 전면 USB, USB-C, 타입C, Type-C, 포트',
+      '전면 A타입 수': 'USB, USB 3.0, 타입A, 포트, 전면 USB',
+      '전면 2.0 수': 'USB, USB 2.0, 포트, 전면 USB',
+      '2.5" 최대': '2.5인치, SSD, 저장장치, 스토리지, 베이, 사타 SSD, SATA',
+      '3.5" 최대': '3.5인치, 하드, HDD, 하드디스크, 저장장치, 스토리지, 베이, NAS',
+      '부가기능 태그': '특징, 옵션, 방음, 저소음',
+      '주의사항': '단점, 유의사항, 간섭, 참고',
+      '라디 120계열': '라디에이터, 수랭, 수냉, 일체형 수랭, AIO, 라디 크기, 1열, 2열, 3열, 4열, 120mm, 240mm, 360mm, 480mm',
+      '라디 140계열': '라디에이터, 수랭, 수냉, 일체형 수랭, AIO, 라디 크기, 140mm, 280mm, 420mm',
+      '라디 최대두께': '라디에이터, 수랭, 수냉, 일체형 수랭, AIO, 두께, 호환',
+      '라디 최대길이': '라디에이터, 수랭, 수냉, 일체형 수랭, AIO, 길이, 호환' },
+    'CPU쿨러': { '성능 점수': '벤치',
+      '추천 점수': '가성비',
+      '쿨러 종류': '분류, 수냉, 공냉, 일체형 수랭, AIO',
+      '타워': '트윈타워, 타워형',
+      '라디 크기': '라디에이터, 수랭, 수냉, 열, 1열, 2열, 3열, 4열, 240mm, 280mm, 360mm, 420mm, 480mm',
+      '색상': '컬러, 색깔, 흰색, 검정, 하얀색, 검은색, 회색',
+      '펌프 최대 RPM': '펌프 속도, 펌프 회전수, 수랭, 펌프 소음',
+      '히트파이프 개수': '구리관, 6파이프, 7파이프',
+      '팬 개수': '쿨링팬, 팬 수, 몇 팬, 2팬, 3팬, 듀얼팬, 트리플팬',
+      '팬 크기': '쿨링팬, 팬 사이즈, 팬 지름, 구경, 92mm, 120mm, 140mm',
+      '리버스팬 개수': '역방향 팬, 역날개',
+      '라디 길이': '라디에이터 길이, 수랭 크기, 수냉 크기, 크기, 사이즈, 장착 길이, 호환',
+      '라디 두께': '라디에이터 두께, 수랭 두께, 수냉 두께, 호환',
+      '팬 두께': '슬림 팬, T, 25T, 15T',
+      '라디+팬 두께': '라디에이터 두께, 총 두께, 수랭 두께, 수냉 두께, 호환',
+      '수랭 호스': '호스 길이, 튜브, 수냉 호스, 라인 길이',
+      '쿨러 높이': '공랭 높이, 크기, 사이즈, 장착 높이, 케이스 호환, 호환, LP, LP쿨러, 로우 프로파일, 하향식',
+      '램 최대 높이': '램 간섭, 메모리 높이, 램 높이, 호환',
+      '부가기능 태그': '특징, 옵션, 온도 표시',
+      '주의사항': '단점, 유의사항, 간섭, 참고' }
+  };
+  // 시트에 있는 값(제조사·칩셋·태그 이름 등)으로도 찾는 조건 — 시트에 새 값이 생기면 저절로 통함
+  const COND_AUTO = ["소켓", "칩셋", "칩셋 제조사", "제조사", "타입", "색상", "유통사", "OEM 제조사", "낸드 종류", "낸드 제조사", "컨트롤러 제조사", "사운드칩셋", "모듈러 방식", "80PLUS 등급", "쿨링 등급", "쿨러 종류", "타워", "부가기능 태그", "부가기능"];
+  const condKey = t => String(t).toLowerCase().replace(/[\s·.\-\/"]/g, '');
+  const COND_UNIT = /^\d+(?:\.\d+)?(w|a|mm|gb|tb|rpm|mhz|ghz|db|gbps|cfm)$/;
+  let condVals = { db: null, m: {} };
+  function condValues(cat, h) {
+    if (!COND_AUTO.includes(h)) return [];
+    if (condVals.db !== db) condVals = { db, m: {} };
+    const id = cat + '|' + h; if (condVals.m[id]) return condVals.m[id];
+    const set = new Set();
+    db.items.forEach(it => { if (it.cat === cat) String(fieldValue(it, h) || '').split(/\s*,\s*/).forEach(v => {
+      v = v.replace(/\(.*$/, '').trim(); if (!v || /^(없음|불명|특수|-|\?)$/.test(v)) return;
+      set.add(condKey(v)); v.split(/[\s·\/]+/).forEach(w => { if (!/^\d/.test(w) && condKey(w).length > 1) set.add(condKey(w)); }); }); });
+    return condVals.m[id] = [...set];
+  }
+  // 조건 h가 검색어 q에 맞는지: 이름에 들어 있거나, 같은 뜻으로 쓰는 말이 q로 시작. 여러 낱말이면 모두 맞아야 함
+  function condMatch(cat, h, q) {
+    const words = ((COND_SYN[cat] || {})[h] || (COND_SYN[cat] || {})[h.replace(/^.+(?= 라디 )/, '').trim()] || '').split(',').map(condKey).filter(Boolean), name = condKey(h), vals = condValues(cat, h);
+    const one = k => !k || name.includes(k) || words.some(w => (k.length < 2 ? w === k : w.startsWith(k))) || (k.length > 1 && vals.some(v => v.startsWith(k)));
+    if (one(condKey(q))) return true;
+    const parts = q.split(/\s+/).map(condKey).filter(Boolean);
+    return parts.length > 1 && parts.every(one);
+  }
+  function condFinder(cat, names, q) {
+    if (!q) return () => true;
+    let hit = new Set(names.filter(h => condMatch(cat, h, q)));
+    const u = !hit.size && condKey(q).match(COND_UNIT);   // '900W'처럼 숫자+단위만 쳤으면 그 단위를 쓰는 조건
+    if (u) hit = new Set(names.filter(h => condMatch(cat, h, u[1])));
+    return h => hit.has(h);
+  }
   function filterPopover(cols) {
     const have = new Set(cols), used = new Set(state.filters.filter(fDone).map(f => f.h));
     const nm = h => h.replace(/^@/, '');
     const q = String(state.fQ || '').trim().toLowerCase();
     const chip = (h, label) => el('button', { type: 'button', class: 'fchipbtn' + (used.has(h) ? ' used' : ''), title: nm(h), onclick: () => pickFilterCol(h) }, used.has(h) ? '✓ ' : '', label || nm(h));
     const pop = el('div', { class: 'fpop' });
-    const big = cols.length >= 20;
+    const big = cols.length >= 20, found = condFinder(state.cat, cols.map(nm), q);
     let search = null;
     if (big) {
       search = el('input', { type: 'search', class: 'fpq', placeholder: '조건 검색 (예: ' + ({ CPU: '코어, 클럭, 내장 그래픽', 메인보드: '전원부, M.2, 팬 헤더', RAM: '클럭, CL, 높이', 그래픽카드: '길이, 두께, 보조전원', SSD: '디램, 낸드, 읽기', 파워서플라이: '용량, 모듈러, 12V-2x6', 케이스: '그래픽카드 길이, 라디, 팬', CPU쿨러: '높이, 라디, 팬', 시스템팬: '크기, 풍량, 소음' }[state.cat] || '이름, 크기, 개수').split(',')[0] + ')', value: state.fQ || '' });   // 12/24: 분류별 예시 (한 단어만 — 좁은 폰에서 잘리지 않게)
@@ -6590,7 +6819,7 @@ const PCC = (() => {
       if (list === '@RAD') {
         const rad = RAD_ROWS.flatMap(r => RAD_COLS.map(c => `${r} 라디 ${c}`)).filter(h => have.has(h));
         rad.forEach(h => placed.add(h));
-        const hits = rad.filter(h => !q || h.toLowerCase().includes(q));
+        const hits = rad.filter(h => found(nm(h)));
         if (!hits.length) return;
         const t = el('table', { class: 'fradt' }, el('tr', {}, el('th', {}), ...RAD_COLS.map(c => el('th', { text: c }))),
           ...RAD_ROWS.map(r => el('tr', {}, el('th', { text: r }), ...RAD_COLS.map(c => { const h = `${r} 라디 ${c}`; return el('td', {}, have.has(h) && hits.includes(h) ? chip(h, used.has(h) ? '' : '선택') : ''); }))));
@@ -6599,10 +6828,10 @@ const PCC = (() => {
       }
       const hs = list.map(x => cols.find(h => nm(h) === x)).filter(Boolean);
       hs.forEach(h => placed.add(h));
-      const hits = hs.filter(h => !q || nm(h).toLowerCase().includes(q));
+      const hits = hs.filter(h => found(nm(h)));
       if (hits.length) pop.append(el('div', { class: 'fgrp' }, el('div', { class: 'fgh', text: g }), el('div', { class: 'fgrid' }, hits.map(h => chip(h)))));
     });
-    const rest = cols.filter(h => !placed.has(h) && (!q || nm(h).toLowerCase().includes(q)));
+    const rest = cols.filter(h => !placed.has(h) && found(nm(h)));
     if (rest.length) pop.append(el('div', { class: 'fgrp' }, el('div', { class: 'fgh', text: groups.length ? '기타' : '항목' }), el('div', { class: 'fgrid' }, rest.map(h => chip(h)))));
     if (q && pop.querySelectorAll('.fchipbtn').length === 0) pop.append(el('div', { class: 'hint', text: '맞는 조건이 없습니다.' }));
     if (big) setTimeout(() => { const n = root.querySelector('.fpq'); if (n && !state.fQ) n.focus(); }, 0);
@@ -7282,11 +7511,14 @@ const PCC = (() => {
 
     if (!build.rows.length && !build.misses.length) {
       if (exOf(build).length) body.append(renderExtras());
-      body.append(el('div', { class: 'msg', text: '사양을 붙여넣고 "부품 찾기"를 누르면 견적표가 만들어집니다. 잘못 찾은 부품은 줄마다 다른 후보로 바꿀 수 있습니다.' }));
-      // 12/24: 웹 버전 로딩 화면에 있던 안내(금방 지나가 못 읽던 것)를 빈 계산기 안내로 옮김
-      if (__pccSiteRun) body.append(el('div', { class: 'msg pt0' },
-        el('div', { text: '사양표 이미지는 붙여넣거나(Ctrl+V) "이미지 파일"로 올리고, 글자로 된 사양은 그대로 붙여넣으면 됩니다.' }),
-        el('div', {}, '완본체 판매 페이지에서 바로 읽으려면 ', el('a', { href: UPDATE_URL, target: '_blank', rel: 'noopener', style: 'color:var(--tc);font-weight:600', text: '스크립트 설치' }), '를 이용하세요.')));
+      // 안내는 한 칸에 모음 (웹 버전은 사진·스크립트 안내까지)
+      const intro = el('div', { class: 'msg' }, el('div', { text: '사양을 붙여넣고 "부품 찾기"를 누르면 견적표가 만들어집니다. 잘못 찾은 부품은 줄마다 다른 후보로 바꿀 수 있습니다.' }));
+      if (__pccSiteRun) intro.append(
+        el('div', { class: 'mt6', text: '사양표 이미지는 붙여넣거나(Ctrl+V) "이미지 파일"로 올리고, 글자로 된 사양은 그대로 붙여넣으면 됩니다.' }),
+        el('div', {}, '완본체 판매 페이지에서 바로 읽으려면 ', el('a', { href: UPDATE_URL, target: '_blank', rel: 'noopener', style: 'color:var(--tc);font-weight:600', text: '스크립트 설치' }), '를 이용하세요.'));
+      body.append(intro);
+      // 넓은 화면: 비운 뒤에도 2단 그대로 — 부품 자리와 오른쪽 카드를 '대기 중'으로 채워 둠
+      if (isWide()) body.append(...CAT_ORDER.filter(c => c !== '시스템팬').map(c => el('button', { class: 'waitrow', title: c + ' 부품 검색에서 골라 담기', onclick: () => goFind(c) }, el('span', { class: 'cat', text: c }), el('span', { class: 'hint', text: '대기 중' }), el('span', { class: 'plink', text: '찾기 →' }))), ...waitCards());
       return;
     }
     build.rows.forEach((row, idx) => body.append(renderPart(row, idx)));
@@ -7319,6 +7551,7 @@ const PCC = (() => {
         lack.map(c => el('button', { class: 'lackchip', title: c + ' 부품 검색에서 골라 담기', text: c, onclick: () => goFind(c) })),
         el('span', { class: 'hint', text: build.misses.length ? '위 "찾지 못함" 줄에 있을 수 있습니다' : '판매 페이지에 적혀 있지 않거나 읽지 못한 부품' }))); }
     body.append(renderExtras());
+    if (!build.rows.length && isWide()) { body.append(...waitCards()); return; }   // 찾지 못한 줄만 있을 때
     const checks = PCC.checkBuild(checkRows(), { psu: build.psu });   // 점수 칸의 건수와 호환성 검사 칸이 같은 결과를 씀
     const sc = renderScore(checks); if (sc) body.append(sc);   // 평균 점수를 호환성 검사 위에 크게
     const pq = renderPowerLine(); if (pq) body.append(pq);   // 파워 계산 한 줄 요약 (자세한 건 '파워 계산' 탭)
