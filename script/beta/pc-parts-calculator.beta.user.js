@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기 (베타)
 // @namespace    https://github.com/PC-CAL/PC-PARTS-DATA/beta
-// @version      1.5.2.1
+// @version      1.5.2.2
 // @updateURL    https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @downloadURL  https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
@@ -2894,6 +2894,50 @@ const PCC = (() => {
     '시스템팬': [[/^높은 풍량$/, '최대 풍량'], [/^높은 풍압$/, '풍압'], [/^(조용함|시끄러움)$/, '최대 소음']]
   };
 
+  // 12/26: 스펙 줄에서 가장 좋은 값(초록)을 고르는 기준 — 전 분류 조사 결과
+  //   f(값, 다른 칸 읽기) → 숫자, 또는 숫자 묶음(모든 숫자가 같거나 높은 쪽만 초록), 모르면 null
+  //   min: 작을수록 좋음, same: 이 칸들이 모두 같을 때만 비교, null: 우열이 없는 줄
+  //   일부러 뺀 줄: 크기·두께·CPU 전력·RPM(용도에 따라 장단점이 갈림), 색상·소켓·칩셋 등
+  //   그래픽카드 전력은 칩셋이 같으면 오버클럭 여유라 높을수록 좋음, SSD 용량·파워 정격 출력도 클수록 좋음 (사용자 결정)
+  const cbNum = v => { const m = String(v || '').match(/\d+(?:\.\d+)?/); return m ? Number(m[0]) : null; };
+  const cbWatt = v => (/불명|추정/.test(String(v || '')) ? null : cbNum(v));
+  const cbCnt = v => (/^(없음|미지원|X)$/i.test(String(v || '').trim()) ? 0 : cbNum(v));
+  const cbRank = h => (v, get) => { const r = rankOf(h, get(h)); return r >= 0 ? r : null; };
+  const cbYear = v => { const t = String(v || ''), y = t.match(/(\d+(?:\.\d+)?)\s*년/), m = t.match(/(\d+)\s*개월/); return /라이프타임/.test(t) ? 100 : y ? Number(y[1]) + (/^\D*\d+년\s*6개월/.test(t) ? 0.5 : 0) - (/(팬|LCD|AMOLED) \d/.test(t) ? 0.01 : 0) : m ? Number(m[1]) / 12 : null; };   // '5년 (팬 3년)'은 '5년'보다 조금 아래
+  const cbSteps = (list, steps) => steps.map(s => list.reduce((n, [v, c]) => n + (v >= s ? c : 0), 0));   // 'N 이상 몇 개'를 속도마다
+  const cbUsb = v => { const t = String(v || '').replace(/\(총[^)]*\)/, ''); if (cbCnt(t) === 0 && !/개/.test(t)) return [0, 0, 0, 0, 0, 0];
+    const L = [...t.matchAll(/(Thunderbolt\s*\d|\d+(?:\.\d+)?\s*Gbps|\d+\s*Mbps|[12]\.[01])[^,\d]*(\d+)\s*개/g)].map(m => [/Thunderbolt\s*5/.test(m[1]) ? 80 : /Thunderbolt/.test(m[1]) ? 40 : /Gbps/.test(m[1]) ? parseFloat(m[1]) : 0.4, Number(m[2])]);
+    return L.length ? cbSteps(L, [80, 40, 20, 10, 5, 0]) : null; };
+  const cbM2 = v => { const L = [...String(v || '').matchAll(/(\d)\.0 x(\d)\s*(\d+)개/g)].map(m => [Number(m[2]) * 2 ** (Number(m[1]) - 3), Number(m[3])]); return L.length ? cbSteps(L, [16, 8, 4, 0]) : null; };
+  const cbRad = v => (/^(미지원|X)$/i.test(String(v).trim()) || /\d{3}mm/.test(v) ? [120, 140, 240, 280, 360, 420, 480].map(z => (radFits(v, z) ? 1 : 0)) : null);
+  const cbFan = p => (v, get) => { if (/^(미지원|X)$/i.test(String(v).trim())) return [0, 0]; const a = cbNum(get(p + ' 120mm 팬')), b = cbNum(get(p + ' 140mm 팬')); return a == null || b == null || /(\D|^)(1[568]|2\d)\dmm/.test(v) ? null : [a, b]; };   // 160mm 이상 대형 팬 자리는 비교 안 함
+  // 히트파이프: 굵기를 다 알면 (개수, 단면적), 다 모르면 개수만. 일부만 알면 비교 안 함
+  const cbPipe = vals => { const P = vals.map(v => { const d = [...String(v || '').matchAll(/(\d+)mm\s*(\d+)개/g)].map(m => [Number(m[1]), Number(m[2])]); if (d.length) return { k: 1, s: [d.reduce((n, x) => n + x[1], 0), d.reduce((n, x) => n + x[0] ** 2 * x[1], 0)] }; const m = String(v || '').match(/^(\d+)개/); return m ? { k: 0, s: [Number(m[1])] } : null; });
+    const ks = new Set(P.filter(Boolean).map(x => x.k)); return P.map(x => (x && ks.size === 1 ? x.s : null)); };
+  const CB = { num: { f: cbNum }, cnt: { f: cbCnt }, usb: { f: cbUsb }, pipe: { all: cbPipe }, rank: h => ({ f: cbRank(h) }) };
+  const CMP_ALL = { '보증 기간': { f: cbYear } };
+  const CMP_BEST = {
+    'CPU': { '코어 수': { f: cbNum, same: ['제조사'] }, '스레드 수': { f: cbNum, same: ['제조사'] }, '최대 클럭': { f: cbNum, same: ['제조사'] },
+      'L3 캐시': { f: v => { const m = String(v).match(/(\d+)(?:\+(\d+))?\s*MB/); return m ? Number(m[1]) + Number(m[2] || 0) : null; }, same: ['제조사'] } },
+    '메인보드': { '규격': null, '전원부 성능': { f: (v, get) => cbNum(get('전원부 총 전류')) }, 'PCB': CB.num, '방열판': CB.rank('전원부 방열판 등급'),
+      '보조전원': { f: v => (String(v).match(/\d+/g) || []).reduce((n, x) => n + Number(x), 0) || null }, '램 용량': CB.num, '램 속도': CB.num, 'M.2': { f: cbM2 }, 'SATA': CB.cnt,
+      'M.2 방열판 여부': { f: (v, get) => cbNum(get('M.2 방열판 슬롯 수')) }, 'M.2 이지 클립': { f: (v, get) => cbNum(get('이지 클립 슬롯 수')) }, 'PCIE 슬롯 이지 래치': { f: v => (/없음/.test(v) ? 0 : (String(v).match(/\d+/g) || []).length || null) },
+      '팬헤더 수': CB.cnt, 'ARGB 헤더 수': CB.cnt, '12V RGB 헤더 수': CB.cnt, '전면 USB 헤더': CB.usb, '후면 USB-A': CB.usb, '후면 USB-C': CB.usb,
+      '유선랜 속도': { f: v => { const g = [...String(v).matchAll(/([\d.]+)Gbps/g)].map(m => Number(m[1])); return g.length ? Math.max(...g) * 100 + g.reduce((a, b) => a + b, 0) : null; } },
+      'WIFI 규격': { f: v => (/없음/.test(v) ? 0 : /7/.test(v) ? 4 : /6E/i.test(v) ? 3 : /6/.test(v) ? 2 : /5/.test(v) ? 1 : null) }, '블루투스 버전': CB.cnt, '사운드칩셋': CB.rank('사운드 등급') },
+    'RAM': { '클럭': { f: cbNum, same: ['세대'] }, 'CL': { f: cbNum, min: true, same: ['세대', '클럭'] }, '클럭÷CL': { f: cbNum, same: ['세대'] } },
+    '그래픽카드': { '전원부': { f: (v, get) => cbNum(get('전원부 총 전류')) }, '부스트 클럭': { f: cbNum, same: ['칩셋'] }, '기본 전력': { f: cbWatt, same: ['칩셋'] }, '최대 제한 전력': { f: cbWatt, same: ['칩셋'] }, '팬 개수': CB.num, '히트파이프': CB.pipe, '베이퍼챔버': CB.rank('베이퍼챔버 여부'), '상·중·하급기 여부': { f: cbRank('쿨링 등급'), same: ['칩셋'] },
+      '출력 포트': { f: v => { const n = k => Number((String(v).match(new RegExp(k + '\\s*(\\d+)')) || [])[1] || 0); return /DP|HDMI/.test(v) ? [n('DP'), n('HDMI'), n('USB-C')] : null; } } },
+    'SSD': { '용량': { f: v => { const m = String(v).match(/([\d.]+)\s*(TB|GB)/); return m ? Number(m[1]) * (m[2] === 'TB' ? 1000 : 1) : null; } }, '낸드 종류': { f: v => (v === 'TLC' ? 1 : v === 'QLC' ? 0 : null) }, '디램': { f: v => (v === '탑재' ? 1 : v === '미탑재' ? 0 : null) }, '순차 읽기': CB.num, '순차 쓰기': CB.num, '랜덤 4K 읽기': CB.num, '랜덤 4K 쓰기': CB.num,
+      'SLC 캐싱': { f: v => (/,/.test(v) ? null : cbNum(v)), same: ['용량 급'] }, 'TBW': { f: cbNum, same: ['용량 급'] }, 'TB당 TBW': CB.num },
+    '파워서플라이': { '정격 출력': CB.num, '규격': null, 'CPU 보조전원': { f: (v, get) => { const r = rankOf('CPU 보조전원 구성', get('CPU 보조전원 구성')), n = String(get('CPU 보조전원 구성')).match(/8핀 (\d)개/); return r < 0 ? null : r * 10 + (n ? Number(n[1]) : 0) + (get('보조전원 케이블') === '독립' ? 0.5 : 0); } } },
+    '케이스': { '최대 지원 보드 규격': CB.rank('보드 규격 등급'), '기본 제공 팬': { f: (v, get) => cbNum(get('기본 팬 개수')) }, '공랭 쿨러 최대 높이': CB.cnt, '그래픽카드': CB.num, 'PCIe 슬롯': { f: v => cbNum((String(v).match(/^\d+/) || [])[0]) }, '파워서플라이': CB.num,
+      '전면팬': { f: cbFan('전면') }, '상단팬': { f: cbFan('상단') }, '후면팬': { f: cbFan('후면') }, '하단팬': { f: cbFan('하단') }, '측면팬': { f: cbFan('측면') },
+      '전면 라디': { f: cbRad }, '상단 라디': { f: cbRad }, '하단 라디': { f: cbRad }, '측면 라디': { f: cbRad }, '전면 USB': CB.usb, '전면 USB A타입': CB.cnt, '전면 USB C타입': CB.cnt,
+      '드라이브 베이': { f: (v, get) => { const a = cbNum(get('2.5" 최대')), b = cbNum(get('3.5" 최대')); return a == null || b == null ? null : [a, b]; } } },
+    'CPU쿨러': { '히트파이프': CB.pipe, '램 높이': { f: v => (/간섭 없음/.test(v) ? 999 : cbNum(v)) } },
+    '시스템팬': { '최대 풍량': CB.num, '풍압': CB.num, '최대 소음': { f: cbNum, min: true } }
+  };
   // ----- 부품 비교표 데이터 (스크립트 화면·이미지·공유 페이지 공용, 11/30) -----
   // 결과: [{ label, txt: [...], differ, best: Set(열 번호) }]
   // opts[i]: 견적에 담았던 옵션(램·SSD 용량 등). 있으면 그 옵션 가격으로, 없으면 모든 옵션 중 최저가로 비교
@@ -2909,8 +2953,14 @@ const PCC = (() => {
       if (onlyDiff && !differ) return;
       const bestIdx = new Set();
       if (best && differ) {
-        const sc = vals.map(best.score), nums = sc.filter(x => x != null && x >= 0);
-        if (nums.length > 1) { const tgt = best.dir === 'min' ? Math.min(...nums) : Math.max(...nums); sc.forEach((x, i) => { if (x === tgt) bestIdx.add(i); }); }
+        const sc = vals.map(best.score);
+        if (sc.some(Array.isArray)) {
+          const vs = sc.filter(Array.isArray), top = x => vs.every(y => y.every((n, k) => x[k] >= n));
+          if (vs.length > 1 && !vs.every(top)) sc.forEach((x, i) => { if (Array.isArray(x) && top(x)) bestIdx.add(i); });
+        } else {
+          const nums = sc.filter(x => x != null && x >= 0), tgt = best.dir === 'min' ? Math.min(...nums) : Math.max(...nums);
+          if (nums.length > 1 && (nums.some(x => x !== tgt) || (!best.strict && nums.length < sc.length))) sc.forEach((x, i) => { if (x === tgt) bestIdx.add(i); });
+        }
       }
       out.push({ label, txt, differ, best: bestIdx });
     };
@@ -2949,6 +2999,12 @@ const PCC = (() => {
         'PCIe 8핀 케이블': v => { const t = String(v || ''), sum = re => [...t.matchAll(re)].reduce((n, m) => n + Number(m[1]), 0), a = sum(/독립\s*(\d+)\s*개/g), y = sum(/Y자\s*(\d+)\s*개/g) + (/12V-2x6\(파워측\)/.test(t) ? 1 : 0); return a + y ? a + y + a / 100 : null; },
         'SATA 전원 커넥터': v => { const m = String(v || '').match(/(\d+)/); return m ? Number(m[1]) : null; },
         '12V-2x6 케이블': v => { const t = String(v || ''); if (/없음|별매/.test(t)) return 0; const w = t.match(/(\d+)\s*W/i), n = Math.max(1, ...[...t.matchAll(/(\d+)\s*개/g)].map(m => Number(m[1]))); return w ? Number(w[1]) + n / 100 : null; } }[h];   // 12/26: 출력이 같으면 개수로
+      const rule = h in CMP_ALL ? CMP_ALL[h] : (CMP_BEST[items[0].cat] || {})[h];
+      if (rule !== undefined) {   // 12/26: 조건(같은 칩셋 등)이 안 맞거나 우열이 없는 줄(null)은 초록 없이
+        const same = rule && (rule.same || []).every(k => { const x = items.map(it => String(allOf(it, k) || '').trim()); return x[0] && x.every(y => y === x[0]); });
+        const sc = same ? (rule.all ? rule.all(vals) : vals.map((v, i) => (v === '' && !rule.empty ? null : rule.f(v, k => allOf(items[i], k))))) : null;
+        row(h, vals, sc ? { dir: rule.min ? 'min' : 'max', score: (v, i) => sc[i], strict: true } : null); return;
+      }
       row(h, vals, meta && meta.type === 'rank' ? { dir: 'max', score: (v, i) => rankOf(h, raw[i]) } : extra ? { dir: 'max', score: (v, i) => { const x = extra(v); return x != null ? x : extra(raw[i]); } } : null);
       if (/^(유통사|Cybenetics 리포트)$/.test(h) && out.length && out[out.length - 1].label === h) out[out.length - 1].differ = false;   // 1.2.2: 제품마다 당연히 다른 항목은 강조 안 함
     });
@@ -6548,7 +6604,7 @@ const PCC = (() => {
       items.length > 1 ? el('label', { class: 'difflbl' }, chk, '다른 항목만') : null,   // 1.1.31: 일반 글자색
       // 12/24: 범례를 두 줄 + 표와 같은 색 견본으로 (괄호 설명은 노란 줄에 붙여 한 덩어리로 줄바꿈)
       el('div', { class: 'cmplegend' },
-        el('span', { class: 'sw best' }), el('span', {}, '가장 좋은 값 ', el('span', { class: 'nowrap' }, '(등급·점수·가격)')),
+        el('span', { class: 'sw best' }), el('span', {}, '가장 좋은 값 ', el('span', { class: 'nowrap' }, '(가격·점수·스펙)')),
         el('span', { class: 'sw diff' }), el('span', {}, '제품마다 다른 항목 ', el('span', { class: 'nowrap' }, '(가점·감점·이슈는 다른 항목만)')))));
     if (items.length < 2) {
       body.append(el('div', { class: 'msg', text: (items.length ? `지금 ${items.length}개를 담았습니다. ` : '') + '"+ 비교할 부품 찾기"를 눌러 부품을 고르세요. 부품 검색 탭 목록의 "담기 ▾"나 부품 상세에서도 담을 수 있습니다.\n2개 이상 담으면 스펙을 나란히 비교합니다. (최대 ' + PCMP_MAX + '개)' }));
