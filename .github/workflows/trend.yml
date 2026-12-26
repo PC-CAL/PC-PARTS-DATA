@@ -1,0 +1,31 @@
+# data.json(시트 + 다나와 가격)이 올라올 때마다 계산기가 보여 주는 가격을 history/trend/<분류>.json에 기록
+# → 부품 상세의 '가격 추이' 그래프가 씀. 다나와 가격 갱신 일자가 새로울 때만 한 회차가 늘어남
+name: 가격 추이 기록
+on:
+  push:
+    paths: ['data.json']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: price-trend
+  cancel-in-progress: false
+jobs:
+  trend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: 가격 덧붙이기
+        run: node crawler/build_trend.js
+      - name: 바뀌었으면 커밋
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add history/trend
+          if git diff --cached --quiet; then echo '변경 없음'; exit 0; fi
+          git commit -q -m "가격 추이 기록 $(TZ=Asia/Seoul date '+%Y-%m-%d %H:%M')"
+          for i in 1 2 3; do git pull -q --rebase && git push -q && exit 0; echo "올리기 재시도 $i"; sleep 5; done
+          echo '올리지 못함 (다음 data.json 때 이어서 기록)'; exit 1
