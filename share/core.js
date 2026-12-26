@@ -185,7 +185,11 @@ const PCC = (() => {
           plus: get(cols.plus), minus: get(cols.minus), note: get(cols.note),
           link: get(cols.link), warranty: get(cols.warranty)
         };
-        if (part.cat === 'SSD') it.base = strip('SSD', name);
+        if (part.cat === 'SSD') {
+          it.base = strip('SSD', name);
+          // 1.5.5: 시트 용량 '1TB (1024GB)' → 가격·제품 찾기에는 앞의 1TB, 괄호(실제 용량)는 표시용으로 따로
+          for (const arr of [it.allSpecs, it.specs]) { const c = arr.find(([h]) => h === '용량'), m = /^([\d.]+\s*[TG]B)\s*\(\s*([\d.]+\s*[TG]B)\s*\)$/i.exec(c ? c[1] : ''); if (m) { c[1] = m[1]; it.capReal = m[2]; } }
+        }
         if (part.cat === '메인보드') {   // 규격(ATX·M-ATX·ITX·E-ATX)을 스펙 항목으로 넣음 (칩셋 바로 뒤)
           it.form = mbForm(it); it.formW = mbWidth(it);   // 1.2.2: E-ATX는 시트 '폼팩터'의 가로 폭(예: E-ATX(277mm))도 같이
           const f = ['규격', it.form + (it.formW ? `(${it.formW}mm)` : '')];
@@ -2766,6 +2770,10 @@ const PCC = (() => {
   }
   // full=true: 시트의 모든 스펙 항목 (용량·개수, 메인보드 규격은 맨 앞에 덧붙임)
   function specPairsBody(it, r, full) {
+    const ps = specPairsBase(it, r, full);
+    return it.capReal ? ps.map(([h, v]) => [h, h === '용량' ? `${v} (${it.capReal})` : v]) : ps;
+  }
+  function specPairsBase(it, r, full) {
     r = r || {};
     if (full) {
       const head = [];
