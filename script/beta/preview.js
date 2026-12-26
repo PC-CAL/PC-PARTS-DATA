@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기 (베타)
 // @namespace    https://github.com/PC-CAL/PC-PARTS-DATA/beta
-// @version      1.5.7.2
+// @version      1.5.7.3
 // @updateURL    https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @downloadURL  https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
@@ -1554,8 +1554,8 @@ const PCC = (() => {
     const banned = [...t.matchAll(/(\d{3})\s*mm\s*불가/g)].map(m => Number(m[1]));
     if (banned.includes(size) || banned.some(b => fam(b) === fam(size) && b <= size)) return false;
     if (fam(max) === fam(size)) return size <= max;
-    // 다른 크기 계열: 420 자리 → 360까지, 480 자리 → 420까지(불가 표기 없으면), 360 자리 → 280, 280 자리 → 240, 240 자리 → 140
-    const cross = { 420: 360, 480: 420, 360: 280, 280: 240, 240: 140, 140: 120 };
+    // 다른 크기 계열: 560 자리 → 480까지, 420 자리 → 360까지, 480 자리 → 420까지(불가 표기 없으면), 360 자리 → 280, 280 자리 → 240, 240 자리 → 140
+    const cross = { 560: 480, 420: 360, 480: 420, 360: 280, 280: 240, 240: 140, 140: 120 };
     return size <= (cross[max] || 0);
   }
   // 파워 CPU 보조전원 커넥터 목록: "8+(4+4) Y자 1개, 4+4 독립 1개" → ['8', '4+4', '4+4']
@@ -8221,7 +8221,7 @@ const PCC = (() => {
         const tr = el('tr', { style: want && want === String(p.opt).replace(/\s/g, '').toUpperCase() ? 'background:rgba(255,200,0,.12)' : null }, oc, pc, sc);
         t.append(tr); trRows.push({ opt: p.opt, price: p.price, tr });
       });
-      d.append(t, el('div', { class: 'hint py6', text: PCC.isPkg(it) ? '1세트 기준 가격입니다. (용량 옆 괄호가 세트 구성)' : '1개 기준 가격입니다.' }), PCC.isPkg(it) ? pkgNote() : '');
+      d.append(t, el('div', { class: 'hint py6', text: PCC.isPkg(it) ? '1세트 기준 가격입니다. (용량 옆 괄호가 세트 구성)' : '1개 기준 가격입니다.' }));   // 패키지 고르는 법 안내는 계산기 줄에만 (사용자 결정 12/27)
     } else {
       const t = el('table', { class: 'prices' });
       it.prices.forEach(p => { const tr = el('tr', {}, el('th', { text: p.opt || (it.prices.length === 1 ? '가격' : optLabel(it.cat)) }), el('td', { class: 'num', text: won(p.price) })); t.append(tr); trRows.push({ opt: p.opt, price: p.price, tr }); });
