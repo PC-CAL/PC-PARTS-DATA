@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기 (베타)
 // @namespace    https://github.com/PC-CAL/PC-PARTS-DATA/beta
-// @version      1.5.7.5
+// @version      1.5.7.6
 // @updateURL    https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @downloadURL  https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
@@ -3503,13 +3503,14 @@ const PCC = (() => {
   ].map(([ver, kind, text]) => ({ ver: 'v' + ver, date: '', kind, text }));
   // 설정 (Tampermonkey 메뉴 없이도 쓸 수 있게 패널 안에서): 화면 버튼, 버튼 위치, 단축키
   // ----- 테마 색 (12/25, 1.4.2.1) -----
-  //   설정 > 테마 색. 기본은 초록. 이미지·표 복사·공유 링크도 같은 색. 점수(좋음 초록)·주의·문제·참고 색은 뜻이 있어서 그대로 둠
+  //   설정 > 테마 색. 기본은 남색(시트 표지색, 1.5.7.6~. 전에는 초록이고 초록은 빈 값으로 저장했음). 이미지·표 복사·공유 링크도 같은 색. 점수(좋음 초록)·주의·문제·참고 색은 뜻이 있어서 그대로 둠
   const THEME_KEY = 'pcc_theme', THEME_VARS = { '#375623': 'tc', '#2d5016': 'tc-d', '#2b4516': 'tc-k', '#3a5a1f': 'tc-kb', '#5b7f3a': 'tc-s', '#8fb07a': 'tc-l1', '#b7cfa6': 'tc-l2', '#e2efda': 'tc-b3', '#e6f2df': 'tc-b2', '#eef6ea': 'tc-b1', '#f4f8f1': 'tc-b0', '#edf0eb': 'tc-ln', '#dfe9d6': 'tc-hs', '#e7efe1': 'tc-b4', '#f3f6f1': 'tc-b5', '#1a7f37': 'tc-a', '#116329': 'tc-ah' };   // 뒤의 둘은 링크 글자 (초록 테마에서는 예전 색 그대로)
-  const THEMES = { green: ['초록', null], navy: ['남색', ['#1f3b8c', '#102a8d', '#10287a', '#193797', '#3457b7', '#738dc9', '#a3b5dc', '#dae2f3', '#dfe6f5', '#eaeef8', '#f1f4f9', '#ebedf1', '#d6ddec', '#e1e6f2', '#f1f3f7', '#1f3b8c', '#102a8d']],
+  const THEMES = { navy: ['남색', ['#1f3b8c', '#102a8d', '#10287a', '#193797', '#3457b7', '#738dc9', '#a3b5dc', '#dae2f3', '#dfe6f5', '#eaeef8', '#f1f4f9', '#ebedf1', '#d6ddec', '#e1e6f2', '#f1f3f7', '#1f3b8c', '#102a8d']],
+    green: ['초록', null],
     teal: ['청록', ['#17555d', '#094f58', '#0b444b', '#115963', '#297f8b', '#6eb3bc', '#9dd1d8', '#d5f0f4', '#dbf3f6', '#e7f7f9', '#eff8fa', '#eaf0f1', '#d2eaed', '#def0f2', '#f0f6f7', '#17555d', '#094f58']],
     ink: ['먹색', ['#2e343c', '#242b33', '#20252c', '#2d343d', '#4b545e', '#8d949d', '#b4bac1', '#e1e4e8', '#e6e8eb', '#eef0f2', '#f3f4f6', '#ededee', '#dddfe2', '#e6e8ea', '#f3f3f4', '#2e343c', '#242b33']],
     violet: ['보라', ['#3e2d6a', '#321e66', '#2f1f5b', '#3b296f', '#5a4692', '#897baf', '#b1a7ce', '#e0dbee', '#e4dff2', '#edeaf6', '#f3f1f8', '#ecebf0', '#dbd6e9', '#e5e1ef', '#f2f1f6', '#3e2d6a', '#321e66']] };
-  const themeId = () => { const t = GM_getValue(THEME_KEY, ''); return THEMES[t] ? t : 'green'; };
+  const themeId = () => { const t = GM_getValue(THEME_KEY, ''); return THEMES[t] ? t : 'navy'; };
   const tc = c => { const t = THEMES[themeId()][1]; return t ? t[Object.keys(THEME_VARS).indexOf(c)] || c : c; };   // 초록 테마의 색 → 지금 테마의 색
   const withTheme = url => (themeId() === 'green' ? url : url + '&t=' + themeId());   // 공유 페이지도 같은 색으로
   function openSettings() {
@@ -3522,8 +3523,8 @@ const PCC = (() => {
     const keyText = el('b', { text: comboText(getShortcut()) });
     const row = (label, ...kids) => el('div', { class: 'set-row' }, el('div', { class: 'set-l', text: label }), el('div', { class: 'set-v' }, ...kids));
     const themeRow = () => {
-      const bs = Object.entries(THEMES).map(([id, [n, p]]) => el('button', { class: 'thm', title: n + (id === 'green' ? ' (기본)' : ''), onclick: () => {
-        GM_setValue(THEME_KEY, id === 'green' ? '' : id); applyTheme(); mark();
+      const bs = Object.entries(THEMES).map(([id, [n, p]]) => el('button', { class: 'thm', title: n + (id === 'navy' ? ' (기본)' : ''), onclick: () => {
+        GM_setValue(THEME_KEY, id); applyTheme(); mark();
         if (!__pccSiteRun) { const o = m.querySelector('.fabset'); if (o) o.replaceWith(fabRow()); }   // '화면 버튼' 첫 색도 새 테마 색으로
       } }, el('i', { style: 'background:' + (p ? p[0] : '#375623') }), el('span', { text: n })));
       const mark = () => bs.forEach((b, i) => b.classList.toggle('on', Object.keys(THEMES)[i] === themeId()));

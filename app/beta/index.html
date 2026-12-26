@@ -6,19 +6,20 @@
 <title>완본체 부품 계산기 (웹 베타)</title>
 <meta name="description" content="완본체 사양표를 붙여넣거나 이미지로 올리면 '완본체 부품리스트&계산기' 시트의 부품 스펙과 다나와 최저가로 견적표를 만들어 줍니다. 설치 없이 쓰는 웹 버전.">
 <style>
-  html, body { margin: 0; height: 100%; background: #eef1ec; font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif; color: #1f2328; }
+  :root { --c: #1f3b8c; --bg: #ebedf1; }   /* 기본은 시트 표지색 */
+  html, body { margin: 0; height: 100%; background: var(--bg); font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif; color: #1f2328; }
   .boot { max-width: 560px; margin: 0 auto; padding: 48px 20px; line-height: 1.6; font-size: 14px; }
-  .boot h1 { font-size: 20px; color: #375623; margin: 0 0 8px; }
-  .boot a { color: #375623; }
+  .boot h1 { font-size: 20px; color: var(--c); margin: 0 0 8px; }
+  .boot a { color: var(--c); }
   .boot .err { color: #b42318; white-space: pre-wrap; }
   /* ===== 베타 전용: 실행 환경 바꾸기 (12/24) ===== */
-  #envbtn { position: fixed; left: 12px; bottom: 12px; z-index: 2147483647; border: 1px solid #c9d1d9; background: #fff; color: #375623; border-radius: 999px; padding: 6px 12px; font: 600 12px/1 inherit; cursor: pointer; box-shadow: 0 2px 8px rgba(0,0,0,.15); }
+  #envbtn { position: fixed; left: 12px; bottom: 12px; z-index: 2147483647; border: 1px solid #c9d1d9; background: #fff; color: var(--c); border-radius: 999px; padding: 6px 12px; font: 600 12px/1 inherit; cursor: pointer; box-shadow: 0 2px 8px rgba(0,0,0,.15); }
   #envbar { position: fixed; left: 0; right: 0; top: 0; z-index: 2147483647; background: #24292f; color: #fff; font-size: 12px; display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; padding: 6px 10px; box-sizing: border-box; word-break: keep-all; }
   #envbar[hidden] { display: none; }
   #envbar .grp { display: flex; gap: 3px; align-items: center; flex-wrap: wrap; }
   #envbar .lb { color: #8c959f; margin-right: 2px; }
   #envbar button { border: 1px solid #57606a; background: #2d333b; color: #e6edf3; border-radius: 6px; padding: 4px 8px; font: 12px/1.2 inherit; cursor: pointer; }
-  #envbar button.on { background: #e2efda; color: #24292f; border-color: #e2efda; font-weight: 700; }
+  #envbar button.on { background: #dae2f3; color: #24292f; border-color: #dae2f3; font-weight: 700; }
   #envbar input { width: 52px; border: 1px solid #57606a; background: #2d333b; color: #fff; border-radius: 6px; padding: 3px 5px; font: 12px inherit; }
   #envbar .sp { flex: 1; }
   #envbar .info { color: #8c959f; }
@@ -32,6 +33,13 @@
   #stage .mcap { color: #57606a; font-weight: 600; font-size: 12px; text-align: center; margin-bottom: 6px; height: 16px; }
   #envbar .multisel { display: inline-flex; gap: 8px; flex-wrap: wrap; margin-left: 6px; font-size: 12px; } #envbar .multisel label { display: inline-flex; gap: 3px; align-items: center; cursor: pointer; } #envbar .multisel input { width: auto; margin: 0; padding: 0; }
 </style>
+<script>
+// 테마를 고른 사람은 그 색으로 (계산기의 테마 색과 같은 값)
+try {
+  const t = { green: ['#375623', '#eef1ec'], teal: ['#17555d', '#eaf0f1'], ink: ['#2e343c', '#ededee'], violet: ['#3e2d6a', '#ecebf0'] }[JSON.parse(localStorage.getItem('pcc:pcc_theme') || '""')];
+  if (t) { document.documentElement.style.setProperty('--c', t[0]); document.documentElement.style.setProperty('--bg', t[1]); }
+} catch (e) {}
+</script>
 </head>
 <body>
 <div class="boot" id="boot">
