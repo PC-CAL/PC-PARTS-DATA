@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기 (베타)
 // @namespace    https://github.com/PC-CAL/PC-PARTS-DATA/beta
-// @version      1.6.0.7
+// @version      1.6.0.8
 // @updateURL    https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @downloadURL  https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
@@ -2038,7 +2038,7 @@ const PCC = (() => {
         // 데이지체인 팬은 헤더 1개에 3개까지(12/26: 보통의 1A 헤더 기준, ARCTIC 안내와 같음), 아니면 팬마다 1개(1.1.26: N개 일체형은 한 세트당 1개) + CPU 쿨러 1개 + 수랭 펌프 1개
         //   무선 팬(리안리 UNI FAN Wireless 등)도 일부러 똑같이 셈: 수신기가 메인보드 4핀 팬 헤더로 전원을 받는 것이 기본 (SATA 분배 케이블은 선택). 1.1.25에서 뺐다가 되돌림
         const isDaisy = r => /데이지체인/.test(spec(r.it, '부가기능')), daisyTxt = fanRows.some(isDaisy) ? '\n데이지체인 팬은 헤더 1개에 3개까지 이어 다는 것으로 계산했습니다.' : '';
-        const need = fanRows.reduce((a, r) => a + (isDaisy(r) ? Math.ceil(fanUnits(r) / 3) : fanBundles(r)), 0) + (cool && !(radPlan && radPlan.fanless && !radPlan.lack) ? 1 : 0) + (radPlan ? 1 : 0);   // 팬 미포함 수랭에 시스템팬을 다 채웠으면 쿨러 팬 헤더는 시스템팬 쪽에서 이미 셈
+        const need = fanRows.reduce((a, r) => a + (/전용/.test(spec(r.it, '커넥터')) ? 0 : isDaisy(r) ? Math.ceil(fanUnits(r) / 3) : fanBundles(r)), 0) + (cool && !(radPlan && radPlan.fanless && !radPlan.lack) ? 1 : 0) + (radPlan ? 1 : 0);   // 팬 미포함 수랭에 시스템팬을 다 채웠으면 쿨러 팬 헤더는 시스템팬 쪽에서 이미 셈
         if (heads && need > heads) {
           if (fanHub) add('note', `팬 헤더 ${heads}개보다 연결할 팬이 많음 (팬 허브 사용)`, `${hubOpt ? '팬 컨트롤러(허브)' : '케이스 팬 허브'}로 연결하면 됩니다. 필요 헤더 약 ${need}개 (CPU 쿨러·펌프 포함)`);
           else add('warn', '메인보드 팬 헤더 부족', `필요 약 ${need}개 (시스템팬·CPU 쿨러${radPlan ? '·펌프' : ''}), 메인보드 팬 헤더 ${heads}개 → 팬 분배(Y자) 케이블이나 팬 허브가 필요합니다.${daisyTxt}`);
@@ -2046,6 +2046,10 @@ const PCC = (() => {
         const argbN = fanRows.filter(r => /ARGB/i.test(spec(r.it, 'LED'))).length;
         if (argbN && !argbH && !argbHub) add('note', 'ARGB 팬인데 메인보드에 ARGB 헤더가 없음', 'ARGB 컨트롤러·허브가 없으면 조명 효과를 조절할 수 없습니다(팬 동작은 정상).');
       }
+      // 12/27: 번들 쿨러의 전용 컨트롤러가 있어야 도는 팬 (감점 'BIT-360 없이 사용 불가') — 그 쿨러가 견적에 없으면 안내
+      const lone = {}, flat = t => String(t).replace(/[\s-]/g, '').toUpperCase();
+      for (const r of fanRows) { const m = String(r.it.minus || '').match(/([^\s,]+) 없이 사용 불가/); if (m && !(cool && flat(cool.name).includes(flat(m[1])))) (lone[m[1]] = lone[m[1]] || new Set()).add(r.it.name); }
+      for (const k in lone) add(cool ? 'warn' : 'note', `${k} 쿨러가 있어야 쓸 수 있는 팬`, `${[...lone[k]].join(', ')}: ${k} 수랭 쿨러에 들어 있는 전용 컨트롤러에 꽂아야 작동합니다. ` + (cool ? `지금 쿨러(${cool.name})에는 이 컨트롤러가 없어 팬이 돌지 않습니다.` : `쿨러로 ${k}을 함께 골라 주세요.`));
       const conn = (re, ex) => fanRows.filter(r => re.test(spec(r.it, '커넥터')) && !(ex && ex.test(spec(r.it, '커넥터')))).map(r => r.it.name);
       const p3 = conn(/(^|[^-])3핀/, /3-4핀/), p2 = conn(/2핀/), molex = conn(/IDE/);
       if (p3.length) add('note', '3핀(DC) 팬 포함', `${p3.join(', ')}: 전압 방식으로 속도를 조절합니다. 바이오스에서 해당 팬 헤더를 DC 모드로 두세요.`);
