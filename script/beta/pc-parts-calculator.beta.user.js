@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기 (베타)
 // @namespace    https://github.com/PC-CAL/PC-PARTS-DATA/beta
-// @version      1.6.0.3
+// @version      1.6.0.4
 // @updateURL    https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @downloadURL  https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
@@ -8237,20 +8237,20 @@ const PCC = (() => {
     const L = 52, Rr = 8, top = big ? 26 : 10, bot = H - (big ? 40 : 22), X = t => L + (t - t0) / ((t1 - t0) || 1) * (W - L - Rr), Y = p => top + (hi - p) / ((hi - lo) || 1) * (bot - top), f = x => x.toFixed(1);
     const svg = S('svg', { width: W, height: H, viewBox: `0 0 ${W} ${H}`, class: 'tdsvg', role: 'img', 'aria-label': '가격 추이 그래프' });
     [hi, (hi + lo) / 2, lo].forEach(p => svg.append(S('line', { x1: L, x2: W - Rr, y1: f(Y(p)), y2: f(Y(p)), class: 'tdg' }), S('text', { x: L - 6, y: f(Y(p) + 4), class: 'tdt', 'text-anchor': 'end' }, manWon(p))));
-    const nT = W > 420 ? 4 : 3; for (let k = 0; k < nT; k++) { const t = t0 + (t1 - t0) * k / (nT - 1); svg.append(S('text', { x: f(X(t)), y: H - 5, class: 'tdt', 'text-anchor': k === 0 ? 'start' : k === nT - 1 ? 'end' : 'middle' }, mdOf(t))); }
+    const nT = W > 420 ? 4 : 3; for (let k = 0, was = ''; k < nT; k++) { const t = t0 + (t1 - t0) * k / (nT - 1); if (mdOf(t) === was) continue; was = mdOf(t); svg.append(S('text', { x: f(X(t)), y: H - 5, class: 'tdt', 'text-anchor': k === 0 ? 'start' : k === nT - 1 ? 'end' : 'middle' }, mdOf(t))); }
     let path = '', prev = 0; g.forEach(x => { if (x.p) path += (prev ? `V${f(Y(x.p))}` : `M${f(X(x.a))} ${f(Y(x.p))}`) + `H${f(X(x.b))}`; prev = x.p; });
     svg.append(S('path', { d: path, class: 'tdl' }));
     const last = g[g.length - 1];
     // 보이는 기간의 최고·최저: 그 가격을 마지막으로 본 때에 점. 가격과 날짜까지 적음 (폰에도: 사용자 결정 12/27)
-    const ends = [['최고', Math.max(...v)], ['최저', Math.min(...v)]].map(([n, p]) => { const x = g.filter(q => q.p === p).pop(); return { n, p, t: x === last ? t1 : Math.min(Math.max(x.z, x.a), x.b) }; });
-    if (big) ends.forEach(m => { const x = X(m.t), hiM = m.n === '최고', at = x < L + 66 ? 'start' : x > W - Rr - 66 ? 'end' : 'middle';
+    const ends = (Math.max(...v) === Math.min(...v) ? [['변동 없음', v[0]]] : [['최고', Math.max(...v)], ['최저', Math.min(...v)]]).map(([n, p]) => { const x = g.filter(q => q.p === p).pop(); return { n, p, t: x === last ? t1 : Math.min(Math.max(x.z, x.a), x.b) }; });
+    if (big) ends.forEach(m => { const x = X(m.t), hiM = m.n !== '최저', flat = m.n === '변동 없음', at = x < L + 66 ? 'start' : x > W - Rr - 66 ? 'end' : 'middle';
       if (m.t < t1) svg.append(S('circle', { cx: f(x), cy: f(Y(m.p)), r: 4, class: hiM ? 'tdhigh' : 'tdlow' }));
-      svg.append(S('text', { x: f(at === 'start' ? Math.max(L, x - 4) : at === 'end' ? Math.min(W - 2, x + 4) : x), y: f(Y(m.p) + (hiM ? -9 : 17)), class: 'tdm ' + (hiM ? 'hi' : 'lo'), 'text-anchor': at }, `${m.n} ${won(m.p)} (${m.t === t1 && !low.sold ? '지금' : mdOf(m.t)})`)); });
+      svg.append(S('text', { x: f(at === 'start' ? Math.max(L, x - 4) : at === 'end' ? Math.min(W - 2, x + 4) : x), y: f(Y(m.p) + (hiM ? -9 : 17)), class: 'tdm ' + (flat ? 'tdt' : hiM ? 'hi' : 'lo'), 'text-anchor': at }, flat ? `${m.n} ${won(m.p)}` : `${m.n} ${won(m.p)} (${m.t === t1 && !low.sold ? '지금' : mdOf(m.t)})`)); });
     else if (low.t < last.a) svg.append(S('circle', { cx: f(X(low.t)), cy: f(Y(low.lo)), r: 4, class: 'tdlow' }));
     svg.append(S('circle', { cx: f(X(t1)), cy: f(Y(last.p)), r: 4, class: 'tdnow' }));
     const vl = S('line', { y1: top, y2: bot, class: 'tdv' }), dot = S('circle', { r: 4, class: 'tdnow' }), hv = S('g', { style: 'display:none' }); hv.append(vl, dot); svg.append(hv);
     const read = el('div', { class: 'tdread', hidden: true });
-    const at = e => { const b = svg.getBoundingClientRect(), px = (e.clientX - b.left) * W / b.width, near = ends.map(m => ({ m, d: Math.abs(X(m.t) - px) })).sort((a, c) => a.d - c.d)[0], snap = near.d <= 9 ? near.m : null;   // 최고·최저 근처(9px)면 그 지점에 붙음
+    const at = e => { const b = svg.getBoundingClientRect(), px = (e.clientX - b.left) * W / b.width, near = ends.map(m => ({ m, d: Math.abs(X(m.t) - px) })).sort((a, c) => a.d - c.d)[0], snap = near.d <= 9 && ends.length > 1 ? near.m : null;   // 최고·최저 근처(9px)면 그 지점에 붙음
       const t = snap ? snap.t : Math.min(t1, Math.max(t0, t0 + (px - L) / (W - L - Rr) * (t1 - t0))), x = snap ? g.filter(q => q.p === snap.p).pop() : g.find(q => t <= q.b) || last;
       vl.setAttribute('x1', X(t)); vl.setAttribute('x2', X(t)); dot.setAttribute('cx', X(t)); dot.setAttribute('cy', Y(x.p || lo)); dot.style.display = x.p ? '' : 'none'; hv.style.display = '';
       svg.classList.add('hov'); read.hidden = false; read.textContent = `${snap ? snap.n + ' · ' : ''}${mdOf(t)} · ${x.p ? won(x.p) : '판매 가격 없음'}`; read.style.left = Math.min(Math.max(X(t) / W * 100, 24), 82) + '%'; };
@@ -8295,13 +8295,12 @@ const PCC = (() => {
       if (cur.sold) { low.sold = true; line.append(el('b', { text: '가격 추이' }), ` ${soldDay(g[0].a)}${mdOf(g[0].a) === mdOf(g[g.length - 1].z) ? '' : ' ~ ' + soldDay(g[g.length - 1].z)}${whole ? ' · 가격 변동 없음' : ''}`); }
       else if (low.flat) line.append(`${name} 동안 가격 변동 없음`);
       else line.append(el('b', { text: name + ' 최저' }), ` ${won(low.lo)} `, up <= 0 ? '· ' : '', up <= 0 ? el('b', { class: 'tdok', text: '지금이 최저' }) : el('span', { class: 'hint', text: `(${mdOf(low.t)})` }), up > 0 ? ' · 지금 ' : '', up > 0 ? el('b', { class: up >= 0.1 ? 'tdup' : '', text: up < 0.01 ? '+1% 미만' : `+${Math.round(up * 100)}%` }) : '');
-      if (whole) { box.replaceChildren(el('div', { class: 'tdh' }, line)); return; }
       const op = opened(), head = el('button', { type: 'button', class: 'tdh', 'aria-expanded': String(op), title: op ? '그래프 접기' : '가격 추이 그래프 보기', onclick: () => { state.trendOpen = !op; draw(); } }, line, el('span', { class: 'caret', text: op ? '▴' : '▾' }));
       box.replaceChildren(head); if (!op) return;
-      const t1 = g[g.length - 1].b, span = (t1 - g[0].a) / DAY, per = [[30, '1개월'], [90, '3개월'], [0, '전체']];
-      const days = span > 92 ? (state.trendDays == null ? 90 : state.trendDays) : 0, from = days ? t1 - days * DAY : 0;
+      const t1 = g[g.length - 1].b, per = [[30, '1개월'], [90, '3개월'], [0, '전체']];
+      const days = state.trendDays == null ? 90 : state.trendDays, from = days ? t1 - days * DAY : 0;
       const part = g.filter(x => x.b > from).map(x => ({ ...x, a: Math.max(x.a, from) })), hold = el('div', { class: 'tdc' });
-      if (span > 92) box.append(el('div', { class: 'seg tdseg' }, per.map(([n, t]) => el('button', { type: 'button', class: days === n ? 'on' : '', text: t, onclick: () => { state.trendDays = n; draw(); } }))));
+      box.append(el('div', { class: 'seg tdseg' }, per.map(([n, t]) => el('button', { type: 'button', class: days === n ? 'on' : '', text: t, onclick: () => { state.trendDays = n; draw(); } }))));
       box.append(hold, el('div', { class: 'hint tdnote', text: '날마다 기록한 다나와 최저가 · 잠깐 튄 값은 뺌' }));
       const big = true, H = isWide() || !isTouch ? 196 : 176, paint = () => { const w = Math.floor(hold.clientWidth); if (w > 80 && w !== hold._w) { hold._w = w; hold.replaceChildren(trendChart(part, w, H, low, big)); } };
       hold.style.minHeight = H + 'px'; paint(); if (!hold._w) requestAnimationFrame(paint);
