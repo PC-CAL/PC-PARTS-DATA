@@ -185,8 +185,8 @@
           return { n: un(head[0]), a: Number(head[1]) || 0, s: Number(head[2]) || 0, d: Number(head[3]) || 0,
             x: (head[4] || '').split(',').filter(Boolean).map(function (t) { var m = t.match(/^(.*):(\d*)\*(\d+)$/) || ['', t, '', 1]; return [un(m[1]), m[2], m[3]]; }),
             r: body ? body.split(',').map(function (t) {
-              var m = t.match(/^([0-9A-Za-z]{6})(?:\*(\d+))?(?::([^!]*))?(!)?$/) || [];
-              return [m[1], Number(m[2]) || 1, m[3] ? un(m[3]) : '', m[4] ? 'product' : 'same'];
+              var m = t.match(/^([0-9A-Za-z]{6})(\^)?(?:\*(\d+))?(?::([^!]*))?(!)?$/) || [];
+              return [m[1], Number(m[3]) || 1, m[4] ? un(m[4]) : '', m[5] ? 'product' : 'same', !!m[2]];   // ^ = 사용자가 고른 주 SSD (12/28)
             }) : [] };
         }) };
       }
@@ -204,7 +204,7 @@
           if (it.cat === 'RAM' && p) { if (q[3] === 'same' && p.sameSpec != null) v = p.sameSpec; if (v != null) v *= (q[1] || 1); }
           var al = it.cat === 'SSD' && q[3] === 'same' && v && PCC.gradeAlt ? PCC.gradeAlt(dbE.items, it, p.opt || '', v, true) : null; if (al) v = al.price;   // 1.5.4: SSD는 동급 최저가가 기본 ('!'면 제품 최저가)
           if ((it.cat === '그래픽카드' || it.cat === '시스템팬' || it.cat === 'SSD') && v != null) v *= (q[1] || 1);
-          return { it: it, count: q[1] || 1, opt: opt, price: v, alt: !!al };
+          return { it: it, count: q[1] || 1, opt: opt, price: v, alt: !!al, main: !!q[4] };
         }).filter(Boolean);
         var parts = rows.reduce(function (a, r) { return a + (r.price || 0); }, 0), ex = exFix(x.x), exS = exAdd(ex), total = parts + exS + (x.a || 0), real = Math.max(0, (x.s || 0) - (x.d || 0));
         var checks = PCC.checkBuild(rows, { psu: {} }).filter(function (c) { return c.level === 'bad' || c.level === 'warn'; });
@@ -274,6 +274,7 @@
       d.ex = exFix(D.x);
       if (D.k && D.k[0]) d.sale = { s: D.k[0], d: D.k[1] || 0 };
       if (D.q) Object.keys(D.q).forEach(function (i) { if (d.rows[i]) d.rows[i].ps = String(D.q[i]); });   // 1.1.26: 케이스 장착 위치   // 1.1.8: 직접 입력한 완본체 판매가·할인
+      if (D.m != null && d.rows[D.m]) d.rows[D.m].mn = 1;   // 12/28: 사용자가 고른 주 SSD
       if (D.p) d.spec = { only: !!D.p[0], full: !!D.p[1], note: '', parts: d.rows.filter(function (r) { return byKey.get(r.k); }).map(function (r) {
         var it = byKey.get(r.k); return { k: r.k, t: it.name + (r.o && it.cat !== 'SSD' && it.cat !== 'RAM' && it.name.indexOf(r.o) < 0 ? ' ' + r.o : ''), pairs: PCC.specPairsFor(it, { key: r.k, cat: it.cat, opt: r.o, count: r.c, ramMode: r.rm }, !!D.p[1]) }; }) };
     }
@@ -297,7 +298,7 @@
       if (np == null) nowMissing++; else now += np;
       var diff = (np != null && r.p != null) ? np - r.p : null;
       var dt = diff == null ? '' : diff > 0 ? '<div class="up">+' + won(diff) + '</div>' : diff < 0 ? '<div class="dn">' + won(diff) + '</div>' : '<div class="same">변동 없음</div>';
-      if (it) rows.push({ it: it, count: r.c || 1, opt: r.o, pos: r.ps || '' });
+      if (it) rows.push({ it: it, count: r.c || 1, opt: r.o, pos: r.ps || '', main: !!r.mn });
       html += '<tr><td><span class="cat">' + esc(cat) + '</span></td><td>' + esc(name) + (r.o && name.indexOf(r.o) < 0 ? ' <span class="same">' + esc(r.o) + '</span>' : '') + (r.ps ? ' <span class="same">(' + esc(cat === 'CPU쿨러' ? '라디 ' + r.ps : r.ps) + ')</span>' : '') + (r.nt ? ' <span class="same">(' + esc(r.nt) + ')</span>' : r.cu ? ' <span class="same">(가격 직접 입력)</span>' : '') + (it ? '' : ' <span class="up">(지금 목록에 없음)</span>') +
         (it && cat !== '케이스' && (it.perf || it.rec) ? '<div class="msc">성능 ' + esc(it.perf || '-') + ' · 추천 ' + esc(it.rec || '-') + '</div>' : '') + lowWarn(it) +
         '</td><td>' + (r.c || 1) + '</td><td class="n">' + won(r.p) + '</td><td class="n">' + (np == null ? '-' : won(np)) + dt + '</td><td class="sc">' + (it ? pill(it.perf) : '-') + '</td><td class="sc">' + (it ? recPill(it.rec) : '-') + '</td></tr>';

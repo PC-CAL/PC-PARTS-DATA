@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기 (베타)
 // @namespace    https://github.com/PC-CAL/PC-PARTS-DATA/beta
-// @version      1.6.0.9
+// @version      1.6.0.10
 // @updateURL    https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @downloadURL  https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
@@ -1300,10 +1300,11 @@ const PCC = (() => {
     return rows.filter(r => r.it && r.it.cat === '그래픽카드').reduce((a, r) => (!a || (scoreNum(r.it.perf) ?? -1) > (scoreNum(a.it.perf) ?? -1) ? r : a), null);
   }
   const noSubGpu = rows => { const g = mainGpu(rows); return rows.filter(r => !r.it || r.it.cat !== '그래픽카드' || r === g); };
-  // 12/28: 서로 다른 SSD 여러 개 — 성능 점수(같으면 추천)가 가장 높은 것이 메인, 나머지는 보조. 점수·판정은 메인만, 가격·호환 검사와 부품별 추천 경고는 모두
+  // 12/28: 서로 다른 SSD 여러 개 — 사용자가 고른 것(main), 없으면 성능 점수(같으면 추천)가 가장 높은 것이 주, 나머지는 보조. 점수·판정은 주만, 가격·호환 검사와 부품별 추천 경고는 모두
   function mainSsd(rows) {
     const p = r => scoreNum(r.it.perf) ?? -1, c = r => scoreNum(r.it.rec) ?? -1;
-    return rows.filter(r => r.it && r.it.cat === 'SSD').reduce((a, r) => (!a || p(r) > p(a) || (p(r) === p(a) && c(r) > c(a)) ? r : a), null);
+    const l = rows.filter(r => r.it && r.it.cat === 'SSD');
+    return l.find(r => r.main) || l.reduce((a, r) => (!a || p(r) > p(a) || (p(r) === p(a) && c(r) > c(a)) ? r : a), null);
   }
   const mainOnly = rows => { const d = mainSsd(rows); return noSubGpu(rows).filter(r => !r.it || r.it.cat !== 'SSD' || r === d); };
   // 그래픽카드를 꽂을 수 있는 슬롯: x16 모양 + 우측이 뚫린 짧은 슬롯. '4.0 x16(@4) [7]' → { gen: 4, lanes: 4, pos: 7 }
@@ -3185,7 +3186,7 @@ const PCC = (() => {
     r.hot = price >= r.price * (ssd ? 1.5 : 1.3) && price - r.price >= GA_MIN;
     return r.hot || any ? r : null;
   }
-  return { gradeAlt, mainGpu, gpuSlots, gpuTag, explainItems, buildVerdict, VERDICT, REC_GUIDE, recGuideOf, fanCount, fanUnits, fanBundles, fanUni, fanSize, caseFanSlots, caseFanPlaces, caseFanLayout, fanModes, fanPosSplit, radInfo, radFanPlan, fanLineCount, FAN_POS, compareRows, partId, specPairsFor, ramCapText, SPEC_KEYS, BIOS_MARK, SHEET_ID, SUMMARY_TAB, PARTS, GPU_CHIP_ORDER, gpuChipRank, pkgSticks, sticksFor, FIELD_META, rankOf, ramCapView, coolerSocketOk, m2Heatsinks, laneClass, chipRank, LANE_ORDER, askSpec, averageScores, checkBuild, psuCalc, caseKeepOf, psuTier, psuWatt, gpuPsuRec, PSU_W, mbForm, isPkg, ramPack, PKG_STICKS, cpuSocket, radFits, psuEps, psuPcie, fetchAll, buildDb, search, parseCsv, num, matchText, matchLine, parseLine, looksLikePart, wordsToText };
+  return { gradeAlt, mainGpu, mainSsd, gpuSlots, gpuTag, explainItems, buildVerdict, VERDICT, REC_GUIDE, recGuideOf, fanCount, fanUnits, fanBundles, fanUni, fanSize, caseFanSlots, caseFanPlaces, caseFanLayout, fanModes, fanPosSplit, radInfo, radFanPlan, fanLineCount, FAN_POS, compareRows, partId, specPairsFor, ramCapText, SPEC_KEYS, BIOS_MARK, SHEET_ID, SUMMARY_TAB, PARTS, GPU_CHIP_ORDER, gpuChipRank, pkgSticks, sticksFor, FIELD_META, rankOf, ramCapView, coolerSocketOk, m2Heatsinks, laneClass, chipRank, LANE_ORDER, askSpec, averageScores, checkBuild, psuCalc, caseKeepOf, psuTier, psuWatt, gpuPsuRec, PSU_W, mbForm, isPkg, ramPack, PKG_STICKS, cpuSocket, radFits, psuEps, psuPcie, fetchAll, buildDb, search, parseCsv, num, matchText, matchLine, parseLine, looksLikePart, wordsToText };
 })();
 
 // ===== 화면 =====
@@ -5142,7 +5143,7 @@ const PCC = (() => {
   });
 
 
-  const checkRows = () => build.rows.map(r => ({ it: byKey.get(r.key), count: r.count || 1, opt: r.opt, pos: r.pos || '' })).filter(x => x.it);
+  const checkRows = () => build.rows.map(r => ({ it: byKey.get(r.key), count: r.count || 1, opt: r.opt, pos: r.pos || '', main: !!r.main })).filter(x => x.it);
 
   // ----- 내보내기 -----
   // ----- 조립비 (시트 계산기와 같은 컴퓨존 기준: 싱글공랭 3.5만, 듀얼공랭 4만, 수랭 4.5만, OS 설치 +1만) -----
@@ -5706,6 +5707,7 @@ const PCC = (() => {
     { const ex = exOf(build); if (ex.length) D.x = ex.map(x => (x.c > 1 ? [x.n, x.p, x.c] : [x.n, x.p])); }   // 12/26: 액세서리 (직접 적은 이름·1개 가격·개수)
     if (build.psu) D.u = build.psu;
     { const q = {}; build.rows.filter(x => byKey.get(x.key)).slice(0, 30).forEach((x, i) => { if (x.pos) q[i] = x.pos; }); if (Object.keys(q).length) D.q = q; }   // 1.1.26: 장착 위치
+    { const m = build.rows.filter(x => byKey.get(x.key)).slice(0, 30).findIndex(x => x.main && x.cat === 'SSD'); if (m >= 0) D.m = m; }   // 12/28: 사용자가 고른 주 SSD
     { const sl = numOf(build.sale), dc = numOf(build.discount); if (sl) D.k = dc ? [sl, dc] : [sl]; }   // 직접 입력한 완본체 판매가·할인 (1.1.8)
     // 이미지 메뉴에서 '상세 스펙'·'둘 다'를 골랐으면 공유 페이지에서도 상세 스펙 표를 같이 그림 (스펙은 링크를 열 때 최신 데이터로)
     if (what === 'spec' || what === 'both') D.p = [what === 'spec' ? 1 : 0, specFull ? 1 : 0];
@@ -7280,7 +7282,7 @@ const PCC = (() => {
     const ex = exOf(b), exS = exSum(ex), asm = asmCalc(b), total = parts + exS + (asm ? asm.fee : 0);
     const missing = rows.filter(r => rowPrice(r) == null).length;
     const sale = numOf(b.sale), disc = numOf(b.discount), real = Math.max(0, sale - disc);
-    const cr = rows.map(r => ({ it: byKey.get(r.key), count: r.count || 1, opt: r.opt, pos: r.pos || '' }));
+    const cr = rows.map(r => ({ it: byKey.get(r.key), count: r.count || 1, opt: r.opt, pos: r.pos || '', main: !!r.main }));
     const checks = PCC.checkBuild(cr, { psu: b.psu });
     return { rows, parts, ex, exS, asm, total, missing, sale, disc, real, diff: sale ? total - real : null, avg: PCC.averageScores(cr),
       bad: checks.filter(x => x.level === 'bad').length, warn: checks.filter(x => x.level === 'warn').length, checks };
@@ -7431,7 +7433,7 @@ const PCC = (() => {
       t.append(el('tr', {}, el('th', { text: cat }), ...cells.map((rs, ci) => el('td', { class: tone[ci] ? 'diff tn' + EST_TONES.indexOf(tone[ci]) : '' }, ...(rs.length ? rs.map(r => {
         const it = byKey.get(r.key), p = rowPrice(r);
         const nm = it.name + (r.opt && r.cat !== 'SSD' && !it.name.includes(r.opt) ? ' ' + r.opt : '') + rowQty(r);
-        const gn = cat === '그래픽카드' && rs.length > 1 ? el('span', { class: 'gtag' + (r === rs[0] ? '' : ' sub2'), text: r === rs[0] ? '주' : '보조' }) : null;   // 12/25
+        const gn = cat === '그래픽카드' && rs.length > 1 ? el('span', { class: 'gtag' + (r === rs[0] ? '' : ' sub2'), text: r === rs[0] ? '주' : '보조' }) : cat === 'SSD' && rs.length > 1 ? (m => el('span', { class: 'gtag' + (m ? '' : ' sub2'), text: m ? '주' : '보조' }))(PCC.mainSsd(rs.map(x => ({ it: byKey.get(x.key), main: !!x.main, x }))).x === r) : null;   // 12/25, 12/28 SSD
         return el('div', { class: 'cp' }, el('div', { class: 'cn' }, gn, gn ? ' ' : null, nm),
           el('div', { class: 'cs', text: [p == null ? '가격 없음' : won(p) + altTag(r), it.cat !== '케이스' && (it.perf || it.rec) ? `성능 ${it.perf || '-'} · 추천 ${it.rec || '-'}` : ''].filter(Boolean).join(' · ') }));
       }) : [el('span', { text: '없음' })])))));
@@ -7575,13 +7577,13 @@ const PCC = (() => {
   // 견적 비교 링크: 서버 없이 링크에 견적 이름·부품 ID·개수·옵션만 담음 (만료 없음, 열 때마다 지금 가격)
   // 1.1.5~: 짧은 형식 — '이름|조립비|판매가|할인;ID*개수:옵션!,…~다음 견적' 을 deflate 압축 → ?f= (압축 못 하는 브라우저는 ?g=)
   //   액세서리가 있으면 할인 뒤에 '|이름:1개 가격*개수,…' (12/26)
-  //   *개수는 2개 이상일 때만, !는 램 '제품 최저가' 모드일 때만 (기본은 동일스펙 최저가)
+  //   ID 뒤 ^는 사용자가 고른 주 SSD (12/28), *개수는 2개 이상일 때만, !는 램 '제품 최저가' 모드일 때만 (기본은 동일스펙 최저가)
   const cEsc = t => String(t).replace(/[%|;,~:*!]/g, ch => '%' + ch.charCodeAt(0).toString(16).toUpperCase());
   const b64u = bytes => { let s = ''; bytes.forEach(b => { s += String.fromCharCode(b); }); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
   async function estCmpLink(items) {
     const txt = items.map(s => { const st = buildStats(s.build);
       return [cEsc(String(s.name).slice(0, 40)), st.asm ? st.asm.fee : '', st.sale || '', st.disc || '', ...(st.ex.length ? [st.ex.map(x => cEsc(x.n.slice(0, 40)) + ':' + (x.p ?? '') + '*' + x.c).join(',')] : [])].join('|') + ';' +
-        st.rows.map(r => PCC.partId(r.key) + ((r.count || 1) > 1 ? '*' + r.count : '') + (r.opt ? ':' + cEsc(r.opt) : '') + ((r.cat === 'RAM' && r.ramMode !== 'same') || (r.cat === 'SSD' && rowAlt(r) && !rowAlt(r).on) ? '!' : '')).join(','); }).join('~');
+        st.rows.map(r => PCC.partId(r.key) + (r.main && r.cat === 'SSD' ? '^' : '') + ((r.count || 1) > 1 ? '*' + r.count : '') + (r.opt ? ':' + cEsc(r.opt) : '') + ((r.cat === 'RAM' && r.ramMode !== 'same') || (r.cat === 'SSD' && rowAlt(r) && !rowAlt(r).on) ? '!' : '')).join(','); }).join('~');
     const raw = new TextEncoder().encode(txt);
     let url = SHARE_PAGE + '?g=' + b64u(raw);
     try {
@@ -7858,6 +7860,16 @@ const PCC = (() => {
       }
     }
     if (it.cat === 'SSD') {   // 1.1.31: SSD 개수 (같은 SSD 여러 개)
+      const ds = build.rows.filter(r => r.cat === 'SSD' && byKey.get(r.key));   // 12/28: 주·보조 (주 SSD만 평균 점수·판정에 씀, 사용자가 고를 수 있음)
+      if (ds.length > 1) {
+        const pick = L => { const m = PCC.mainSsd(L.map(r => ({ it: byKey.get(r.key), main: !!r.main, r }))); return m && m.r; }, main = pick(ds) === row;
+        sub.append(el('span', { class: 'gtag' + (main ? '' : ' sub2'), title: main ? '평균 점수·견적 판정에 쓰는 SSD' : '평균 점수·견적 판정에서는 빠지고, 가격·전력·호환 검사에는 들어갑니다', text: main ? '주' : '보조' }));
+        if (!main) sub.append(el('button', { type: 'button', class: 'btn ghost sm', text: '주 SSD로', title: '이 SSD를 평균 점수·견적 판정에 쓰기', onclick: () => {
+          ds.forEach(r => { delete r.main; });
+          if (pick(ds) !== row) row.main = true;   // 자동으로 고르는 SSD와 같으면 자동으로 되돌림
+          saveBuild(); render(); showToast(`평균 점수와 판정에 이 SSD를 씁니다: ${it.name}`, 2200);
+        } }));
+      }
       const cs = el('select', { title: 'SSD 개수 (같은 제품)' }, Array.from({ length: Math.max(4, row.count || 1) }, (_, i) => i + 1).map(n => el('option', { value: n, selected: n === (row.count || 1), text: n + '개' })));
       cs.addEventListener('change', () => { row.count = Number(cs.value); saveBuild(); render(); });
       sub.append(cs);
