@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기 (베타)
 // @namespace    https://github.com/PC-CAL/PC-PARTS-DATA/beta
-// @version      1.6.0.4
+// @version      1.6.0.5
 // @updateURL    https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @downloadURL  https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
@@ -6045,7 +6045,13 @@ const PCC = (() => {
     else if (t.dataset.act === 'sheet') window.open('https://docs.google.com/spreadsheets/d/' + PCC.SHEET_ID + '/copy', '_blank', 'noopener');   // 사본 만들기 화면으로 (편집 권한 요청 방지)
     else if (t.dataset.act === 'back') { state.selected = null; render(); }
     else if (t.dataset.mode) { if (state.cmpMode && t.dataset.mode !== 'search') exitCmpMode(); if (state.pwMode && t.dataset.mode !== 'search') exitPwMode(); if (t.dataset.mode !== state.mode) panel.scrollTop = 0; state.mode = t.dataset.mode; state.selected = null; state.specView = false; state.buildSide = null; render(); }
-    else if (t.dataset.cat) { if (state.cat !== t.dataset.cat) { state.filters = []; state.fEdit = null; state.fPop = false; } state.cat = t.dataset.cat; state.selected = null; render(); }
+    else if (t.dataset.cat) {
+      const moved = state.cat !== t.dataset.cat;
+      if (moved) { state.filters = []; state.fEdit = null; state.fPop = false; }
+      state.cat = t.dataset.cat; state.selected = null; render();
+      // 12/27: 바꾼 분류에 결과가 없으면(CPU에서 9800x3d → 메인보드) 검색어를 비워 그 분류 목록을 바로 보여 줌. 결과가 있으면(asus) 그대로
+      if (moved && noHit && state.cat !== '전체') { state.query = ''; render(); }
+    }
     else if (t.dataset.idx !== undefined) {
       const it = currentResults[Number(t.dataset.idx)];
       if (isWide() && state.mode === 'search') { state.side = it; renderSide(); }   // 1.1.31: 웹 넓은 화면은 오른쪽 칸에 상세
@@ -6274,7 +6280,9 @@ const PCC = (() => {
     sel.value = !q && cur === 'rec' ? 'auto' : cur;
   }
   function renderSearchResults() { fillSort(root.querySelector('.sortsel')); renderSearchResults0(); markSideCur(); }
+  let noHit = false;   // 검색어가 있는데 그 분류에서 하나도 못 찾았는지 (가격 조건으로 숨은 것은 찾은 것으로 봄)
   function renderSearchResults0() {
+    noHit = false;
     [...body.children].forEach(n => { if (!n.classList.contains('err')) n.remove(); });
     const cat = state.cat === '전체' ? '' : state.cat;
     let q = state.query.trim().toLowerCase();
@@ -6296,10 +6304,11 @@ const PCC = (() => {
       q = (ans.rest || '').toLowerCase();
       if (!q) return;
     }
-    if (state.sort && state.sort !== 'auto') { renderRanking(PCC.search(db, q, cat), cat); return; }
+    if (state.sort && state.sort !== 'auto') { const rs = PCC.search(db, q, cat); noHit = !rs.length && !(ans && ans.part); renderRanking(rs, cat); return; }
     // 12/25: 관련순에서도 가격 범위·'판매 중인 제품만'을 적용하고, 그 때문에 숨은 제품 수를 아래에 알려 줌
     const maxP = Number(String(state.maxPrice || '').replace(/[^\d]/g, '')) || 0, minP = Number(String(state.minPrice || '').replace(/[^\d]/g, '')) || 0;
     const found = PCC.search(db, q, cat), shown = found.filter(it => { const p = minPrice(it); return !(state.onlyPriced !== false && p === null) && !(maxP && (p === null || p > maxP)) && !(minP && (p === null || p < minP)); });
+    noHit = !found.length && !(ans && ans.part);
     const hidden = found.length - shown.length, more = hidden ? el('div', { class: 'msg hidmore' }, `가격 조건에 맞지 않거나 판매 중이 아닌 제품 ${hidden.toLocaleString()}개를 숨겼습니다. `,
       el('button', { class: 'btn ghost sm', text: '모두 보기', onclick: () => { state.onlyPriced = false; state.minPrice = ''; state.maxPrice = ''; render(); } })) : '';
     currentResults = shown
