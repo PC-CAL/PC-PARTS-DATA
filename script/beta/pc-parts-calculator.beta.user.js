@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기 (베타)
 // @namespace    https://github.com/PC-CAL/PC-PARTS-DATA/beta
-// @version      1.6.0.8
+// @version      1.6.0.9
 // @updateURL    https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @downloadURL  https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
@@ -1300,6 +1300,12 @@ const PCC = (() => {
     return rows.filter(r => r.it && r.it.cat === '그래픽카드').reduce((a, r) => (!a || (scoreNum(r.it.perf) ?? -1) > (scoreNum(a.it.perf) ?? -1) ? r : a), null);
   }
   const noSubGpu = rows => { const g = mainGpu(rows); return rows.filter(r => !r.it || r.it.cat !== '그래픽카드' || r === g); };
+  // 12/28: 서로 다른 SSD 여러 개 — 성능 점수(같으면 추천)가 가장 높은 것이 메인, 나머지는 보조. 점수·판정은 메인만, 가격·호환 검사와 부품별 추천 경고는 모두
+  function mainSsd(rows) {
+    const p = r => scoreNum(r.it.perf) ?? -1, c = r => scoreNum(r.it.rec) ?? -1;
+    return rows.filter(r => r.it && r.it.cat === 'SSD').reduce((a, r) => (!a || p(r) > p(a) || (p(r) === p(a) && c(r) > c(a)) ? r : a), null);
+  }
+  const mainOnly = rows => { const d = mainSsd(rows); return noSubGpu(rows).filter(r => !r.it || r.it.cat !== 'SSD' || r === d); };
   // 그래픽카드를 꽂을 수 있는 슬롯: x16 모양 + 우측이 뚫린 짧은 슬롯. '4.0 x16(@4) [7]' → { gen: 4, lanes: 4, pos: 7 }
   function gpuSlots(mb) {
     return [...String(mb ? spec(mb, 'PCIe 슬롯') : '').matchAll(/(\d)\.0\s*x(\d+)((?:\([^)]*\))*)\s*(?:\[(\d+)\])?/g)]
@@ -1307,7 +1313,7 @@ const PCC = (() => {
   }
   function averageScores(rows) {
     // 시트 계산기와 같이 케이스는 빼고(점수 없음) 나머지 부품의 평균
-    const rs = noSubGpu(rows).filter(r => r.it && r.it.cat !== '케이스');
+    const rs = mainOnly(rows).filter(r => r.it && r.it.cat !== '케이스');
     const avg = key => { const v = rs.map(r => scoreNum(r.it[key])).filter(x => x !== null); return v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length * 100) / 100 : null; };
     return { perf: avg('perf'), rec: avg('rec'), n: rs.length };
   }
@@ -1325,17 +1331,17 @@ const PCC = (() => {
     });
   }
   // 1.2.0: 구성 안내 (평균 추천 아래) — 부품별 추천 점수(0·2·4·6·8·10)로 3단계
-  //   바로 이륙: 평균 6.0↑ + 0·2점 없음 + 4점 2개까지, 또는 평균 7.0↑ + 0점 없음 (특가 완본체 분석: 업체 완본체의 4점 부품은 흔함 — 파워 약 80%)
+  //   구성 변경 필요 없음(12/28 전까지 '바로 이륙'): 평균 6.0↑ + 0·2점 없음 + 4점 2개까지, 또는 평균 7.0↑ + 0점 없음 (특가 완본체 분석: 업체 완본체의 4점 부품은 흔함 — 파워 약 80%)
   //   가격 보고 판단: 평균 5.0↑ + 0점 없음 + 2점 1개까지 / 구성 변경 권장: 그 외
   //   RTX 5070·RX 9070 GRE 이상 그래픽카드에 디램리스 SSD면 바로 이륙 불가 (상위 구성에서는 디램리스가 약점)
   const VERDICT = {
-    go: ['바로 이륙', '구성 변경 없이 바로 구매해도 좋음'],
+    go: ['구성 변경 필요 없음', '크게 아쉬운 부품 없음, 이 구성 그대로도 좋음'],
     ok: ['가격 보고 판단', '아쉬운 부품 있음, 가격이 괜찮다면 버릴 수준은 아님'],
     change: ['구성 변경 권장', '아쉬운 부품 많음, 가격이 싸더라도 부품 교체 권장']
   };
   const CAT_SHORT = { 'RAM': '램', '파워서플라이': '파워', 'CPU쿨러': '쿨러' };
   function buildVerdict(rows) {
-    const rs = noSubGpu(rows).filter(r => r.it && r.it.cat !== '케이스').map(r => ({ it: r.it, v: scoreNum(r.it.rec) })).filter(x => x.v !== null);
+    const rs = mainOnly(rows).filter(r => r.it && r.it.cat !== '케이스').map(r => ({ it: r.it, v: scoreNum(r.it.rec) })).filter(x => x.v !== null);
     if (!rs.length) return null;
     const avg = averageScores(rows).rec;
     const n = k => rs.filter(x => x.v === k).length, n0 = n(0), n2 = n(2), n4 = n(4);
@@ -8007,12 +8013,12 @@ const PCC = (() => {
       const old = holder.querySelector(':scope > .recguide'); if (old) { old.remove(); return; }
       // 12/24: 라벨 열 고정 폭(설명 시작선 맞춤), 조건 덩어리는 줄바꿈 안 되게(\u00a0), 지금 판정은 판정 색 옅은 바탕 + 왼쪽 선 + 라벨만 굵게
       const nb = t => t.replace(/ /g, '\u00a0');
-      const rows = [['go', '바로 이륙', `평균 추천 6.0 이상 + ${nb('0·2점 부품 없음')} + ${nb('4점 부품 2개까지')}, 또는 ${nb('평균 7.0 이상')} + ${nb('0점 부품 없음')}`],
+      const rows = [['go', '구성 변경 필요 없음', `평균 추천 6.0 이상 + ${nb('0·2점 부품 없음')} + ${nb('4점 부품 2개까지')}, 또는 ${nb('평균 7.0 이상')} + ${nb('0점 부품 없음')}`],
         ['ok', '가격 보고 판단', `평균 추천 5.0 이상 + ${nb('0점 부품 없음')} + ${nb('2점 부품 1개까지')}`],
         ['change', '구성 변경 권장', '그 밖의 경우']];
       holder.append(el('div', { class: 'recguide vguide' }, el('div', { class: 'hint', style: 'display:block', text: '판정 기준' }),
         ...rows.map(([k, t, d]) => el('div', { class: 'vrow ' + k + (k === tier ? ' cur' : '') }, el('b', { text: t }), el('span', { text: d }))),
-        el('div', { class: 'hint', style: 'display:block;margin-top:4px', text: 'RTX 5070·RX 9070 GRE 이상 그래픽카드에 디램리스 SSD면 바로 이륙에서 제외' })));
+        el('div', { class: 'hint', style: 'display:block;margin-top:4px', text: 'RTX 5070·RX 9070 GRE 이상 그래픽카드에 디램리스 SSD면 구성 변경 필요 없음에서 제외 · 보조 그래픽카드와 보조 SSD는 평균과 판정에서 뺌' })));
     });
     return b;
   }
