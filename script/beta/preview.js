@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기 (베타)
 // @namespace    https://github.com/PC-CAL/PC-PARTS-DATA/beta
-// @version      1.6.0.1
+// @version      1.6.0.2
 // @updateURL    https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @downloadURL  https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
@@ -3539,6 +3539,13 @@ const PCC = (() => {
     if (l > 0.935) return out(h, clamp(sat * 0.4, 0.16, 0.34), 0.14 + (1 - l) * 0.6);   // 넓은 안내 상자
     return l > 0.55 ? out(h, clamp(sat * 0.55, 0.22, 0.45), 0.165 + (1 - l) * 0.35) : out(h, sat, Math.max(l, 0.34));
   }
+  // 파랑·보라는 같은 밝기 값이어도 눈에 어둡게 보임 → 카드 바탕과의 대비가 기준에 닿을 때까지 흰색을 섞음 (글자 10.5 · 선 5.2 · 채운 바탕 2.75, 초록·청록은 이미 넘어서 거의 그대로)
+  const rgbOf = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+  const lumOf = h => { const f = rgbOf(h).map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * f[0] + 0.7152 * f[1] + 0.0722 * f[2]; };
+  const darkTheme = (c, kind, i) => { const base = darkColor(c, kind); if (lumOf(c) > 0.2) return base;   // 연한 색(칩 바탕 등)은 그대로
+    const need = kind === 'text' ? 10.5 : kind === 'line' ? 5.2 : i ? 3.1 : 2.75, bg = lumOf(DARK_BG) + 0.05; let x = base;
+    for (let t = 0.01; (lumOf(x) + 0.05) / bg < need && t < 0.9; t += 0.01) x = '#' + rgbOf(base).map(v => Math.round(v * (1 - t) + 255 * t).toString(16).padStart(2, '0')).join('');
+    return x; };
   const kindOf = p => (/^(color|fill|stroke|accent-color)$/.test(p) ? 'text' : /^(border|outline|box-shadow|scrollbar)/.test(p) ? 'line' : 'bg');
   function darkCss(css) {
     return css.replace(/([a-z-]+)(\s*:\s*)([^;{}]*)/g, (all, p, colon, v) => {
@@ -4337,7 +4344,7 @@ const PCC = (() => {
   function applyTheme() {
     const t = THEMES[themeId()][1], dark = isDark(), ks = Object.keys(THEME_VARS);
     if (dark !== darkNow) { darkNow = dark; baseStyle.textContent = dark ? darkText || (darkText = darkCss(lightCss)) : lightCss; host.toggleAttribute('data-dark', dark); }
-    themeStyle.textContent = dark ? ':host { ' + Object.values(THEME_VARS).map((v, i) => { const c = t ? t[i] : ks[i]; return `--${v}: ${darkColor(c, 'bg')}; --${v}-x: ${darkColor(c, 'text')}; --${v}-y: ${darkColor(c, 'line')};`; }).join(' ') + ' }'
+    themeStyle.textContent = dark ? ':host { ' + Object.values(THEME_VARS).map((v, i) => { const c = t ? t[i] : ks[i]; return `--${v}: ${darkTheme(c, 'bg', i)}; --${v}-x: ${darkTheme(c, 'text')}; --${v}-y: ${darkTheme(c, 'line')};`; }).join(' ') + ' }'
         + ' .item .th:has(img), .pic:has(img), .crop.shots img { background: #fff; } .item .th img, .pic img, .picmodal img { filter: brightness(.9); } .panel { border-color: #3a424d; }'
       : t ? ':host { ' + Object.values(THEME_VARS).map((v, i) => `--${v}: ${t[i]};`).join(' ') + ' }' : '';
     if (__pccSiteRun) document.documentElement.style.background = dark ? DARK_BG : '';
