@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기 (베타)
 // @namespace    https://github.com/PC-CAL/PC-PARTS-DATA/beta
-// @version      1.6.0.5
+// @version      1.6.0.6
 // @updateURL    https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @downloadURL  https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
@@ -3819,6 +3819,8 @@ const PCC = (() => {
       .panel:is(.web,.split2).sideon .side { position: fixed; bottom: 8px; }   /* 부품 검색 2단: 목록을 내려도 오른쪽 상세는 제자리 (위쪽 위치는 placeSide) */
     }
     .msg { padding: 14px 12px; color: #57606a; line-height: 1.5; white-space: pre-line; }
+    .msg.qgone { padding: 10px 12px 4px; overflow-wrap: anywhere; }
+    .msg.qgone .btn { white-space: nowrap; }
     .hint { font-size: var(--fs-sm); color: #6e7781; line-height: 1.45; white-space: pre-line; }   /* 12/24: 문장마다 줄을 나눈 안내(\n)를 그대로 */
     .err { color: #b42318; }
     .item { padding: 9px 12px; border-bottom: 1px solid #f0f1f3; cursor: pointer; display: flex; gap: 8px; align-items: baseline; }
@@ -6046,11 +6048,11 @@ const PCC = (() => {
     else if (t.dataset.act === 'back') { state.selected = null; render(); }
     else if (t.dataset.mode) { if (state.cmpMode && t.dataset.mode !== 'search') exitCmpMode(); if (state.pwMode && t.dataset.mode !== 'search') exitPwMode(); if (t.dataset.mode !== state.mode) panel.scrollTop = 0; state.mode = t.dataset.mode; state.selected = null; state.specView = false; state.buildSide = null; render(); }
     else if (t.dataset.cat) {
-      const moved = state.cat !== t.dataset.cat;
-      if (moved) { state.filters = []; state.fEdit = null; state.fPop = false; }
+      const moved = state.cat !== t.dataset.cat, from = state.cat;
+      if (moved) { qGone = null; state.filters = []; state.fEdit = null; state.fPop = false; }
       state.cat = t.dataset.cat; state.selected = null; render();
       // 12/27: 바꾼 분류에 결과가 없으면(CPU에서 9800x3d → 메인보드) 검색어를 비워 그 분류 목록을 바로 보여 줌. 결과가 있으면(asus) 그대로
-      if (moved && noHit && state.cat !== '전체') { state.query = ''; render(); }
+      if (moved && noHit && state.cat !== '전체') { qGone = { q: state.query.trim(), from, cat: state.cat, m: qMode() }; state.query = ''; render(); }
     }
     else if (t.dataset.idx !== undefined) {
       const it = currentResults[Number(t.dataset.idx)];
@@ -6234,7 +6236,7 @@ const PCC = (() => {
     if (!searchInput) {
       searchInput = el('input', { type: 'search', placeholder: '부품 이름 또는 질문 (예: 7500f)' });
       let timer;
-      searchInput.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(() => { state.query = searchInput.value; renderSearchResults(); }, 150); });
+      searchInput.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(() => { qGone = null; state.query = searchInput.value; renderSearchResults(); }, 150); });
     }
     searchInput.value = state.query;
     // 1.1.31: 돋보기 + 입력했을 때만 보이는 지우기(×)
@@ -6280,11 +6282,19 @@ const PCC = (() => {
     sel.value = !q && cur === 'rec' ? 'auto' : cur;
   }
   function renderSearchResults() { fillSort(root.querySelector('.sortsel')); renderSearchResults0(); markSideCur(); }
+  // 분류를 바꾸면서 검색어를 비웠을 때의 안내: 새로 검색하거나 다른 분류로 가면 사라짐
+  let qGone = null;   // { q, from, cat, m }
+  const qMode = () => !!state.cmpMode + '/' + !!state.pwMode;
+  function goneNote() {
+    const g = qGone; if (!g || state.query || state.cat !== g.cat || g.m !== qMode()) return null;
+    return el('div', { class: 'msg qgone' }, `${g.cat}에는 '${g.q.length > 30 ? g.q.slice(0, 30) + '…' : g.q}' 검색 결과가 없어 검색어를 지웠습니다. `,
+      el('button', { class: 'btn ghost sm', text: `${g.from}에서 다시 보기`, onclick: () => { qGone = null; state.filters = []; state.fEdit = null; state.fPop = false; state.cat = g.from; state.query = g.q; state.selected = null; render(); } }));
+  }
   let noHit = false;   // 검색어가 있는데 그 분류에서 하나도 못 찾았는지 (가격 조건으로 숨은 것은 찾은 것으로 봄)
   function renderSearchResults0() {
     noHit = false;
     [...body.children].forEach(n => { if (!n.classList.contains('err')) n.remove(); });
-    const cat = state.cat === '전체' ? '' : state.cat;
+    const cat = state.cat === '전체' ? '' : state.cat, gn = goneNote(); if (gn) body.append(gn);
     let q = state.query.trim().toLowerCase();
     if (!q && cat) { renderRanking(db.items.filter(it => it.cat === cat), cat); return; }
     if (cat && activeFilters().length && !PCC.askSpec(db, state.query, cat)) { renderRanking(PCC.search(db, q, cat), cat); return; }
@@ -7880,7 +7890,7 @@ const PCC = (() => {
     return ['CPU', '메인보드', 'RAM', '그래픽카드', 'SSD', '파워서플라이', '케이스', 'CPU쿨러'].filter(c => !have.has(c));
   }
   // 빠진 부품 분류를 고른 채로 부품 검색 열기 ('없음' 칩·판정 보류의 '찾기' 버튼)
-  function goFind(c) { if (state.cat !== c) { state.filters = []; state.fEdit = null; state.fPop = false; } state.cat = c; state.selected = null; state.query = ''; state.mode = 'search'; render(); }
+  function goFind(c) { qGone = null; if (state.cat !== c) { state.filters = []; state.fEdit = null; state.fPop = false; } state.cat = c; state.selected = null; state.query = ''; state.mode = 'search'; render(); }
   function renderScore(checks) {
     const avg = PCC.averageScores(checkRows());
     if (avg.perf === null && avg.rec === null) return null;
