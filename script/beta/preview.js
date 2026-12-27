@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기 (베타)
 // @namespace    https://github.com/PC-CAL/PC-PARTS-DATA/beta
-// @version      1.6.0.2
+// @version      1.6.0.3
 // @updateURL    https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @downloadURL  https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
@@ -8245,7 +8245,7 @@ const PCC = (() => {
     const ends = [['최고', Math.max(...v)], ['최저', Math.min(...v)]].map(([n, p]) => { const x = g.filter(q => q.p === p).pop(); return { n, p, t: x === last ? t1 : Math.min(Math.max(x.z, x.a), x.b) }; });
     if (big) ends.forEach(m => { const x = X(m.t), hiM = m.n === '최고', at = x < L + 66 ? 'start' : x > W - Rr - 66 ? 'end' : 'middle';
       if (m.t < t1) svg.append(S('circle', { cx: f(x), cy: f(Y(m.p)), r: 4, class: hiM ? 'tdhigh' : 'tdlow' }));
-      svg.append(S('text', { x: f(at === 'start' ? Math.max(L, x - 4) : at === 'end' ? Math.min(W - 2, x + 4) : x), y: f(Y(m.p) + (hiM ? -9 : 17)), class: 'tdm ' + (hiM ? 'hi' : 'lo'), 'text-anchor': at }, `${m.n} ${won(m.p)} (${m.t === t1 ? '지금' : mdOf(m.t)})`)); });
+      svg.append(S('text', { x: f(at === 'start' ? Math.max(L, x - 4) : at === 'end' ? Math.min(W - 2, x + 4) : x), y: f(Y(m.p) + (hiM ? -9 : 17)), class: 'tdm ' + (hiM ? 'hi' : 'lo'), 'text-anchor': at }, `${m.n} ${won(m.p)} (${m.t === t1 && !low.sold ? '지금' : mdOf(m.t)})`)); });
     else if (low.t < last.a) svg.append(S('circle', { cx: f(X(low.t)), cy: f(Y(low.lo)), r: 4, class: 'tdlow' }));
     svg.append(S('circle', { cx: f(X(t1)), cy: f(Y(last.p)), r: 4, class: 'tdnow' }));
     const vl = S('line', { y1: top, y2: bot, class: 'tdv' }), dot = S('circle', { r: 4, class: 'tdnow' }), hv = S('g', { style: 'display:none' }); hv.append(vl, dot); svg.append(hv);
@@ -8258,6 +8258,27 @@ const PCC = (() => {
     return el('div', { class: 'tdwrap' }, svg, read);
   }
   // 상세의 가격 아래에 넣는 칸. rows: 옵션이 여러 개인 제품의 가격표 줄 [{ opt, price, tr }] — 줄을 누르면 그 옵션의 추이로 바뀜
+  // 품절: 지금 가격이 없는 제품이 마지막으로 팔리던 때까지의 추이 (뒤의 '가격 없음' 구간은 뗌)
+  const soldSeries = (d, name, opt) => { const g = trendSeries(d, name, opt, 0); if (!g) return null; while (g.length && !g[g.length - 1].p) g.pop(); if (!g.length) return null; const l = g[g.length - 1]; if (l.z > l.a) l.b = l.z; return g; };
+  const soldDay = t => (kst(t).getUTCFullYear() === kst(Date.now()).getUTCFullYear() ? '' : kst(t).getUTCFullYear() + '년 ') + mdOf(t);
+  function soldBox(it, msg) {
+    if (!TREND_FILE[it.cat] || it.bundleOf) return null;
+    const box = el('div', { class: 'soldbox' }), job = loadTrend(it.cat); let done = false;
+    const draw = () => {
+      const d = (trends[it.cat] || {}).d; if (!d || done) return;
+      let rows = Object.keys(d.items).filter(k => k.startsWith(it.name + '|')).map(k => { const opt = k.slice(it.name.length + 1), g = soldSeries(d, it.name, opt); return g && { opt, price: g[g.length - 1].p, z: g[g.length - 1].z, sold: true }; }).filter(Boolean);
+      if (it.cat === 'SSD') { const cap = spec(it, '용량').replace(/\s*\(.*/, ''); if (rows.some(x => x.opt === cap)) rows = rows.filter(x => x.opt === cap); }
+      else if (rows.some(x => x.opt)) rows = rows.filter(x => x.opt);
+      if (!rows.length) return; done = true;
+      if (msg) msg.textContent = '지금은 판매 가격이 없습니다.';
+      if (rows.length === 1) box.append(el('div', { class: 'bigprice' }, el('span', { class: 'hint', text: '마지막 가격' }), el('b', { text: won(rows[0].price) }), el('span', { class: 'hint', text: `${rows[0].opt && rows[0].opt !== '기본' && it.cat !== 'SSD' ? rows[0].opt + ' · ' : ''}${soldDay(rows[0].z)}까지 판매` })));
+      else { const t = el('table', { class: 'prices' }, el('tr', {}, el('th', { text: optLabel(it.cat) }), el('th', { class: 'num', text: '마지막 가격' }), el('th', { class: 'num', text: '마지막 판매' })));
+        rows.forEach(x => { x.tr = el('tr', {}, el('td', { text: x.opt }), el('td', { class: 'num', text: won(x.price) }), el('td', { style: 'text-align:right;white-space:nowrap', class: 'hint', text: soldDay(x.z) })); t.append(x.tr); }); box.append(t); }
+      const tb = trendBox(it, rows); if (tb) box.append(tb);
+    };
+    draw(); if (!done && job) job.then(draw);
+    return box;
+  }
   function trendBox(it, rows) {
     const live = rows.filter(r => r.price > 0); if (!live.length || !TREND_FILE[it.cat]) return null;
     const want = it.cat === 'RAM' ? capFilter() : '', id = it.cat + '|' + it.name;
@@ -8265,13 +8286,14 @@ const PCC = (() => {
     const opened = () => state.trendOpen == null ? isWide() || !isTouch : state.trendOpen;
     const box = el('div', { class: 'trend' });
     const draw = () => {
-      const c = trends[it.cat] || {}, g = c.d && trendSeries(c.d, it.name, cur.opt, cur.price);
+      const c = trends[it.cat] || {}, g = c.d && (cur.sold ? soldSeries(c.d, it.name, cur.opt) : trendSeries(c.d, it.name, cur.opt, cur.price));
       if (live.length > 1) live.forEach(r => r.tr && r.tr.classList.toggle('tdsel', r === cur));
       box.hidden = !g && !c.job; box.style.minHeight = '';
       if (!g) { if (c.job) { box.replaceChildren(el('div', { class: 'tdh' }, el('span', { class: 'hint', text: '가격 추이 불러오는 중…' }))); if (opened()) box.style.minHeight = isWide() || !isTouch ? '262px' : '242px'; } return; }
       const low = trendLow(g), up = cur.price / low.lo - 1, whole = g.every(x => x.p === g[0].p), name = low.days >= 25 ? '한 달' : `최근 ${Math.max(1, low.days)}일`;
       const line = el('span', { class: 'tdx' }, live.length > 1 ? el('b', { class: 'tdo', text: cur.opt }) : '');
-      if (low.flat) line.append(`${name} 동안 가격 변동 없음`);
+      if (cur.sold) { low.sold = true; line.append(el('b', { text: '가격 추이' }), ` ${soldDay(g[0].a)}${mdOf(g[0].a) === mdOf(g[g.length - 1].z) ? '' : ' ~ ' + soldDay(g[g.length - 1].z)}${whole ? ' · 가격 변동 없음' : ''}`); }
+      else if (low.flat) line.append(`${name} 동안 가격 변동 없음`);
       else line.append(el('b', { text: name + ' 최저' }), ` ${won(low.lo)} `, up <= 0 ? '· ' : '', up <= 0 ? el('b', { class: 'tdok', text: '지금이 최저' }) : el('span', { class: 'hint', text: `(${mdOf(low.t)})` }), up > 0 ? ' · 지금 ' : '', up > 0 ? el('b', { class: up >= 0.1 ? 'tdup' : '', text: up < 0.01 ? '+1% 미만' : `+${Math.round(up * 100)}%` }) : '');
       if (whole) { box.replaceChildren(el('div', { class: 'tdh' }, line)); return; }
       const op = opened(), head = el('button', { type: 'button', class: 'tdh', 'aria-expanded': String(op), title: op ? '그래프 접기' : '가격 추이 그래프 보기', onclick: () => { state.trendOpen = !op; draw(); } }, line, el('span', { class: 'caret', text: op ? '▴' : '▾' }));
@@ -8310,14 +8332,14 @@ const PCC = (() => {
     const mainBtns = state.pwMode ? el('div', { class: 'btnrow dmain' }, pwBtn(it, true)) : el('div', { class: 'btnrow dmain' },
       el('button', { class: 'btn', text: '견적에 담기', onclick: () => addToBuild(it) }),
       state.cmpMode ? cmpBtn(it, true) : el('button', { class: 'btn ghost', text: inPartCmp(it) ? '비교에서 빼기' : '비교에 담기', onclick: e => { togglePartCmp(it); e.target.textContent = inPartCmp(it) ? '비교에서 빼기' : '비교에 담기'; showToast(inPartCmp(it) ? `부품 비교에 담았습니다 (${loadPartCmp().length}개)` : '부품 비교에서 뺐습니다.', 1500); } }));
-    const onePrice = it.cat !== 'RAM' && it.prices.length === 1, trRows = [];
+    const onePrice = it.cat !== 'RAM' && it.prices.length === 1 && it.prices[0].price > 0, trRows = []; let soldMsg = null;
     // 1.1.31: '다나와 최저가'를 누르면 다나와로 (링크가 없으면 다나와 검색)
     const dnUrl = /^https:\/\//.test(it.link) ? it.link : 'https://search.danawa.com/dsearch.php?query=' + encodeURIComponent(it.name);
     const dnA = t => el('a', { class: 'dnlink', href: dnUrl, target: '_blank', rel: 'noopener noreferrer', title: '다나와에서 보기', text: t + ' ↗' });
     if (onePrice) d.append(el('div', { class: 'bigprice' }, el('b', { text: won(it.prices[0].price) }), el('span', { class: 'hint' }, it.prices[0].opt ? it.prices[0].opt + ' · ' : '', dnA('다나와 최저가'))));
     else d.append(el('div', { class: 'sec' }, '다나와 최저가 ', dnA('다나와에서 보기')));
     if (onePrice) {}
-    else if (!it.prices.length) d.append(el('div', { class: 'msg', text: '현재 판매 가격 정보가 없습니다.' }));
+    else if (!it.prices.length) d.append(soldMsg = el('div', { class: 'msg', text: '현재 판매 가격 정보가 없습니다.' }));
     else if (it.cat === 'RAM') {
       const t = el('table', { class: 'prices' }, el('tr', {}, el('th', { text: '용량' }), el('th', { class: 'num', text: '제품 최저가' }), el('th', { class: 'num', text: '동일스펙 최저가' })));
       const want = capFilter();
@@ -8342,7 +8364,7 @@ const PCC = (() => {
       d.append(t);
     }
     if (onePrice) trRows.push({ opt: it.prices[0].opt, price: it.prices[0].price });
-    { const tb = trendBox(it, trRows); if (tb) d.append(tb); }
+    { const tb = it.prices.some(p => p.price > 0) ? trendBox(it, trRows) : soldBox(it, soldMsg); if (tb) d.append(tb); }
     if (it.perf || it.rec) {
       const sbox = el('div', { class: 'scores' },
         el('div', { class: 'score' }, el('span', { class: 'scl' }, '성능', it.perf && perfGuideOf(it.cat) ? infoBtn('성능 점수 기준 보기', b => showG('perf', b)) : null), el('b', { text: it.perf || '-' })),
