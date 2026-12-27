@@ -4,7 +4,7 @@
 name: share-core 동기화
 on:
   push:
-    paths: ['script/pc-parts-calculator.user.js']
+    paths: ['script/pc-parts-calculator.user.js', 'script/beta/pc-parts-calculator.beta.user.js']
   workflow_dispatch:
 permissions:
   contents: write
@@ -24,7 +24,8 @@ jobs:
         run: |
           v=$(grep -m1 -oP '^//\s*@version\s+\K[0-9.]+' script/pc-parts-calculator.user.js)
           if [ -z "$v" ]; then echo '@version을 찾지 못함'; exit 1; fi
-          printf '{"version":"%s"}\n' "$v" > script/latest.json
+          b=$(grep -m1 -oP '^//\s*@version\s+\K[0-9.]+' script/beta/pc-parts-calculator.beta.user.js || true)   # 웹 베타의 새 버전 안내용 (12/27)
+          printf '{"version":"%s","beta":"%s"}\n' "$v" "$b" > script/latest.json
           cat script/latest.json
       - name: 바뀌었으면 커밋
         run: |

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기 (베타)
 // @namespace    https://github.com/PC-CAL/PC-PARTS-DATA/beta
-// @version      1.6.0.6
+// @version      1.6.0.7
 // @updateURL    https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @downloadURL  https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
@@ -3237,7 +3237,8 @@ const PCC = (() => {
   async function checkScriptUpdate() {
     try {
       const j = JSON.parse(await fetchText(DATA_BASE + 'script/latest.json?t=' + Date.now()));
-      if (j && /^\d+(\.\d+)+$/.test(j.version || '') && j.version !== state.latestScript) { state.latestScript = j.version; renderNotice(); }
+      const v = __pccSiteRun && /베타/.test(GM_info.script.name || '') ? j && j.beta : j && j.version;
+      if (/^\d+(\.\d+)+$/.test(v || '') && v !== state.latestScript) { state.latestScript = v; renderNotice(); }
     } catch (e) { /* 확인 실패는 조용히 넘어감 */ }
   }
   async function fromGitHub(cache, force) {
@@ -3320,7 +3321,42 @@ const PCC = (() => {
     }
     state.loading = false; state.fetching = false; state.progress = ''; render();
   }
-  function setDb(d, ts) { db = d; db.loadedAt = ts; byKey = new Map(db.items.map(it => [keyOf(it), it])); try { if (recheckBuild(build)) saveBuild(); } catch (e) {} if (!panel.hidden) setTimeout(() => showNotes(true), 0); }
+  function setDb(d, ts) { db = d; db.loadedAt = ts; byKey = new Map(db.items.map(it => [keyOf(it), it])); if (state.selected) state.selected = byKey.get(keyOf(state.selected)) || null; try { if (recheckBuild(build)) saveBuild(); } catch (e) {} if (!panel.hidden) setTimeout(() => showNotes(true), 0); }
+
+  // 웹 버전을 오래 켜 둔 경우 (12/27): 다른 탭·앱에 갔다 돌아오면 새 스크립트 버전(안내 띠)과 새 가격(자동 반영)을 확인. 켜 둔 채로는 30분마다
+  //   확인 간격은 CHECK_MIN(10분). 가격은 글을 입력하는 중이거나 창(내보내기 등)이 열려 있으면 끝난 뒤에 바꿈
+  let backAt = Date.now(), backBusy = false, lastTouch = Date.now(), lastKeyAt = 0;
+  const backTyping = () => { const a = root.activeElement; return !!root.querySelector('.notes-modal') || (!!a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && !/^(checkbox|radio)$/.test(a.type) && Date.now() - lastKeyAt < 15000); };
+  async function backCheck(withData) {
+    if (backBusy || !db || state.loading || state.fetching || Date.now() - backAt < CHECK_MIN * 60000) return;
+    backAt = Date.now(); checkScriptUpdate();
+    if (!withData) return;
+    backBusy = true;
+    try {
+      const v = JSON.parse(await fetchText(DATA_BASE + 'version.json?t=' + Date.now())), tag = v && (v.hash || v.version);
+      let c = GM_getValue(CACHE_KEY, null);
+      if (!tag || (c && c.ver === tag && c.ts === db.loadedAt)) { if (tag) { c.checked = Date.now(); GM_setValue(CACHE_KEY, c); } return; }
+      if (!c || c.ver !== tag) {   // 다른 탭이 이미 받아 둔 것이면 그대로 씀
+        const d = JSON.parse(await fetchText(DATA_BASE + 'data.json?v=' + encodeURIComponent(tag), 90000));
+        if (!d || !d.tabs || !d.tabs[PCC.SUMMARY_TAB]) return;
+        c = { ts: Date.now(), raw: d.tabs, ver: tag, src: 'gh', checked: Date.now() };
+      }
+      const nd = PCC.buildDb(c.raw);
+      while (backTyping()) await new Promise(ok => setTimeout(ok, 2000));
+      if (state.loading || state.fetching) return;   // 그사이 위쪽 '새로고침'을 누름
+      const was = db.rules.priceDate;
+      GM_setValue(CACHE_KEY, c); for (const k in trends) delete trends[k];
+      setDb(nd, c.ts); state.error = ''; render();
+      const t = String(db.rules.priceDate || '').match(/(\d+)월\s*(\d+)일\s*(\d{1,2}:\d{2})?/);
+      showToast(db.rules.priceDate !== was && t ? `새 가격을 받았습니다 (${t[1]}/${t[2]}${t[3] ? ' ' + t[3] : ''} 기준)` : '부품 데이터를 새로 받았습니다', 4000);
+    } catch (e) { /* 실패하면 다음에 돌아왔을 때 다시 */ } finally { backBusy = false; }
+  }
+  function watchBack() {
+    const on = () => { if (document.visibilityState === 'visible') backCheck(true); };
+    document.addEventListener('visibilitychange', on); window.addEventListener('focus', on); window.addEventListener('pageshow', on);
+    for (const e of ['pointerdown', 'keydown', 'input', 'wheel']) window.addEventListener(e, () => { lastTouch = Date.now(); if (e === 'keydown' || e === 'input') lastKeyAt = lastTouch; }, { capture: true, passive: true });
+    setInterval(() => { if (document.visibilityState === 'visible') backCheck(Date.now() - lastTouch > 5 * 60000); }, 30 * 60000);   // 보고 있는 중이면 버전만, 5분 넘게 안 만졌으면 가격도
+  }
 
   // ----- 데이터 패치노트 -----
   // 처음 열 때 마지막으로 본 버전 이후 기록만 한 번 띄우고, 다음 판올림 전까지는 다시 안 띄움. '패치노트' 버튼으로 전체 보기
@@ -6079,13 +6115,14 @@ const PCC = (() => {
     }
     const cur = curScriptVer();
     if (state.latestScript && cur && verCmp(state.latestScript, cur) > 0)
-      items.unshift({ id: 'u:' + state.latestScript, kind: 'warn', text: `새 스크립트 버전 ${state.latestScript}이(가) 있습니다 (지금 ${cur}). 고친 문제가 계속 보이면 업데이트해 주세요.`, link: [UPDATE_URL, '업데이트'] });
+      items.unshift(__pccSiteRun ? { id: 'w:' + state.latestScript, kind: 'info', ic: '안내', text: `새 버전(${state.latestScript})이 나왔습니다. 새로고침하면 바로 적용되고, 담아 둔 견적은 그대로 남습니다.`, act: [() => location.reload(), '새로고침'] } : { id: 'u:' + state.latestScript, kind: 'warn', text: `새 스크립트 버전 ${state.latestScript}이(가) 있습니다 (지금 ${cur}). 고친 문제가 계속 보이면 업데이트해 주세요.`, link: [UPDATE_URL, '업데이트'] });
     const hidden = GM_getValue(NOTICE_HIDE_KEY, []) || [];
     const show = items.filter(x => !hidden.includes(x.id));
     noticeBox.replaceChildren(...show.map(x => el('div', { class: 'nt nt-' + x.kind },
-      el('span', { class: 'nt-ic', text: x.kind === 'warn' ? '!' : '공지' }),
+      el('span', { class: 'nt-ic', text: x.ic || (x.kind === 'warn' ? '!' : '공지') }),
       el('span', { class: 'nt-tx', text: x.text + (x.date ? ` (${x.date})` : '') }),
       x.link ? el('button', { class: 'btn sm', text: x.link[1], style: 'margin-left:6px;flex:none', onclick: () => window.open(x.link[0], '_blank', 'noopener') }) : null,
+      x.act ? el('button', { class: 'btn sm', text: x.act[1], style: 'margin-left:6px;flex:none', onclick: x.act[0] }) : null,
       el('button', { class: 'nt-x', text: '×', title: '닫기 (내용이 바뀌면 다시 표시)', onclick: () => { GM_setValue(NOTICE_HIDE_KEY, [...hidden.filter(id => items.some(y => y.id === id)), x.id].slice(-20)); renderNotice(); } }))));
   }
 
@@ -8484,7 +8521,7 @@ const PCC = (() => {
     const hb = root.querySelector('header .hbtns'), st = hb && hb.querySelector('[data-act=settings]');
     if (st) { hb.insertBefore(el('button', { 'data-act': 'sheet', title: '원본 구글 시트 열기 (사본 만들기)', text: '원본 시트' }), st); st.title = '테마 색'; }   // 1.4.2.1: 웹 버전 설정은 테마 색만 (화면 버튼·위치·꾸미기·단축키·그리즈포크 업데이트는 해당 없음)   // 웹 버전: 넓은 화면에서는 가운데에 넓게, 열자마자 계산기 화면
     root.append(el('style', { text: '.panel.web, .panel.web.wide { width: 100vw; right: 0; box-shadow: none; }' }));   // 12/24: 웹 버전은 어느 폭에서든 화면을 꽉 채움 (예전 900~1079px의 860px 고정 → 폴드8 펼침 양옆 빈칸)   // 1.1.30: 넓은 화면(비교표)이 창 왼쪽 밖으로 밀리던 것
-    openPanel();
+    openPanel(); watchBack();
   }
   applyFab();
   // 1.2.0: '이 페이지에서만 끄기'는 주소가 바뀔 때마다 다시 판단 (유튜브처럼 페이지를 새로 읽지 않고 주소만 바꾸는 사이트)
