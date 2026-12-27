@@ -134,6 +134,11 @@ jobs:
         if: always() && steps.crawl.outputs.blocked != '1'
         run: python crawler/drop_outliers.py || echo "이상 가격 제외 실패 (가격은 그대로 들어감)"
 
+      # 12/27: 주말·연휴에 사기몰이 최저가로 잡혀 그래픽카드 가격이 한꺼번에 떨어지는 것을 막음 (직전 정상 가격으로 둠)
+      - name: 그래픽카드 급락 막기
+        if: always() && steps.crawl.outputs.blocked != '1'
+        run: python crawler/hold_vga.py || echo "급락 확인 실패 (가격은 그대로 들어감)"
+
       - name: 시스템팬 가격 묶기 (FanPrice.csv)
         if: always() && steps.crawl.outputs.blocked != '1'
         run: python crawler/fan_prices.py || echo "시스템팬 가격 묶기 실패 (다른 가격에는 영향 없음)"
@@ -146,6 +151,7 @@ jobs:
           [ -f history/prices.json ] || exit 0
           git add history/prices.json
           [ -f images.json ] && git add images.json
+          [ -f history/hold_vga.json ] && git add history/hold_vga.json
           if git diff --cached --quiet; then echo "바뀐 기록 없음"; exit 0; fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
