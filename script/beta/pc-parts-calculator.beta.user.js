@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기 (베타)
 // @namespace    https://github.com/PC-CAL/PC-PARTS-DATA/beta
-// @version      1.6.0.0
+// @version      1.6.0.1
 // @updateURL    https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @downloadURL  https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
@@ -3521,6 +3521,34 @@ const PCC = (() => {
     teal: ['청록', ['#17555d', '#094f58', '#0b444b', '#115963', '#297f8b', '#6eb3bc', '#9dd1d8', '#d5f0f4', '#dbf3f6', '#e7f7f9', '#eff8fa', '#eaf0f1', '#d2eaed', '#def0f2', '#f0f6f7', '#17555d', '#094f58']],
     ink: ['먹색', ['#2e343c', '#242b33', '#20252c', '#2d343d', '#4b545e', '#8d949d', '#b4bac1', '#e1e4e8', '#e6e8eb', '#eef0f2', '#f3f4f6', '#ededee', '#dddfe2', '#e6e8ea', '#f3f3f4', '#2e343c', '#242b33']],
     violet: ['보라', ['#3e2d6a', '#321e66', '#2f1f5b', '#3b296f', '#5a4692', '#897baf', '#b1a7ce', '#e0dbee', '#e4dff2', '#edeaf6', '#f3f1f8', '#ecebf0', '#dbd6e9', '#e5e1ef', '#f2f1f6', '#3e2d6a', '#321e66']] };
+  // ----- 어두운 화면 (12/27, 1.6.0.1) -----
+  //   밝은 화면의 스타일을 속성별(글자·바탕·선)로 어두운 색으로 바꿔 씀 → 색을 새로 넣을 때 어두운 색을 따로 적지 않아도 됨. 이미지·표 내보내기는 이 스타일을 쓰지 않아서 항상 밝은 색
+  const DARK_KEY = 'pcc_dark', darkMq = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)');
+  const darkMode = () => { const v = GM_getValue(DARK_KEY, ''); return v === 'dark' || v === 'auto' ? v : ''; };
+  const isDark = () => darkMode() === 'dark' || (darkMode() === 'auto' && !!(darkMq && darkMq.matches));
+  const DARK_BG = '#171b21';
+  function darkColor(hex, kind) {
+    const x = hex.length === 4 ? hex.slice(1).replace(/./g, '$&$&') : hex.slice(1, 7), [R, G, B] = [0, 2, 4].map(i => parseInt(x.slice(i, i + 2), 16) / 255);
+    const mx = Math.max(R, G, B), mn = Math.min(R, G, B), c = mx - mn, l = (mx + mn) / 2, gray = c < (kind === 'text' ? 0.11 : 0.035), clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+    const h = !c ? 0 : (mx === R ? ((G - B) / c + 6) % 6 : mx === G ? (B - R) / c + 2 : (R - G) / c + 4) * 60, sat = !c ? 0 : c / (1 - Math.abs(2 * l - 1));
+    const out = (H, S, L) => { const a = S * Math.min(L, 1 - L); return '#' + [0, 8, 4].map(n => { const k = (n + H / 30) % 12; return Math.round((L - a * Math.max(-1, Math.min(k - 3, 9 - k, 1))) * 255).toString(16).padStart(2, '0'); }).join(''); };
+    if (kind === 'text') return l > 0.82 ? hex : gray ? out(212, 0.16, clamp(0.92 - Math.max(0, l - 0.14) * 0.72, 0.5, 0.92)) : out(h, clamp(sat * 0.9, 0.35, 0.85), 0.72);
+    if (kind === 'line') return gray ? (l > 0.97 ? DARK_BG : l > 0.65 ? out(214, 0.12, 0.23 + (1 - l) * 0.6) : out(214, 0.1, 0.52)) : l > 0.65 ? out(h, clamp(sat * 0.5, 0.2, 0.42), 0.34) : out(h, clamp(sat * 0.8, 0.25, 0.7), 0.56);
+    if (/^#f3f4f6$/i.test(hex)) return '#0d1014';   // 넓은 화면의 바깥 배경: 카드보다 어둡게
+    if (gray) return l > 0.99 ? DARK_BG : l > 0.65 ? out(214, 0.15, 0.115 + (1 - l) * 1.05) : l < 0.3 ? out(214, 0.12, 0.27) : hex;
+    if (l > 0.935) return out(h, clamp(sat * 0.4, 0.16, 0.34), 0.14 + (1 - l) * 0.6);   // 넓은 안내 상자
+    return l > 0.55 ? out(h, clamp(sat * 0.55, 0.22, 0.45), 0.165 + (1 - l) * 0.35) : out(h, sat, Math.max(l, 0.34));
+  }
+  const kindOf = p => (/^(color|fill|stroke|accent-color)$/.test(p) ? 'text' : /^(border|outline|box-shadow|scrollbar)/.test(p) ? 'line' : 'bg');
+  function darkCss(css) {
+    return css.replace(/([a-z-]+)(\s*:\s*)([^;{}]*)/g, (all, p, colon, v) => {
+      if (p.startsWith('--') || !/#[0-9a-fA-F]{3,6}\b|var\(--tc|rgba\(/.test(v)) return all.replace('color-scheme: light', 'color-scheme: dark');
+      const k = p === 'stroke' && /#[de]/i.test(v) ? 'line' : kindOf(p);   // 그래프 눈금선
+      return p + colon + v.replace(/#[0-9a-fA-F]{6}\b|#[0-9a-fA-F]{3}\b/g, c => ((p === 'fill' || p === 'stroke') && /^#f{3,6}$/i.test(c) ? DARK_BG : darkColor(c, k)))
+        .replace(/var\(--(tc[\w-]*)\)/g, k === 'bg' ? 'var(--$1)' : k === 'text' ? 'var(--$1-x)' : 'var(--$1-y)')
+        .replace(/rgba\(255,\s*255,\s*255,\s*(0|\.9\d*)\)/g, 'rgba(23,27,33,$1)').replace(/rgba\(0,\s*0,\s*0,\s*\.(\d+)\)/g, (m, a) => (k === 'line' ? `rgba(0,0,0,${Math.min(0.7, ('0.' + a) * 3).toFixed(2)})` : m));
+    });
+  }
   const themeId = () => { const t = GM_getValue(THEME_KEY, ''); return THEMES[t] ? t : 'navy'; };
   const tc = c => { const t = THEMES[themeId()][1]; return t ? t[Object.keys(THEME_VARS).indexOf(c)] || c : c; };   // 초록 테마의 색 → 지금 테마의 색
   const withTheme = url => (themeId() === 'green' ? url : url + '&t=' + themeId());   // 공유 페이지도 같은 색으로
@@ -3541,6 +3569,13 @@ const PCC = (() => {
       const mark = () => bs.forEach((b, i) => b.classList.toggle('on', Object.keys(THEMES)[i] === themeId()));
       mark();
       return row('테마 색', el('div', { class: 'thms' }, ...bs), el('div', { class: 'hint', text: '바로 적용됩니다. 내보내는 이미지·표와 공유 링크도 같은 색으로 나갑니다.' }));
+    };
+    const darkRow = () => {
+      const L = [['', '밝게', '#ffffff'], ['dark', '어둡게', DARK_BG], ['auto', '기기 설정', 'linear-gradient(135deg, #ffffff 50%, ' + DARK_BG + ' 50%)']];
+      const bs = L.map(([id, n, c]) => el('button', { class: 'thm', title: id === 'auto' ? '휴대폰·PC의 어두운 모드를 따라감' : n, onclick: () => { GM_setValue(DARK_KEY, id); applyTheme(); mark(); } }, el('i', { style: 'background:' + c + ';box-shadow:0 0 0 1px #8b949e' }), el('span', { text: n })));
+      const mark = () => bs.forEach((b, i) => b.classList.toggle('on', L[i][0] === darkMode()));
+      mark();
+      return row('화면 밝기', el('div', { class: 'thms' }, ...bs), el('div', { class: 'hint', text: '내보내는 이미지·표와 공유 링크는 항상 밝은 화면으로 나갑니다.' }));
     };
     const picsRow = () => {
       const c = el('input', { type: 'checkbox' }); c.checked = picsOn();
@@ -3573,6 +3608,7 @@ const PCC = (() => {
         el('div', { class: 'notes-hd' }, el('b', { text: '설정' }), el('button', { class: 'x', text: '×', title: '닫기', onclick: close })),
         el('div', { class: 'notes-list' },
           themeRow(),
+          darkRow(),
           picsRow(),
           ...(__pccSiteRun ? [] : [   // 웹 버전은 화면 버튼·단축키가 없어서 테마 색·제품 사진만
           row('화면 버튼', el('label', { class: 'set-chk' }, fabChk, ' 화면에 "완본체 계산기" 버튼 보이기'),
@@ -4062,6 +4098,7 @@ const PCC = (() => {
     .foldbar { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; padding: 6px 10px; background: #f6f8fa; border: 1px solid #e5e7eb; border-radius: var(--r-sm); } .foldbar > .hint { flex: 1; min-width: 140px; }
     .ocrbar { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; } .ocrbar > .btn { flex: none; } .ocrbar > .hint.onlymouse, .ocrbar > .hint.onlytouch { flex-basis: 100%; }
     .ocrstat { font-size: var(--fs-sm); color: var(--tc); }
+    .actline { margin-top: 10px; padding-top: 10px; border-top: 1px solid #e5e7eb; align-items: center; } .tclink { color: var(--tc); font-weight: 600; }
     .notes-modal { position: absolute; inset: 0; z-index: 50; background: rgba(15,18,22,.45); display: flex; align-items: center; justify-content: center; padding: 16px; }
     .notes-box { background: #fff; border-radius: var(--r-lg); width: 100%; max-width: 520px; max-height: 80%; display: flex; flex-direction: column; box-shadow: 0 8px 28px rgba(0,0,0,.25); padding: 12px 14px; }
     .notes-hd { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; } .notes-hd .x { border: none; background: none; font-size: var(--fs-2xl); cursor: pointer; color: #8b949e; }
@@ -4296,8 +4333,17 @@ const PCC = (() => {
   };
   const themeStyle = el('style');
   root.append(themeStyle);
-  function applyTheme() { const t = THEMES[themeId()][1]; themeStyle.textContent = t ? ':host { ' + Object.values(THEME_VARS).map((v, i) => `--${v}: ${t[i]};`).join(' ') + ' }' : ''; }
+  const baseStyle = root.querySelector('style'), lightCss = baseStyle.textContent; let darkText = '', darkNow = false;
+  function applyTheme() {
+    const t = THEMES[themeId()][1], dark = isDark(), ks = Object.keys(THEME_VARS);
+    if (dark !== darkNow) { darkNow = dark; baseStyle.textContent = dark ? darkText || (darkText = darkCss(lightCss)) : lightCss; host.toggleAttribute('data-dark', dark); }
+    themeStyle.textContent = dark ? ':host { ' + Object.values(THEME_VARS).map((v, i) => { const c = t ? t[i] : ks[i]; return `--${v}: ${darkColor(c, 'bg')}; --${v}-x: ${darkColor(c, 'text')}; --${v}-y: ${darkColor(c, 'line')};`; }).join(' ') + ' }'
+        + ' .item .th:has(img), .pic:has(img), .crop.shots img { background: #fff; } .item .th img, .pic img, .picmodal img { filter: brightness(.9); } .panel { border-color: #3a424d; }'
+      : t ? ':host { ' + Object.values(THEME_VARS).map((v, i) => `--${v}: ${t[i]};`).join(' ') + ' }' : '';
+    if (__pccSiteRun) document.documentElement.style.background = dark ? DARK_BG : '';
+  }
   applyTheme();
+  if (darkMq && darkMq.addEventListener) darkMq.addEventListener('change', () => { if (darkMode() === 'auto') applyTheme(); });
   // 제품 사진: 다나와 사진 주소는 상품 코드 뒤에 임의의 글자가 붙어서 코드만으로는 못 만듦 → 크롤러가 모은 images.json(상품 코드 → 파일 이름)을
   //   사진이 처음 필요할 때 한 번 받아 저장(7일마다, 없는 제품이면 12시간마다 다시). 사진 자체는 다나와에서 바로 띄움
   const PICS_KEY = 'pcc_pics', IMGS_KEY = 'pcc_imgs_v1', picsOn = () => GM_getValue(PICS_KEY, true) !== false;
@@ -5946,7 +5992,7 @@ const PCC = (() => {
   const isTouch = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
   const toast = root.appendChild(document.createElement('div'));
   toast.style.cssText = 'position:fixed;left:50%;top:24px;transform:translateX(-50%);z-index:2147483647;background:#1f2328;color:#fff;padding:12px 16px;border-radius:8px;font-size:14px;box-shadow:0 4px 14px rgba(0,0,0,.3);display:none;font-family:sans-serif';
-  const showToast = (msg, ms) => { toast.textContent = msg; toast.style.display = 'block'; clearTimeout(showToast.t); if (ms) showToast.t = setTimeout(() => { toast.style.display = 'none'; }, ms); };
+  const showToast = (msg, ms) => { toast.textContent = msg; toast.style.display = 'block'; toast.style.border = isDark() ? '1px solid #57606a' : ''; clearTimeout(showToast.t); if (ms) showToast.t = setTimeout(() => { toast.style.display = 'none'; }, ms); };
   let capturing = false;
   window.addEventListener('keydown', e => {
     if (capturing) {
@@ -7552,7 +7598,7 @@ const PCC = (() => {
     // 1.2.2: 버튼 성격별 모양 — 화면 전환(부품 목록|상세 스펙), 표시 켜기(체크박스), 도움말(ⓘ 글자), 저장(진한 버튼)
     const evalChk = el('input', { type: 'checkbox' }); evalChk.checked = !!GM_getValue('pcc_show_eval', false);
     evalChk.addEventListener('change', () => { GM_setValue('pcc_show_eval', evalChk.checked); render(); });
-    const actRow = build.rows.length ? el('div', { class: 'btnrow actrow', style: 'margin-top:10px;padding-top:10px;border-top:1px solid #e5e7eb;align-items:center' },
+    const actRow = build.rows.length ? el('div', { class: 'btnrow actrow actline' },
       viewSeg(false),
       el('label', { class: 'chk', title: '부품마다 가점·감점·이슈 보이기/숨기기' }, evalChk, '가감점 표시'),
       el('button', { class: 'linkbtn' + (state.showRecGuide ? ' on' : ''), title: '부품 하나하나의 추천 점수(10~0점) 기준 보기', onclick: () => { state.showRecGuide = !state.showRecGuide; render(); } }, el('span', { class: 'ginfo', text: 'i' }), el('span', { class: 'lt', text: '추천 점수 기준' })),
@@ -7586,7 +7632,7 @@ const PCC = (() => {
       const intro = el('div', { class: 'msg' }, el('div', { text: '사양을 붙여넣고 "부품 찾기"를 누르면 견적표가 만들어집니다. 잘못 찾은 부품은 줄마다 다른 후보로 바꿀 수 있습니다.' }));
       if (__pccSiteRun) intro.append(
         el('div', { class: 'mt6', text: '사양표 이미지는 붙여넣거나(Ctrl+V) "이미지 파일"로 올리고, 글자로 된 사양은 그대로 붙여넣으면 됩니다.' }),
-        el('div', {}, '완본체 판매 페이지에서 바로 읽으려면 ', el('a', { href: UPDATE_URL, target: '_blank', rel: 'noopener', style: 'color:var(--tc);font-weight:600', text: '스크립트 설치' }), '를 이용하세요.'));
+        el('div', {}, '완본체 판매 페이지에서 바로 읽으려면 ', el('a', { href: UPDATE_URL, target: '_blank', rel: 'noopener', class: 'tclink', text: '스크립트 설치' }), '를 이용하세요.'));
       body.append(intro);
       // 넓은 화면: 비운 뒤에도 2단 그대로 — 부품 자리와 오른쪽 카드를 '대기 중'으로 채워 둠
       if (isWide()) body.append(...CAT_ORDER.filter(c => c !== '시스템팬').map(c => el('button', { class: 'waitrow', title: c + ' 부품 검색에서 골라 담기', onclick: () => goFind(c) }, el('span', { class: 'cat', text: c }), el('span', { class: 'hint', text: '대기 중' }), el('span', { class: 'plink', text: '찾기 →' }))), ...waitCards());
@@ -8160,7 +8206,8 @@ const PCC = (() => {
     let g = h.map(([i, p], k) => ({ i, n: (k + 1 < h.length ? h[k + 1][0] : T.length) - i, p, a: T[i], b: k + 1 < h.length ? T[h[k + 1][0]] : end, z: k + 1 < h.length ? T[h[k + 1][0] - 1] : end }));   // z = 그 가격을 마지막으로 본 때
     if (now && g[g.length - 1].p !== now) { const l = g[g.length - 1]; l.b = T[T.length - 1]; l.z = Math.min(l.z, l.b); g.push({ n: 1, p: now, a: l.b, b: end, z: end }); }
     const w = g.filter(x => x.p).flatMap(x => Array(x.n).fill(x.p)).sort((a, b) => a - b), mid = w[w.length >> 1], all = w.length;
-    g = g.filter((x, k) => !x.p || k === g.length - 1 || x.p > mid * 0.4 || x.n > all / 2);
+    const low = x => x.p && x.p <= mid * 0.4; g.forEach((x, k) => { x.w = low(x) ? (k && g[k - 1].w || 0) + x.b - x.a : 0; }); for (let k = g.length - 2; k >= 0; k--) if (g[k].w && g[k + 1].w) g[k].w = g[k + 1].w;   // 싼 값이 2주 넘게 이어졌으면 잘못 잡힌 값이 아니라 실제 가격
+    g = g.filter((x, k) => !x.p || k === g.length - 1 || !low(x) || x.n > all / 2 || x.w >= 14 * DAY);
     const far = (a, b) => Math.abs(a / b - 1) > 0.12;
     for (let more = true; more;) { more = false;
       for (let k = 1; k < g.length - 1; k++) { const x = g[k], a = g[k - 1], b = g[k + 1];
@@ -8226,7 +8273,7 @@ const PCC = (() => {
       const days = span > 92 ? (state.trendDays == null ? 90 : state.trendDays) : 0, from = days ? t1 - days * DAY : 0;
       const part = g.filter(x => x.b > from).map(x => ({ ...x, a: Math.max(x.a, from) })), hold = el('div', { class: 'tdc' });
       if (span > 92) box.append(el('div', { class: 'seg tdseg' }, per.map(([n, t]) => el('button', { type: 'button', class: days === n ? 'on' : '', text: t, onclick: () => { state.trendDays = n; draw(); } }))));
-      box.append(hold, el('div', { class: 'hint tdnote', text: '하루 두 번 기록한 다나와 최저가 · 잠깐 튄 값은 뺌' }));
+      box.append(hold, el('div', { class: 'hint tdnote', text: '날마다 기록한 다나와 최저가 · 잠깐 튄 값은 뺌' }));
       const big = true, H = isWide() || !isTouch ? 196 : 176, paint = () => { const w = Math.floor(hold.clientWidth); if (w > 80 && w !== hold._w) { hold._w = w; hold.replaceChildren(trendChart(part, w, H, low, big)); } };
       hold.style.minHeight = H + 'px'; paint(); if (!hold._w) requestAnimationFrame(paint);
       if (window.ResizeObserver) { if (box._ro) box._ro.disconnect(); (box._ro = new ResizeObserver(paint)).observe(hold); }
