@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기 (베타)
 // @namespace    https://github.com/PC-CAL/PC-PARTS-DATA/beta
-// @version      1.6.0.10
+// @version      1.7.0.0
 // @updateURL    https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @downloadURL  https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
@@ -3393,6 +3393,17 @@ const PCC = (() => {
   const NOTES_SHEET_URL = 'https://docs.google.com/spreadsheets/d/' + PCC.SHEET_ID + '/htmlview?gid=1908038046';   // 보기 전용 (편집 권한 요청 버튼 안 뜸)
   // 스크립트 패치노트: 1.0 배포부터 기록 (판올림할 때 맨 위에 ['버전', '추가|수정|삭제', '내용'] 추가)
   const SCRIPT_NOTES = [
+    ['1.7.0', '추가', "어두운 화면: 설정의 '화면 밝기'에서 밝게·어둡게·기기 설정 중 선택. 이미지·표·공유 링크는 밝은 화면 그대로"],
+    ['1.7.0', '추가', "SSD가 여러 종류면 줄마다 '주'·'보조' 표시. 평균 점수와 판정은 주 SSD만 쓰고, '주 SSD로' 버튼으로 직접 고를 수 있음 (고르지 않으면 성능 점수가 가장 높은 SSD). 가격·전력·호환성 검사에는 모두 포함"],
+    ['1.7.0', '추가', "지금 가격이 없는 제품의 상세에 마지막으로 확인된 가격과 날짜, 가격 추이 표시. 견적 합계에는 넣지 않음"],
+    ['1.7.0', '추가', "호환성 검사: 전용 컨트롤러가 있어야 작동하는 팬(darkFlash BIT-12 등)을 다른 쿨러와 담으면 안내"],
+    ['1.7.0', '추가', "웹 버전을 오래 켜 둔 경우 새 버전이 나오면 새로고침 안내, 새 가격은 화면으로 돌아왔을 때 자동 반영"],
+    ['1.7.0', '변경', "견적 판정 '바로 이륙'을 '구성 변경 필요 없음'으로 변경"],
+    ['1.7.0', '변경', "가격 추이의 1개월·3개월·전체 버튼을 항상 표시하고, 가격이 바뀌지 않은 제품도 그래프 표시"],
+    ['1.7.0', '변경', "부품 검색에서 다른 분류를 눌렀을 때 결과가 없으면 검색어를 비우고 안내. 원래 분류로 돌아가는 버튼 추가"],
+    ['1.7.0', '변경', "램·SSD의 동일스펙·동급 최저가 안내에서 담은 제품의 가격을 '이 제품은' 대신 '담은 제품은'으로 표시"],
+    ['1.7.0', '수정', "가격 추이에서 2주 넘게 이어진 할인 가격이 잘못된 값으로 걸러져 안 보이던 문제"],
+    ['1.7.0', '수정', "전용 컨트롤러에 꽂는 팬을 메인보드 팬 헤더 개수에 넣어 계산하던 문제"],
     ['1.6.0', '추가', "제품 상세에 '가격 추이' 그래프: 가격표에서 고른 옵션의 다나와 최저가 변화를 최고·최저 표시와 함께 보여 줌. 그래프를 누르거나 마우스를 올리면 그 시점의 가격 표시"],
     ['1.6.0', '추가', "성능 점수 기준표: 부품 상세의 성능 점수 옆 ⓘ를 누르면 분류별 기준이 나오고, 지금 제품이 속한 줄을 강조. 부품 비교의 '성능 점수' 줄에서도 볼 수 있음"],
     ['1.6.0', '추가', "상세 스펙 항목 안내: 달라질 수 있거나 헷갈리기 쉬운 스펙(메인보드 램 속도, SSD 낸드, 파워 콘덴서 등) 옆 ⓘ에 설명"],
@@ -4500,7 +4511,7 @@ const PCC = (() => {
   // SSD는 '제품 최저가'를 직접 고른 줄만 제품 가격, 나머지는 동급 최저가
   const altSame = (row, a) => { const m = row.altMode || (row.ramMode === 'product' ? 'product' : ''); return m !== 'product'; };   // 1.5.2.7: 램처럼 모두 동급이 기본
   const altShow = a => a.hot && !a.ssd;   // 노란 상자는 값이 튄 그래픽카드만. SSD는 램처럼 altCalm 한 줄 (1.5.4)
-  const altCalm = a => !a || !a.ssd ? '' : a.on ? `동급 최저가: ${a.name} (이 제품은 ${a.n > 1 ? '1개 ' : ''}${won(a.own / a.n)})` : '';
+  const altCalm = a => !a || !a.ssd ? '' : a.on ? `동급 최저가: ${a.name} (담은 제품은 ${a.n > 1 ? '1개 ' : ''}${won(a.own / a.n)})` : '';
   // 견적 한 줄의 동급 정보: SSD는 '동급 최저가'가 기본(row.ramMode가 'product'가 아니면), 제품은 그대로 두고 가격만 불러옴. 그래픽카드는 안내만(on: false)
   function rowAlt(row) {
     const it = byKey.get(row.key); if (!it || row.custom != null) return null;
@@ -4531,7 +4542,7 @@ const PCC = (() => {
   function sameFromEl(p, own) {
     const f = p && p.sameFrom; if (!f) return null;
     // 12/26: 튜닝램도 제품 이름이 나오고, 담은 제품 자신이 최저가면 그렇게 적음
-    const nm = own && f.name === own.name ? '이 제품' : f.name + (f.more ? ` 외 ${f.more}개` : ''), mine = own && f.name !== own.name && p.price != null && p.price !== p.sameSpec ? ` (이 제품은 1${PCC.isPkg(own) ? '세트' : '개'} ${won(p.price)})` : '';
+    const nm = own && f.name === own.name ? '담은 제품' : f.name + (f.more ? ` 외 ${f.more}개` : ''), mine = own && f.name !== own.name && p.price != null && p.price !== p.sameSpec ? ` (담은 제품은 1${PCC.isPkg(own) ? '세트' : '개'} ${won(p.price)})` : '';
     const txt = (f.sub ? `AS 정상 제품이 더 저렴 → ${nm}` : f.shortAs ? `동일스펙 최저가 (AS ${f.warranty}): ${nm}` : `동일스펙 최저가: ${nm}`) + mine;   // 12/24: 무슨 최저가인지 바로 읽히게
     return /^https?:/.test(f.link || '') ? el('a', { class: 'samefrom' + (f.sub ? ' sub' : ''), href: f.link, target: '_blank', rel: 'noopener', text: txt }) : el('span', { class: 'samefrom' + (f.sub ? ' sub' : ''), text: txt });
   }
@@ -5699,7 +5710,7 @@ const PCC = (() => {
       if (x.opt || x.ramMode || x.custom != null) o.push(x.opt || '');
       if (x.ramMode || x.custom != null) o.push(x.ramMode || '');
       if (x.custom != null) o.push(1);
-      { const a = rowAlt(x); if (a && a.on) { while (o.length < 5) o.push(''); o[5] = 1; o[6] = byKey.get(x.key).name; o[7] = `동급 최저가 기준: 가격만 ${a.name}에서 불러옴, 이 제품 실제 최저가 ${won(a.own)}`; } }
+      { const a = rowAlt(x); if (a && a.on) { while (o.length < 5) o.push(''); o[5] = 1; o[6] = byKey.get(x.key).name; o[7] = `동급 최저가 기준: 가격만 ${a.name}에서 불러옴, 담은 제품 실제 최저가 ${won(a.own)}`; } }
       return o;
     });
     const D = { v: 2, r, t: (db.rules.priceDate || '').replace(/^.*?:\s*/, ''), s: Date.now() };
