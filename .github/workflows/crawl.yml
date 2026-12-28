@@ -2,6 +2,8 @@
 # 하루 두 번(한국 시각 아침 08:30 이후, 저녁 17:30 이후)만 크롤링. 예약(UTC)은 앞쪽에 여러 개 걸어 두고, 때가 된 뒤 처음 도착한 실행만 진행
 # (12/24부터 GitHub 예약 실행이 3~7시간씩 늦어져서 바꿈. 정상일 때는 08:50·17:50 예약이 그대로 맡음. 판단은 crawler/gate.py)
 name: 다나와 크롤링
+# 12/28: 일부만 돌린 실행은 이름과 csv 커밋에 '일부'를 표시 → gate.py가 예약 실행을 건너뛸 때 세지 않음
+run-name: ${{ github.event.inputs.categories && format('일부 크롤링 ({0})', github.event.inputs.categories) || '다나와 크롤링' }}
 
 on:
   schedule:
@@ -180,6 +182,8 @@ jobs:
 
       - name: CSV를 csv 브랜치에 저장
         if: always() && steps.crawl.outputs.blocked != '1'
+        env:
+          PART: ${{ github.event.inputs.categories && '일부 ' || '' }}
         run: |
           shopt -s nullglob
           files=(crawler/crawl_data/*.csv)
@@ -196,7 +200,7 @@ jobs:
           cd ../csvwt
           git add -- *.csv
           if git diff --cached --quiet; then echo "바뀐 CSV 없음"; else
-            git commit -q -m "다나와 가격 $(date '+%Y-%m-%d %H:%M')"
+            git commit -q -m "${PART}다나와 가격 $(date '+%Y-%m-%d %H:%M')"
             git push -q origin csv
           fi
 

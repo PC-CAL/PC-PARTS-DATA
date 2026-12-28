@@ -4,6 +4,7 @@ GitHub 예약 실행이 20분~7시간씩 들쭉날쭉 늦어져서, 예약을 �
   · 이번 차례의 크롤링이 이미 끝났으면 건너뜀
   · 3시간 안에 시도한 적이 있으면(실패·진행 중 포함) 건너뜀 — 다나와가 막았을 때 계속 두드리지 않게
   · 직접 실행·차단 재시도는 항상 진행
+  · 일부 카테고리만 돌려 성공한 실행은 끝난 것으로도 시도한 것으로도 세지 않음 (12/28: 15:59 수랭만 돌린 것 때문에 17:50 예약이 밀림)
 """
 import datetime as d
 import json
@@ -31,6 +32,10 @@ def decide(now, last_ok, last_try):
     return True, f'이번 차례({f(s)}~) 크롤링 전, 마지막 성공 {f(last_ok)}'
 
 
+def partial_ok(r):
+    return str(r.get('display_title') or '').startswith('일부 크롤링') and r['status'] == 'completed' and r['conclusion'] == 'success'
+
+
 def main():
     if os.environ.get('EVENT') != 'schedule':
         return True, '직접 실행'
@@ -43,7 +48,7 @@ def main():
     now = d.datetime.now(KST)
     ok = [t(c['commit']['committer']['date']) for c in api('commits?sha=csv&per_page=20') if c['commit']['message'].startswith('다나와 가격')]
     tries = [t(r['run_started_at']) for r in api('actions/workflows/crawl.yml/runs?per_page=40')['workflow_runs']
-             if str(r['id']) != me and r['status'] != 'queued' and r['status'] != 'pending' and (r['status'] != 'completed' or (t(r['updated_at']) - t(r['run_started_at'])).total_seconds() > 120)]
+             if str(r['id']) != me and not partial_ok(r) and r['status'] != 'queued' and r['status'] != 'pending' and (r['status'] != 'completed' or (t(r['updated_at']) - t(r['run_started_at'])).total_seconds() > 120)]
     return decide(now, max(ok, default=None), max(tries, default=None))
 
 
