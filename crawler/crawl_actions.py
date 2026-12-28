@@ -131,8 +131,26 @@ def patch_core(core):
     else:
         log("사진 주소 읽기를 붙일 곳을 찾지 못함 (가격 크롤링에는 영향 없음)")
 
+    # 12/28: 옵션마다 상품 코드와 판매처 수('3몰')도 읽음 (목록에 이미 있는 글자만, 추가 요청 없음) → crawler/ghost_sellers.py
+    a = "return {option,...read(li),evidence:"
+    if core.JS_ITEMS.count(a) == 1:
+        core.JS_ITEMS = core.JS_ITEMS.replace(a, "return {option,pcode:((li.querySelector('a[href*=\"pcode=\"]')?.getAttribute('href')||'').match(/pcode=(\\d+)/)||[])[1]||'',"
+                                                 "malls:((li.innerText||'').match(/([\\d,]+)\\s*몰/)||[])[1]||'',...read(li),evidence:")
+    else:
+        log("판매처 수 읽기를 붙일 곳을 찾지 못함 (가격 크롤링에는 영향 없음)")
+
     def extract(self, browser, product, category_name):
-        pid, rows = orig_extract(self, browser, product, category_name)
+        if isinstance(product, dict) and product.get("rows") and (product.get("title") or "").strip():
+            rows, omit = [], []   # 옵션을 하나씩 넘겨 줄마다 상품 코드·판매처 수를 붙임 (결과 줄은 한꺼번에 넘길 때와 같음)
+            for raw in product["rows"]:
+                pid, got = orig_extract(self, browser, {**product, "rows": [raw]}, category_name)
+                omit += self._last_omissions
+                for r in got:
+                    r["_pcode"], r["_malls"] = raw.get("pcode") or "", raw.get("malls") or ""
+                rows += got
+            self._last_omissions = omit
+        else:
+            pid, rows = orig_extract(self, browser, product, category_name)
         code = re.sub(r"\D", "", str(pid or ""))
         if isinstance(product, dict):
             m = re.search(r"/catalog-image/(\d{3})/(\d{3})/(\d{3})/([\w.-]+)", product.get("img") or "")
@@ -149,7 +167,8 @@ def patch_core(core):
         for r in rows:
             w = orig_write(self, writer, category_name, [r])
             if w:
-                bucket.append({k: str(r.get(k, "")).strip() for k in ("Name", "Capacity", "Option", "Kit")} | {"Code": r.get("_code", "")})
+                bucket.append({k: str(r.get(k, "")).strip() for k in ("Name", "Capacity", "Option", "Kit")} 
+                              | {"Code": r.get("_code", ""), "Pcode": r.get("_pcode") or r.get("_code", ""), "Malls": re.sub(r"\D", "", r.get("_malls") or "")})
             n += w
         return n
 

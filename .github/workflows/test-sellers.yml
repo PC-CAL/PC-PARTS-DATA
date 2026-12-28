@@ -10,7 +10,7 @@ concurrency:
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 40
     env:
       TZ: Asia/Seoul
       TS_KEY: ${{ secrets.TS_AUTHKEY }}
@@ -47,4 +47,17 @@ jobs:
           if [ -n "$after" ] && [ "$after" != "$before" ]; then echo "집 출구로 접속 중 (주소는 기록하지 않음)"; else echo "집 출구 아님 → 클라우드 주소로 시도"; fi
 
       - name: 시험
-        run: python crawler/test_sellers.py
+        env:
+          CATEGORIES: 'Mainboard,AIO Cooler'
+          GHOST_LIMIT: '60'
+        run: |
+          python crawler/crawl_actions.py | grep -vE "요청 기록|가격 행 제외" | tail -15
+          python - <<'P'
+          import json, glob, collections
+          for f in glob.glob("crawler/crawl_data/codes/*.json"):
+              r = json.load(open(f)); c = collections.Counter()
+              for x in r:
+                  m = int(x["Malls"] or 0); c["없음" if not m else "1-3" if m < 4 else "4-8" if m < 9 else "9-12" if m < 13 else "13+"] += 1
+              print("코드", f.split("/")[-1], len(r), dict(c), r[0])
+          P
+          python crawler/ghost_sellers.py --dry
