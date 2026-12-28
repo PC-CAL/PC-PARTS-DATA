@@ -1,49 +1,37 @@
 # -*- coding: utf-8 -*-
-"""시험: 다나와 상품 페이지에서 판매처 이름을 읽을 수 있는지 (상품 8개, 저장·시트 반영 없음)"""
-import random, sys, time
-from urllib.robotparser import RobotFileParser
+"""시험 3: 목록의 옵션별 상품 코드, 상품 페이지의 판매처별 가격 (저장·시트 반영 없음)"""
+import json, random, sys, time
 import danawa_crawler_core as core
 import crawl_actions as ca
 
-CODES = ["73884041", "89526308", "103482146", "69471746", "13050209", "14586383", "99914285", "17004971", "19091453", "14627657", "7831504", "71277848", "18200021", "18442058", "15382499", "67850639", "16384043", "14586413", "17224280", "17896439", "108354608", "70003622", "19974908", "123972011", "124952119", "72303590", "3433023", "14547962", "1699588", "92969423", "95201030", "2342129", "19691519", "75656840"]
-FULL = set(CODES[:4])
-JS = r"""
-const rows=[...document.querySelectorAll('[data-testid=MallItemRow]')].map(r=>{
- const im=[...r.querySelectorAll('img[alt]')].map(x=>x.alt).filter(Boolean)[0]||'';
- const tx=(r.innerText||'').trim().split('\\n').map(x=>x.trim()).filter(Boolean);
- const pr=((r.innerText||'').match(/([\\d,]{4,})\\s*원/)||[])[1]||'';
- return {mall:im||tx[0]||'',price:pr,href:[...new Set([...r.querySelectorAll('a[href]')].map(a=>a.getAttribute('href')))].slice(0,3)};});
-return {title:document.title,rows};
+L = r"""
+return [...document.querySelectorAll('[data-testid=ProductListView] > [data-testid=ProductListItem]')].slice(0,arguments[0]).map(it=>({
+ code:it.querySelector('[data-product-code]')?.getAttribute('data-product-code'),t:it.querySelector('[data-testid=ProductListTitle] a')?.textContent.trim(),
+ rows:[...it.querySelectorAll('[data-testid=ProductListPriceCompare] li')].map(li=>({txt:(li.innerText||'').replace(/\s+/g,' ').slice(0,70),
+  a:[...li.querySelectorAll('a[href]')].map(a=>(a.getAttribute('href').match(/pcode=\d+/)||[a.getAttribute('href').slice(0,60)])[0]),d:[...li.querySelectorAll('[data-product-code]')].map(x=>x.getAttribute('data-product-code'))})).slice(0,5)}));
 """
-
+P = r"""
+return {t:document.title,rows:[...document.querySelectorAll('[data-testid=MallItemRow]')].map(r=>{
+ const img=[...r.querySelectorAll('img[alt]')].map(x=>x.alt.trim()).filter(Boolean)[0]||'';
+ const lines=(r.innerText||'').split(String.fromCharCode(10)).map(x=>x.trim()).filter(Boolean);
+ return {mall:img||lines[0]||'',lines:lines.slice(0,7)};})};
+"""
 def main():
     ca.patch_core(core)
     b = core.DanawaCrawler().CreateBrowser()
     try:
-        b.get("https://prod.danawa.com/robots.txt")
-        txt = b.execute_script("return document.body?document.body.innerText:''")
-        if "Access Denied" in txt:
-            print("차단 → 끝"); return 0
-        print("robots.txt:\n" + txt[:1500])
-        rp = RobotFileParser(); rp.parse(txt.splitlines())
-        if "user-agent" in txt.lower() and not rp.can_fetch("*", "https://prod.danawa.com/info/?pcode=" + CODES[0]):
-            print("상품 페이지 수집을 막아 둠 → 끝"); return 0
-        for c in CODES:
-            time.sleep(random.uniform(3, 6))
-            try:
-                b.get("https://prod.danawa.com/info/?pcode=" + c)
-            except Exception as e:
-                print(c, "열기 오류", type(e).__name__)
-            time.sleep(4)
-            r = b.execute_script(JS)
-            m = {}
-            for x in r["rows"]: m.setdefault(x["mall"], x["price"])
-            print(f"=== {c} {r['title'][:60]} | {len(r['rows'])}줄 | " + " / ".join(f"{k} {v}" for k, v in list(m.items())[:14]))
-            if "Access Denied" in r["title"]:
-                print("차단 → 끝"); return 0
-            if c in FULL:
-                for x in r["rows"]: print("  링크:", x["mall"], x["price"], x["href"])
+        for cate in ("11336856", "112752"):
+            b.get("https://prod.danawa.com/list/?cate=" + cate); time.sleep(8)
+            for x in b.execute_script(L, 7): print("목록", json.dumps(x, ensure_ascii=False))
+        for c in ("69471746", "103482146", "122701293", "18442058"):
+            time.sleep(random.uniform(3, 5)); b.get("https://prod.danawa.com/info/?pcode=" + c)
+            n = -1
+            for _ in range(16):
+                time.sleep(0.5); r = b.execute_script(P)
+                if r["rows"] and len(r["rows"]) == n: break
+                n = len(r["rows"])
+            print("상품", c, r["t"][:50], len(r["rows"]), "줄,", (_ + 1) / 2, "초")
+            for x in r["rows"][:10]: print("   ", json.dumps(x, ensure_ascii=False))
     finally:
         b.quit()
-
 sys.exit(main())
