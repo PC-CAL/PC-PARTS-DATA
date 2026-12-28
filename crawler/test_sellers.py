@@ -1,21 +1,18 @@
 # -*- coding: utf-8 -*-
-"""시험 10: 다나와 쿨러/튜닝 하위 분류 번호 짝 찾기 (저장 없음)"""
+"""시험 11: 상품 페이지의 옵션(색상·용량) 표 구조 (저장 없음)"""
 import json, re, time
 import danawa_crawler_core as core
 import crawl_actions as ca
 ca.patch_core(core); b = core.DanawaCrawler.CreateBrowser(None)
-P = r"""const f=[...document.querySelectorAll('[data-testid=ProductListView] > [data-testid=ProductListItem]')].slice(0,40).map(it=>[((it.querySelector('[data-testid=ProductListTitle] a')||{}).textContent||'').trim(),(it.innerHTML.match(/pcode=(\d+)/)||[])[1]]);return f"""
+J = r"""const out=[];const w=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);const seen=new Set();
+while(w.nextNode()){const t=w.currentNode;if(!/몰\s*$/.test(t.textContent)&&!/^\s*몰/.test(t.textContent))continue;let e=t.parentElement;for(let i=0;i<8&&e;i++,e=e.parentElement){if(e.tagName==='LI'||/pcode=/.test(e.getAttribute('href')||'')){break}}if(!e||seen.has(e))continue;seen.add(e);
+let p=e.parentElement;out.push({tag:e.tagName,tid:e.getAttribute('data-testid'),ptid:(e.closest('[data-testid]')||{getAttribute(){}}).getAttribute('data-testid'),gp:p&&p.parentElement&&p.parentElement.getAttribute('data-testid'),text:e.innerText.replace(/\s+/g,' ').slice(0,90),html:e.outerHTML.replace(/class="[^"]*"/g,'').replace(/<svg.*?<\/svg>/gs,'').slice(0,650)});if(out.length>6)break}
+return {t:document.title,o:out,ids:[...new Set([...document.querySelectorAll('[data-testid]')].map(x=>x.getAttribute('data-testid')))]}"""
 try:
-    b.get("https://prod.danawa.com/list/?cate=11236855"); time.sleep(8)
-    h = b.page_source
-    print("짝", sorted(set(re.findall(r'cate=(113\d+)', h)))[:40], flush=True)
-    i = h.find("13668"); print("짝 13668", i, re.sub(r"\s+", " ", h[max(0, i - 400):i + 300]) if i > 0 else "", flush=True)
-    for c in range(11336856, 11336870):
-        try:
-            b.get(f"https://prod.danawa.com/list/?cate={c}"); time.sleep(5)
-            r = b.execute_script(P); hs = b.page_source
-            m = sorted(set(re.findall(r'cate3[=\\":\s]+(\d+)', hs)))
-            print("짝", c, b.title[:50], len(r), m[:6], r[:2], "팬리스있음" if "Fanless" in hs else "", flush=True)
-        except Exception as e: print("짝", c, type(e).__name__, flush=True)
+    for c in ("122930582", "122930541", "92888903", "49536776", "6274815"):
+        b.get("https://prod.danawa.com/info/?pcode=" + c); time.sleep(6)
+        r = b.execute_script(J); print("옵션", c, r["t"], flush=True)
+        for x in r["o"][:5]: print("옵션  ", json.dumps(x, ensure_ascii=False), flush=True)
+        if c == "122930582": print("옵션 표시", r["ids"], flush=True)
 finally:
     b.quit()
