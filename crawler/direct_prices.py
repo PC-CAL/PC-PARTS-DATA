@@ -26,7 +26,7 @@ DAYS, LIMIT = 4, int(os.environ.get("DIRECT_LIMIT") or 60)
 FILES = {"CPU": "CPU", "메인보드": "Mainboard", "RAM": "RAM", "그래픽카드": "VGA", "SSD": "SSD", "파워서플라이": "PSU", "케이스": "Case", "시스템팬": "Fan"}
 KEYS = ("Name", "Capacity", "Option", "Kit")
 JS = r"""
-return {name:(document.querySelector('[data-testid=ProductHeader-name]')?.innerText||'').trim(),
+return {name:/ : 다나와 가격비교\s*$/.test(document.title)?document.title.replace(/ : 다나와 가격비교\s*$/,'').trim():'',
  opts:[...document.querySelectorAll('[data-testid=BundleList] li')].map(li=>{const a=li.querySelector('a[href*="pcode="]'),t=(li.innerText||'').replace(/\s+/g,' ');
   return {code:((a&&a.getAttribute('href')||'').match(/pcode=(\d+)/)||[])[1]||'',opt:(a&&a.getAttribute('aria-label')||'').trim(),
    price:(t.match(/([\d,]+)\s*원/)||[])[1]||'',malls:(t.match(/([\d,]+)\s*몰/)||[])[1]||''}}).filter(x=>x.code&&x.opt)};
@@ -92,10 +92,13 @@ def read(browser, code):
         if not r["rows"] and page["name"] and i >= 7:   # 페이지는 떴는데 4초가 지나도 판매처가 없음 = 안 파는 상품
             break
         n = len(r["rows"])
-    if not page["name"] or "다나와" not in r["title"]:
+    if not page["name"]:
         return None
     ss = g.sellers(r["rows"])
-    return (browser.execute_script(JS), ss) if len(ss) == len(r["rows"]) else None
+    if len(ss) != len(r["rows"]):
+        log(f"판매처 줄을 다 못 읽음: {page['name']} ({len(ss)}/{len(r['rows'])}줄)")
+        return None
+    return browser.execute_script(JS), ss
 
 
 def main():
