@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기 (베타)
 // @namespace    https://github.com/PC-CAL/PC-PARTS-DATA/beta
-// @version      1.7.1.1
+// @version      1.7.2.0
 // @updateURL    https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @downloadURL  https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
@@ -3400,6 +3400,8 @@ const PCC = (() => {
   const NOTES_SHEET_URL = 'https://docs.google.com/spreadsheets/d/' + PCC.SHEET_ID + '/htmlview?gid=1908038046';   // 보기 전용 (편집 권한 요청 버튼 안 뜸)
   // 스크립트 패치노트: 1.0 배포부터 기록 (판올림할 때 맨 위에 ['버전', '추가|수정|삭제', '내용'] 추가)
   const SCRIPT_NOTES = [
+    ['1.7.2', '변경', "서로 다르거나 같은 그래픽카드를 2장 이상 담으면 권장 파워를 '전력을 가장 많이 쓰는 카드의 제조사 권장 파워 + 나머지 카드 소비 전력 + 여유 20%'로 계산. 소비 전력이나 제조사 권장 파워를 모르는 카드가 있으면 예전 방식 그대로"],
+    ['1.7.2', '변경', "SSD가 여러 종류일 때 '주 SSD로' 버튼 대신 [주|보조] 두 칸으로 선택. 바꿔도 옆 칸과 줄 높이가 움직이지 않음"],
     ['1.7.1', '변경', "같은 SSD 개수를 4개까지만 고를 수 있던 제한을 없앰. 메인보드 M.2 슬롯보다 많으면 PCIe M.2 확장 카드가 필요하다고 안내"],
     ['1.7.1', '변경', "담은 SSD가 이미 동급 최저가일 때와 '동급 최저가란?' 설명에서도 '이 제품' 대신 '담은 제품'으로 표시"],
     ['1.7.0', '추가', "어두운 화면: 설정의 '화면 밝기'에서 밝게·어둡게·기기 설정 중 선택. 이미지·표·공유 링크는 밝은 화면 그대로"],
@@ -4282,6 +4284,7 @@ const PCC = (() => {
     .lackcats.pwlack { border-bottom: 0; padding: 8px 0 0; } .pwlack .hint { font-size: 12px; margin: 0 0 0 4px; }
     .power .pwpsu { display: block; margin: 2px 0 8px; min-height: 28px; }
     .gtag { align-self: center; font-size: var(--fs-xs); font-weight: 600; color: var(--tc); background: var(--tc-b1); border: 1px solid var(--tc-l2); border-radius: var(--r-pill); padding: 0 7px; } .gtag.sub2 { color: #57606a; background: #f6f8fa; border-color: #d0d7de; }
+    .seg.ssdm { align-self: center; flex: none; } .seg.ssdm button { padding: 2px 9px; font-weight: 600; min-height: 24px; } .seg.ssdm button.on.aux { background: #eaeef2; color: #424a53; } .seg.ssdm button:disabled { color: #8c959f; cursor: default; }
     .askbox .btnrow { flex-wrap: wrap; }
     @media (min-width: 850px) and (max-width: 1079px) { .item.rank:has(.pwadd) .scorebox { padding-left: 30px; } }
     .pwpick .pwlist + .hint { margin-top: 6px; }
@@ -7883,12 +7886,15 @@ const PCC = (() => {
       const ds = build.rows.filter(r => r.cat === 'SSD' && byKey.get(r.key));   // 12/28: 주·보조 (주 SSD만 평균 점수·판정에 씀, 사용자가 고를 수 있음)
       if (ds.length > 1) {
         const pick = L => { const m = PCC.mainSsd(L.map(r => ({ it: byKey.get(r.key), main: !!r.main, r }))); return m && m.r; }, main = pick(ds) === row;
-        sub.append(el('span', { class: 'gtag' + (main ? '' : ' sub2'), title: main ? '평균 점수·견적 판정에 쓰는 SSD' : '평균 점수·견적 판정에서는 빠지고, 가격·전력·호환 검사에는 들어갑니다', text: main ? '주' : '보조' }));
-        if (!main) sub.append(el('button', { type: 'button', class: 'btn ghost sm', text: '주 SSD로', title: '이 SSD를 평균 점수·견적 판정에 쓰기', onclick: () => {
+        // 12/29: 표시와 버튼이 생겼다 없어지면 옆 칸이 밀려서, 두 칸짜리 선택을 늘 같은 폭으로 둠
+        const toMain = () => {
           ds.forEach(r => { delete r.main; });
           if (pick(ds) !== row) row.main = true;   // 자동으로 고르는 SSD와 같으면 자동으로 되돌림
           saveBuild(); render(); showToast(`평균 점수와 판정에 이 SSD를 씁니다: ${it.name}`, 2200);
-        } }));
+        };
+        sub.append(el('span', { class: 'seg ssdm', role: 'group', 'aria-label': '주 SSD 고르기' },
+          el('button', { type: 'button', class: main ? 'on' : '', 'aria-pressed': String(main), text: '주', title: main ? '평균 점수·견적 판정에 쓰는 SSD' : '이 SSD를 평균 점수·견적 판정에 쓰기', onclick: () => { if (!main) toMain(); } }),
+          el('button', { type: 'button', class: main ? '' : 'on aux', disabled: main, 'aria-pressed': String(!main), text: '보조', title: main ? "다른 SSD에서 '주'를 누르면 이 SSD가 보조가 됩니다" : '평균 점수·견적 판정에서는 빠지고, 가격·전력·호환 검사에는 들어갑니다' })));
       }
       const cs = el('select', { title: 'SSD 개수 (같은 제품)' }, Array.from({ length: Math.max(8, (row.count || 1) + 4) }, (_, i) => i + 1).map(n => el('option', { value: n, selected: n === (row.count || 1), text: n + '개' })));
       cs.addEventListener('change', () => { row.count = Number(cs.value); saveBuild(); render(); });

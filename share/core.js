@@ -965,6 +965,7 @@ const PCC = (() => {
     const hit = GPU_PSU_REC.find(([k]) => new RegExp('(^|[^0-9A-Z])' + k.toUpperCase().replace(/ /g, '\\s*') + '(?![0-9A-Z]|\\s*(TI|XT|GRE)\\b)').test(c));
     return hit ? { chip: hit[0], w: hit[1], est: !!hit[2], maker: /^RX/.test(hit[0]) ? 'AMD' : 'NVIDIA' } : null;
   };
+  const GPU_MORE = 1.2;   // 그래픽카드 여러 장일 때 나머지 카드의 소비 전력에 두는 여유 (+20%)
   const PSU_SIZES = [450, 500, 550, 600, 650, 700, 750, 800, 850, 1000, 1200, 1300, 1500, 1600, 2000];
   const fanCount = s => { const t = String(s || ''); if (/^\s*(x|없음|-)?\s*$/i.test(t)) return 0; return [...t.matchAll(/\*\s*(\d+)\s*(?:\([^)]*\)\s*)?(?:\*\s*(\d+))?/g)].reduce((a, m) => a + Number(m[1]) * Number(m[2] || 1), 0); };   // '120mm*3(일체형)*2' = 3연팬 2세트 = 6개
   // 시스템팬 실제 장수: 개수 × 옵션 팩 수('3팩' → 3)
@@ -1086,12 +1087,13 @@ const PCC = (() => {
     opt = opt || {};
     const one = cat => rows.find(r => r.it && r.it.cat === cat);
     const cpuR = one('CPU'), gpuRs = rows.filter(r => r.it && r.it.cat === '그래픽카드'), gpuR = mainGpu(rows), gpuN = gpuRs.reduce((a, r) => a + (r.count || 1), 0), mbR = one('메인보드'), coolR = one('CPU쿨러'), caseR = one('케이스'), ramRs = rows.filter(r => r.it && r.it.cat === 'RAM');
-    const parts = [];   // [이름, W, 설명]
+    const parts = [], gpuW = [];   // [이름, W, 설명] / 그래픽카드 한 장씩의 { it, w }
     if (cpuR) { const w = firstW(spec(cpuR.it, '소비 전력 / 권장 전원부')); if (w) parts.push(['CPU', w, '최대 소비 전력']); }
     for (const gpuR of gpuRs) {
       const t = spec(gpuR.it, '소비 전력(최대 제한 전력)'), base = firstW(t), mx = Number((String(t).match(/\((\d+)\s*W\)/i) || [])[1]) || null;
       const useMax = !!(opt.gpuMax && mx), w = useMax ? mx : base;
       const n = gpuR.count || 1;   // 듀얼 그래픽카드면 합산
+      for (let i = 0; i < n; i++) gpuW.push({ it: gpuR.it, w: w || 0 });
       if (w) parts.push([gpuRs.length > 1 ? `그래픽카드 (${gpuR === mainGpu(rows) ? '주' : '보조'})` : '그래픽카드', w * n, (gpuRs.length > 1 ? gpuTag(gpuR.it) + ' · ' : '') + (useMax ? '최대 제한 전력' : '기본 전력') + (n > 1 ? ` ${w}W × ${n}개` : '')]);
     }
     if (mbR) { const c = spec(mbR.it, '칩셋') || mbR.it.name; const hi = /\b[XZ]\d{3}/i.test(c); parts.push(['메인보드', hi ? PSU_W.mbHigh : PSU_W.mbLow, hi ? 'X·Z 칩셋' : 'B·A·H 칩셋']); }
@@ -1131,10 +1133,15 @@ const PCC = (() => {
     const size = w => PSU_SIZES.find(x => x >= w) || Math.ceil(w / 100) * 100;
     const tiers = PSU_TIERS.map(([key, label, pct]) => ({ key, label, pct, need: Math.round(load * (1 + pct / 100)), w: size(load * (1 + pct / 100)) }));
     // 권장: 그래픽카드 칩셋 제조사 공식 권장 파워를 우선 (단, '사용 가능'보다 작으면 사용 가능 용량으로)
-    const vr = gpuR && gpuN === 1 ? gpuPsuRec(gpuR.it) : null;   // 제조사 권장 파워는 1개 기준이라 듀얼이면 쓰지 않음
+    // 12/28: 여러 장이면 가장 많이 먹는 카드의 권장 파워 + 나머지 카드 소비 전력 + 여유 20% (소비 전력이나 권장 파워를 모르는 카드가 있으면 예전처럼 부하 +50%)
+    let vr = gpuR && gpuN === 1 ? gpuPsuRec(gpuR.it) : null;
+    if (gpuN > 1 && gpuW.every(g => g.w)) {
+      const [top, ...rest] = gpuW.map(g => ({ ...g, rec: gpuPsuRec(g.it) })).sort((a, b) => b.w - a.w || ((b.rec || {}).w || 0) - ((a.rec || {}).w || 0));
+      if (top.rec) { const more = rest.reduce((a, g) => a + g.w, 0); vr = { ...top.rec, more, n: rest.length, sum: Math.round(top.rec.w + more * GPU_MORE), tag: gpuTag(top.it) }; }
+    }
     if (vr) {
-      const w = Math.max(vr.w, tiers[0].w);
-      Object.assign(tiers[1], { w, need: w, vendor: vr, raised: w > vr.w });
+      const base = vr.more ? size(vr.sum) : vr.w, w = Math.max(base, tiers[0].w);
+      Object.assign(tiers[1], { w, need: vr.more ? Math.max(vr.sum, tiers[0].need) : w, vendor: vr, raised: w > base });
       if (tiers[2].w < w) tiers[2].w = tiers[2].need = w;
     }
     if (tiers[2].w < tiers[1].w) { tiers[2].w = tiers[1].w; tiers[2].need = tiers[1].need; }   // 스윗스팟이 권장보다 작으면 권장과 합침

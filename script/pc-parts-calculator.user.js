@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기
 // @namespace    https://docs.google.com/spreadsheets/d/1BzS5KSx11k-oaLxc37x33lahjWviZfCqObnbBw54D0I
-// @version      1.7.1
+// @version      1.7.2
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
 // @license      MIT
 // @match        *://*/*
@@ -1069,6 +1069,7 @@ const PCC = (() => {
     const hit = GPU_PSU_REC.find(([k]) => new RegExp('(^|[^0-9A-Z])' + k.toUpperCase().replace(/ /g, '\\s*') + '(?![0-9A-Z]|\\s*(TI|XT|GRE)\\b)').test(c));
     return hit ? { chip: hit[0], w: hit[1], est: !!hit[2], maker: /^RX/.test(hit[0]) ? 'AMD' : 'NVIDIA' } : null;
   };
+  const GPU_MORE = 1.2;   // 그래픽카드 여러 장일 때 나머지 카드의 소비 전력에 두는 여유 (+20%)
   const PSU_SIZES = [450, 500, 550, 600, 650, 700, 750, 800, 850, 1000, 1200, 1300, 1500, 1600, 2000];
   const fanCount = s => { const t = String(s || ''); if (/^\s*(x|없음|-)?\s*$/i.test(t)) return 0; return [...t.matchAll(/\*\s*(\d+)\s*(?:\([^)]*\)\s*)?(?:\*\s*(\d+))?/g)].reduce((a, m) => a + Number(m[1]) * Number(m[2] || 1), 0); };   // '120mm*3(일체형)*2' = 3연팬 2세트 = 6개
   // 시스템팬 실제 장수: 개수 × 옵션 팩 수('3팩' → 3)
@@ -1190,12 +1191,13 @@ const PCC = (() => {
     opt = opt || {};
     const one = cat => rows.find(r => r.it && r.it.cat === cat);
     const cpuR = one('CPU'), gpuRs = rows.filter(r => r.it && r.it.cat === '그래픽카드'), gpuR = mainGpu(rows), gpuN = gpuRs.reduce((a, r) => a + (r.count || 1), 0), mbR = one('메인보드'), coolR = one('CPU쿨러'), caseR = one('케이스'), ramRs = rows.filter(r => r.it && r.it.cat === 'RAM');
-    const parts = [];   // [이름, W, 설명]
+    const parts = [], gpuW = [];   // [이름, W, 설명] / 그래픽카드 한 장씩의 { it, w }
     if (cpuR) { const w = firstW(spec(cpuR.it, '소비 전력 / 권장 전원부')); if (w) parts.push(['CPU', w, '최대 소비 전력']); }
     for (const gpuR of gpuRs) {
       const t = spec(gpuR.it, '소비 전력(최대 제한 전력)'), base = firstW(t), mx = Number((String(t).match(/\((\d+)\s*W\)/i) || [])[1]) || null;
       const useMax = !!(opt.gpuMax && mx), w = useMax ? mx : base;
       const n = gpuR.count || 1;   // 듀얼 그래픽카드면 합산
+      for (let i = 0; i < n; i++) gpuW.push({ it: gpuR.it, w: w || 0 });
       if (w) parts.push([gpuRs.length > 1 ? `그래픽카드 (${gpuR === mainGpu(rows) ? '주' : '보조'})` : '그래픽카드', w * n, (gpuRs.length > 1 ? gpuTag(gpuR.it) + ' · ' : '') + (useMax ? '최대 제한 전력' : '기본 전력') + (n > 1 ? ` ${w}W × ${n}개` : '')]);
     }
     if (mbR) { const c = spec(mbR.it, '칩셋') || mbR.it.name; const hi = /\b[XZ]\d{3}/i.test(c); parts.push(['메인보드', hi ? PSU_W.mbHigh : PSU_W.mbLow, hi ? 'X·Z 칩셋' : 'B·A·H 칩셋']); }
@@ -1235,10 +1237,15 @@ const PCC = (() => {
     const size = w => PSU_SIZES.find(x => x >= w) || Math.ceil(w / 100) * 100;
     const tiers = PSU_TIERS.map(([key, label, pct]) => ({ key, label, pct, need: Math.round(load * (1 + pct / 100)), w: size(load * (1 + pct / 100)) }));
     // 권장: 그래픽카드 칩셋 제조사 공식 권장 파워를 우선 (단, '사용 가능'보다 작으면 사용 가능 용량으로)
-    const vr = gpuR && gpuN === 1 ? gpuPsuRec(gpuR.it) : null;   // 제조사 권장 파워는 1개 기준이라 듀얼이면 쓰지 않음
+    // 12/28: 여러 장이면 가장 많이 먹는 카드의 권장 파워 + 나머지 카드 소비 전력 + 여유 20% (소비 전력이나 권장 파워를 모르는 카드가 있으면 예전처럼 부하 +50%)
+    let vr = gpuR && gpuN === 1 ? gpuPsuRec(gpuR.it) : null;
+    if (gpuN > 1 && gpuW.every(g => g.w)) {
+      const [top, ...rest] = gpuW.map(g => ({ ...g, rec: gpuPsuRec(g.it) })).sort((a, b) => b.w - a.w || ((b.rec || {}).w || 0) - ((a.rec || {}).w || 0));
+      if (top.rec) { const more = rest.reduce((a, g) => a + g.w, 0); vr = { ...top.rec, more, n: rest.length, sum: Math.round(top.rec.w + more * GPU_MORE), tag: gpuTag(top.it) }; }
+    }
     if (vr) {
-      const w = Math.max(vr.w, tiers[0].w);
-      Object.assign(tiers[1], { w, need: w, vendor: vr, raised: w > vr.w });
+      const base = vr.more ? size(vr.sum) : vr.w, w = Math.max(base, tiers[0].w);
+      Object.assign(tiers[1], { w, need: vr.more ? Math.max(vr.sum, tiers[0].need) : w, vendor: vr, raised: w > base });
       if (tiers[2].w < w) tiers[2].w = tiers[2].need = w;
     }
     if (tiers[2].w < tiers[1].w) { tiers[2].w = tiers[1].w; tiers[2].need = tiers[1].need; }   // 스윗스팟이 권장보다 작으면 권장과 합침
@@ -3390,6 +3397,8 @@ const PCC = (() => {
   const NOTES_SHEET_URL = 'https://docs.google.com/spreadsheets/d/' + PCC.SHEET_ID + '/htmlview?gid=1908038046';   // 보기 전용 (편집 권한 요청 버튼 안 뜸)
   // 스크립트 패치노트: 1.0 배포부터 기록 (판올림할 때 맨 위에 ['버전', '추가|수정|삭제', '내용'] 추가)
   const SCRIPT_NOTES = [
+    ['1.7.2', '변경', "서로 다르거나 같은 그래픽카드를 2장 이상 담으면 권장 파워를 '전력을 가장 많이 쓰는 카드의 제조사 권장 파워 + 나머지 카드 소비 전력 + 여유 20%'로 계산. 소비 전력이나 제조사 권장 파워를 모르는 카드가 있으면 예전 방식 그대로"],
+    ['1.7.2', '변경', "SSD가 여러 종류일 때 '주 SSD로' 버튼 대신 [주|보조] 두 칸으로 선택. 바꿔도 옆 칸과 줄 높이가 움직이지 않음"],
     ['1.7.1', '변경', "같은 SSD 개수를 4개까지만 고를 수 있던 제한을 없앰. 메인보드 M.2 슬롯보다 많으면 PCIe M.2 확장 카드가 필요하다고 안내"],
     ['1.7.1', '변경', "담은 SSD가 이미 동급 최저가일 때와 '동급 최저가란?' 설명에서도 '이 제품' 대신 '담은 제품'으로 표시"],
     ['1.7.0', '추가', "어두운 화면: 설정의 '화면 밝기'에서 밝게·어둡게·기기 설정 중 선택. 이미지·표·공유 링크는 밝은 화면 그대로"],
@@ -4272,6 +4281,7 @@ const PCC = (() => {
     .lackcats.pwlack { border-bottom: 0; padding: 8px 0 0; } .pwlack .hint { font-size: 12px; margin: 0 0 0 4px; }
     .power .pwpsu { display: block; margin: 2px 0 8px; min-height: 28px; }
     .gtag { align-self: center; font-size: var(--fs-xs); font-weight: 600; color: var(--tc); background: var(--tc-b1); border: 1px solid var(--tc-l2); border-radius: var(--r-pill); padding: 0 7px; } .gtag.sub2 { color: #57606a; background: #f6f8fa; border-color: #d0d7de; }
+    .seg.ssdm { align-self: center; flex: none; } .seg.ssdm button { padding: 2px 9px; font-weight: 600; min-height: 24px; } .seg.ssdm button.on.aux { background: #eaeef2; color: #424a53; } .seg.ssdm button:disabled { color: #8c959f; cursor: default; }
     .askbox .btnrow { flex-wrap: wrap; }
     @media (min-width: 850px) and (max-width: 1079px) { .item.rank:has(.pwadd) .scorebox { padding-left: 30px; } }
     .pwpick .pwlist + .hint { margin-top: 6px; }
@@ -7868,12 +7878,15 @@ const PCC = (() => {
       const ds = build.rows.filter(r => r.cat === 'SSD' && byKey.get(r.key));   // 12/28: 주·보조 (주 SSD만 평균 점수·판정에 씀, 사용자가 고를 수 있음)
       if (ds.length > 1) {
         const pick = L => { const m = PCC.mainSsd(L.map(r => ({ it: byKey.get(r.key), main: !!r.main, r }))); return m && m.r; }, main = pick(ds) === row;
-        sub.append(el('span', { class: 'gtag' + (main ? '' : ' sub2'), title: main ? '평균 점수·견적 판정에 쓰는 SSD' : '평균 점수·견적 판정에서는 빠지고, 가격·전력·호환 검사에는 들어갑니다', text: main ? '주' : '보조' }));
-        if (!main) sub.append(el('button', { type: 'button', class: 'btn ghost sm', text: '주 SSD로', title: '이 SSD를 평균 점수·견적 판정에 쓰기', onclick: () => {
+        // 12/29: 표시와 버튼이 생겼다 없어지면 옆 칸이 밀려서, 두 칸짜리 선택을 늘 같은 폭으로 둠
+        const toMain = () => {
           ds.forEach(r => { delete r.main; });
           if (pick(ds) !== row) row.main = true;   // 자동으로 고르는 SSD와 같으면 자동으로 되돌림
           saveBuild(); render(); showToast(`평균 점수와 판정에 이 SSD를 씁니다: ${it.name}`, 2200);
-        } }));
+        };
+        sub.append(el('span', { class: 'seg ssdm', role: 'group', 'aria-label': '주 SSD 고르기' },
+          el('button', { type: 'button', class: main ? 'on' : '', 'aria-pressed': String(main), text: '주', title: main ? '평균 점수·견적 판정에 쓰는 SSD' : '이 SSD를 평균 점수·견적 판정에 쓰기', onclick: () => { if (!main) toMain(); } }),
+          el('button', { type: 'button', class: main ? '' : 'on aux', disabled: main, 'aria-pressed': String(!main), text: '보조', title: main ? "다른 SSD에서 '주'를 누르면 이 SSD가 보조가 됩니다" : '평균 점수·견적 판정에서는 빠지고, 가격·전력·호환 검사에는 들어갑니다' })));
       }
       const cs = el('select', { title: 'SSD 개수 (같은 제품)' }, Array.from({ length: Math.max(8, (row.count || 1) + 4) }, (_, i) => i + 1).map(n => el('option', { value: n, selected: n === (row.count || 1), text: n + '개' })));
       cs.addEventListener('change', () => { row.count = Number(cs.value); saveBuild(); render(); });
@@ -8116,7 +8129,7 @@ const PCC = (() => {
     const tile = (label, tr, extra) => el('div', { class: 'ptile' + (tr.key === 'rec' ? ' main' : '') },
       el('div', { class: 'pl', text: label }), el('div', { class: 'pv', text: tr.w + 'W' }), el('div', { class: 'pd', text: extra }));
     const v = rc.vendor;   // 그래픽카드 칩셋 제조사 공식 권장
-    const recDesc = v ? (rc.raised ? `${v.maker} 권장 ${v.w}W보다 부하가 커서 올림` : `${v.maker} 공식 권장${v.est ? ' (추정)' : ''}`) : `+${rc.pct}% · 순간 피크까지`;
+    const recDesc = v && v.more ? `${v.chip.replace(/^(?=\d)/, 'RTX ')} 권장 + ${v.n > 1 ? '나머지' : '보조'} 카드${rc.raised ? ' (부하가 커서 올림)' : ''}` : v ? (rc.raised ? `${v.maker} 권장 ${v.w}W보다 부하가 커서 올림` : `${v.maker} 공식 권장${v.est ? ' (추정)' : ''}`) : `+${rc.pct}% · 순간 피크까지`;
     const tiles = [tile('사용 가능', mn, `+${mn.pct}% · 여유 적음`)];
     if (pc.merged) tiles.push(tile('권장 · 스윗스팟', rc, `${v ? recDesc : '+' + rc.pct + '% 이상'} · 효율 좋은 구간`));
     else tiles.push(tile('권장', rc, recDesc), tile('스윗스팟', sw, '부하율 70% 이하 · 효율 좋은 구간'));
@@ -8124,7 +8137,8 @@ const PCC = (() => {
     const curIdx = !t || t === 'low' ? -1 : t === 'min' ? 0 : pc.merged ? 1 : t === 'rec' ? 1 : 2;
     if (curIdx >= 0 && tiles[curIdx]) { tiles[curIdx].classList.add('cur'); tiles[curIdx].prepend(el('span', { class: 'pcur', text: `현재 견적 ${pw}W` })); }
     box.append(el('div', { class: 'ptiles', style: `grid-template-columns:repeat(${tiles.length},1fr)` }, tiles));
-    if (v) box.append(el('div', { class: 'hint', text: `권장 용량은 ${v.maker}가 발표한 ${v.maker === 'NVIDIA' ? 'RTX ' + v.chip : v.chip} 권장 파워(${v.w}W)를 기준으로 합니다${v.est ? ' (공식 값을 찾지 못해 같은 전력대 기준으로 추정)' : ''}.\n그래픽카드 제품마다(오버클럭 모델 등) 더 높게 권장하기도 하니 제품 페이지도 확인해 주세요.` }));
+    if (v && v.more) box.append(el('div', { class: 'hint', text: `그래픽카드가 ${v.n + 1}장이라 권장 용량을 ${v.maker}가 발표한 ${v.tag} 권장 파워(${v.w}W${v.est ? ', 추정' : ''})에 나머지 ${v.n}장의 소비 전력(${v.more}W)과 여유 20%를 더해 정합니다. → ${v.sum}W${rc.raised ? `\n부품 전체의 예상 소비 전력이 더 커서 ${rc.w}W로 올렸습니다.` : ''}` }));
+    else if (v) box.append(el('div', { class: 'hint', text: `권장 용량은 ${v.maker}가 발표한 ${v.maker === 'NVIDIA' ? 'RTX ' + v.chip : v.chip} 권장 파워(${v.w}W)를 기준으로 합니다${v.est ? ' (공식 값을 찾지 못해 같은 전력대 기준으로 추정)' : ''}.\n그래픽카드 제품마다(오버클럭 모델 등) 더 높게 권장하기도 하니 제품 페이지도 확인해 주세요.` }));
     if (pw) {
       const rate = Math.round(pc.load / pw * 100);
       const msg = { low: ['bad', `담은 파워 ${pw}W → 용량 부족 (사용 가능 ${mn.w}W 이상 필요)`], min: ['warnc', `담은 파워 ${pw}W → 사용 가능 (부하율 약 ${rate}%, 권장 ${rc.w}W보다 작음)`],
