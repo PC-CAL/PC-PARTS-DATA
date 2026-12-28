@@ -134,6 +134,13 @@ jobs:
         if: always() && steps.crawl.outputs.blocked != '1'
         run: python crawler/drop_outliers.py || echo "이상 가격 제외 실패 (가격은 그대로 들어감)"
 
+      # 12/28: 제플몰·요테크·컴나무 등 품절인데 노출되는 판매처뿐인 상품은 '가격 없음'으로, 다른 판매처가 있으면 그쪽 최저가로
+      - name: 품절 판매처 빼기
+        if: always() && steps.crawl.outputs.blocked != '1'
+        timeout-minutes: 40
+        continue-on-error: true
+        run: python crawler/ghost_sellers.py || echo "판매처 확인 실패 (가격은 그대로 들어감)"
+
       # 12/27: 주말·연휴에 사기몰이 최저가로 잡혀 그래픽카드 가격이 한꺼번에 떨어지는 것을 막음 (직전 정상 가격으로 둠)
       - name: 그래픽카드 급락 막기
         if: always() && steps.crawl.outputs.blocked != '1'
@@ -152,6 +159,7 @@ jobs:
           git add history/prices.json
           [ -f images.json ] && git add images.json
           [ -f history/hold_vga.json ] && git add history/hold_vga.json
+          [ -f history/ghost_sellers.json ] && git add history/ghost_sellers.json
           if git diff --cached --quiet; then echo "바뀐 기록 없음"; exit 0; fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
