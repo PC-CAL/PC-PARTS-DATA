@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기 (베타)
 // @namespace    https://github.com/PC-CAL/PC-PARTS-DATA/beta
-// @version      1.7.0.0
+// @version      1.7.1.0
 // @updateURL    https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @downloadURL  https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
@@ -2156,7 +2156,7 @@ const PCC = (() => {
       const m2 = cntOf(s => /M\.2|NVMe/i.test(s.name)), sata = cntOf(s => !/M\.2|NVMe/i.test(s.name));
       const m2Slots = m2Slots_(spec(mb, 'M.2')).length;
       const sataPorts = Number(spec(mb, 'SATA')) || 0;
-      if (m2 && m2Slots) m2 <= m2Slots ? add('ok', `M.2 SSD ${m2}개 장착 가능 (슬롯 ${m2Slots}개)`) : add('bad', 'M.2 슬롯 부족', `M.2 SSD ${m2}개, 메인보드 슬롯 ${m2Slots}개`);
+      if (m2 && m2Slots) m2 <= m2Slots ? add('ok', `M.2 SSD ${m2}개 장착 가능 (슬롯 ${m2Slots}개)`) : add('bad', 'M.2 슬롯 부족', `M.2 SSD ${m2}개, 메인보드 슬롯 ${m2Slots}개. 나머지 ${m2 - m2Slots}개는 PCIe M.2 확장 카드가 따로 있어야 장착할 수 있습니다.`);
       if (sata && sataPorts && sata > sataPorts) add('bad', 'SATA 포트 부족', `SATA SSD ${sata}개, 메인보드 ${sataPorts}개`);
       // M.2 방열판: 방열판 없는 NVMe SSD가 메인보드 기본 방열판 수보다 많으면 사제 방열판 권장
       const raw = spec(mb, 'M.2 방열판 여부');
@@ -3393,6 +3393,8 @@ const PCC = (() => {
   const NOTES_SHEET_URL = 'https://docs.google.com/spreadsheets/d/' + PCC.SHEET_ID + '/htmlview?gid=1908038046';   // 보기 전용 (편집 권한 요청 버튼 안 뜸)
   // 스크립트 패치노트: 1.0 배포부터 기록 (판올림할 때 맨 위에 ['버전', '추가|수정|삭제', '내용'] 추가)
   const SCRIPT_NOTES = [
+    ['1.7.1', '변경', "같은 SSD 개수를 4개까지만 고를 수 있던 제한을 없앰. 메인보드 M.2 슬롯보다 많으면 PCIe M.2 확장 카드가 필요하다고 안내"],
+    ['1.7.1', '변경', "담은 SSD가 이미 동급 최저가일 때와 '동급 최저가란?' 설명에서도 '이 제품' 대신 '담은 제품'으로 표시"],
     ['1.7.0', '추가', "어두운 화면: 설정의 '화면 밝기'에서 밝게·어둡게·기기 설정 중 선택. 이미지·표·공유 링크는 밝은 화면 그대로"],
     ['1.7.0', '추가', "SSD가 여러 종류면 줄마다 '주'·'보조' 표시. 평균 점수와 판정은 주 SSD만 쓰고, '주 SSD로' 버튼으로 직접 고를 수 있음 (고르지 않으면 성능 점수가 가장 높은 SSD). 가격·전력·호환성 검사에는 모두 포함"],
     ['1.7.0', '추가', "지금 가격이 없는 제품의 상세에 마지막으로 확인된 가격과 날짜, 가격 추이 표시. 견적 합계에는 넣지 않음"],
@@ -6636,9 +6638,9 @@ const PCC = (() => {
       ['PCIe 세대', '같거나 더 높은 세대. 디램이 있는 3.0 제품은 4.0 이상과 비교', k('인터페이스')],
       ['낸드', 'TLC 제품은 TLC끼리만. QLC 제품은 더 좋은 TLC와도 비교', k('낸드 종류')],
       ['디램', '디램이 있는 제품은 디램이 있는 제품끼리만', k('디램')],
-      ['쓰기 속도', '순차 쓰기가 이 제품의 절반 이상 (속도를 모르면 따지지 않음)', k('순차 쓰기')],
+      ['쓰기 속도', '순차 쓰기가 담은 제품의 절반 이상 (속도를 모르면 따지지 않음)', k('순차 쓰기')],
       ['성능 점수', '시트의 성능 점수가 비슷하거나 더 높음 (0.3점 차이까지)', v(perf(it), B && perf(ra.it))],
-      ['단점', '이 제품에 없는 단점(감점 요소)이 있으면 제외. 급사 이슈, AS 대신 환불, 재생낸드, 스펙이 불명인 제품은 항상 제외', v(minus(it), B && minus(ra.it))],
+      ['단점', '담은 제품에 없는 단점(감점 요소)이 있으면 제외. 급사 이슈, AS 대신 환불, 재생낸드, 스펙이 불명인 제품은 항상 제외', v(minus(it), B && minus(ra.it))],
       ['제품 종류', '벌크·병행수입은 정품의 기준이 되지 않음. 2230·2242 길이는 그 길이끼리만', null]];
     const close = () => m.remove();
     const m = el('div', { class: 'notes-modal', onclick: e => { if (e.target === m) close(); } },
@@ -6646,11 +6648,11 @@ const PCC = (() => {
         el('div', { class: 'notes-hd' }, el('b', { text: 'SSD 동급 최저가란?' }), el('button', { class: 'x', text: '×', title: '닫기', onclick: close })),
         el('div', { class: 'notes-list' },
           el('p', { text: '이 SSD와 같은 급이거나 더 좋은 제품을 지금 가장 싸게 살 수 있는 가격입니다. 견적의 제품은 그대로 두고 가격만 바꿔 계산합니다.' }),
-          ra ? el('div', { class: 'ahpair' }, el('div', {}, el('span', { text: '이 제품' }), el('b', { text: it.name }), el('em', { text: won(ra.own / ra.n) })), el('div', {}, el('span', { text: '기준 제품' }), el('b', { text: ra.it.name }), el('em', { text: won(ra.price) }))) : null,
+          ra ? el('div', { class: 'ahpair' }, el('div', {}, el('span', { text: '담은 제품' }), el('b', { text: it.name }), el('em', { text: won(ra.own / ra.n) })), el('div', {}, el('span', { text: '기준 제품' }), el('b', { text: ra.it.name }), el('em', { text: won(ra.price) }))) : null,
           el('p', { class: 'ahh', text: '아래 조건에 모두 맞는 제품 중 가장 싼 것이 기준입니다' }),
-          rows.map(([h, t, p]) => el('div', { class: 'notes-row' }, el('span', { class: 'notes-kind', text: h }), el('span', {}, t, p ? el('span', { class: 'ahv' }, el('span', { text: '이 제품: ' + p[0] }), el('span', { text: '기준 제품: ' + p[1] })) : null))),
+          rows.map(([h, t, p]) => el('div', { class: 'notes-row' }, el('span', { class: 'notes-kind', text: h }), el('span', {}, t, p ? el('span', { class: 'ahv' }, el('span', { text: '담은 제품: ' + p[0] }), el('span', { text: '기준 제품: ' + p[1] })) : null))),
           el('p', { class: 'ahh', text: '알아두면 좋은 점' }),
-          el('p', { text: "이 제품의 실제 가격으로 계산하려면 '제품 최저가'를 고르면 됩니다." })),
+          el('p', { text: "담은 제품의 실제 가격으로 계산하려면 '제품 최저가'를 고르면 됩니다." })),
         el('div', { class: 'btnrow jend' }, el('button', { class: 'btn sm', text: '확인', onclick: close }))));
     panel.append(m); pinModal(m);
   }
@@ -7881,7 +7883,7 @@ const PCC = (() => {
           saveBuild(); render(); showToast(`평균 점수와 판정에 이 SSD를 씁니다: ${it.name}`, 2200);
         } }));
       }
-      const cs = el('select', { title: 'SSD 개수 (같은 제품)' }, Array.from({ length: Math.max(4, row.count || 1) }, (_, i) => i + 1).map(n => el('option', { value: n, selected: n === (row.count || 1), text: n + '개' })));
+      const cs = el('select', { title: 'SSD 개수 (같은 제품)' }, Array.from({ length: Math.max(8, (row.count || 1) + 4) }, (_, i) => i + 1).map(n => el('option', { value: n, selected: n === (row.count || 1), text: n + '개' })));
       cs.addEventListener('change', () => { row.count = Number(cs.value); saveBuild(); render(); });
       sub.append(cs);
     }
@@ -7908,7 +7910,7 @@ const PCC = (() => {
       ms.addEventListener('change', () => { row.altMode = ms.value; saveBuild(); render(); });
       sub.append(ms, el('button', { class: 'ginfo', text: 'i', title: '동급 최저가 기준 보기', onclick: e => { e.stopPropagation(); openAltHelp(it, ra); } }));
     }
-    if (it.cat === 'SSD' && !ra && row.altMode !== 'product' && row.custom == null && (it.prices[0] || {}).price) below.push(el('div', { class: 'sfline' }, el('span', { class: 'samefrom', text: '동급 최저가: 이 제품' })));
+    if (it.cat === 'SSD' && !ra && row.altMode !== 'product' && row.custom == null && (it.prices[0] || {}).price) below.push(el('div', { class: 'sfline' }, el('span', { class: 'samefrom', text: '동급 최저가: 담은 제품' })));
     if (it.cat === 'SSD' && ra && ra.on) below.push(el('div', { class: 'sfline' }, el(/^https:/.test(ra.it.link || '') ? 'a' : 'span', { class: 'samefrom', ...(/^https:/.test(ra.it.link || '') ? { href: ra.it.link, target: '_blank', rel: 'noopener noreferrer' } : {}), text: altCalm(ra) })));
     if (ra && altShow(ra)) { const nt = altNote(ra); below.push(altWarn(nt.h, nt.t)); }
     const p = rowPrice(row);
