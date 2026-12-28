@@ -116,7 +116,7 @@
   var won = function (v) { return v == null ? '가격 없음' : Number(v).toLocaleString('ko-KR') + '원'; };
   var esc = function (t) { return String(t == null ? '' : t).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
   var fail = function (t) { box.innerHTML = '<div class="msg">' + t + '</div>'; };
-  var qs = new URLSearchParams(location.search);
+  var qs = new URLSearchParams(location.search), avgM = qs.get('w') === 'g' ? 'game' : '';   // 12/29: 공유한 사람이 고른 성능 점수 계산 (&w=g = 게임 성능 비중)
   // 부품 상세(?p=ID)·부품 비교(?c=ID,ID…): 서버 없이 최신 데이터로 그림 (만료 없음)
   if (qs.get('p') || qs.get('c')) {
     try {
@@ -208,7 +208,7 @@
         }).filter(Boolean);
         var parts = rows.reduce(function (a, r) { return a + (r.price || 0); }, 0), ex = exFix(x.x), exS = exAdd(ex), total = parts + exS + (x.a || 0), real = Math.max(0, (x.s || 0) - (x.d || 0));
         var checks = PCC.checkBuild(rows, { psu: {} }).filter(function (c) { return c.level === 'bad' || c.level === 'warn'; });
-        return { n: x.n || '견적', rows: rows, parts: parts, ex: ex, exS: exS, asm: x.a || 0, total: total, sale: x.s || 0, disc: x.d || 0, real: real, diff: x.s ? total - real : null, avg: PCC.averageScores(rows), checks: checks };
+        return { n: x.n || '견적', rows: rows, parts: parts, ex: ex, exS: exS, asm: x.a || 0, total: total, sale: x.s || 0, disc: x.d || 0, real: real, diff: x.s ? total - real : null, avg: PCC.averageScores(rows, avgM), checks: checks };
       });
       if (!ests.length) return fail('비교할 견적이 없습니다.');
       document.getElementById('ttl').textContent = '견적 비교'; document.title = '견적 비교 · 완본체 부품 계산기';
@@ -242,7 +242,7 @@
         if (ests.some(function (x) { return x.disc; })) sumE('체감가', ests.map(function (x) { return x.sale ? x.real : null; }), 'min');
         sumE('부품 대비', ests.map(function (x) { return x.diff; }), 'max', function (v) { return v >= 0 ? won(v) + ' 저렴' : won(-v) + ' 비쌈'; });
       }
-      sumE('평균 성능', ests.map(function (x) { return x.avg.perf == null ? null : Number(x.avg.perf); }), 'max', String);
+      sumE(ests[0].avg.label || '평균 성능', ests.map(function (x) { return x.avg.perf == null ? null : Number(x.avg.perf); }), 'max', String);
       sumE('평균 추천', ests.map(function (x) { return x.avg.rec == null ? null : Number(x.avg.rec); }), 'max', String);
       hE += '<tr><th>호환성</th>' + ests.map(function (x) { return '<td>' + (x.checks.length ? x.checks.map(function (c) { return '<div class="' + (c.level === 'bad' ? 'up' : 'same') + '">' + (c.level === 'bad' ? '✗ ' : '! ') + esc(c.title) + '</div>'; }).join('') : '<span class="dn">이상 없음</span>') + '</td>'; }).join('') + '</tr></table>';
       box.innerHTML = hE + '<div class="meta">같은 배경색: 같은 부품 · 초록: 가장 좋은 값 · 다나와 가격 갱신 ' + esc(dateE) + (lost ? ' · 지금 목록에 없는 부품 ' + lost + '개 제외' : '') + '</div>';
@@ -320,8 +320,8 @@
         '<span>' + (d.asm || ex.length ? '총합' : '부품 합계') + '(공유 당시)보다 ' + (gap >= 0 ? '<span class="dn">' + won(gap) + ' 저렴</span>' : '<span class="up">' + won(-gap) + ' 비쌈</span>') +
         (base ? ' (' + Math.abs(gap / base * 100).toFixed(1) + '%)' : '') + '</span></div>';
     }
-    var avg = PCC.averageScores(rows);
-    if (avg.perf != null) html += '<div class="tot"><span>평균 성능 ' + pill(avg.perf) + '</span><span>평균 추천 ' + pill(avg.rec) + '</span></div>';
+    var avg = PCC.averageScores(rows, avgM);
+    if (avg.perf != null || avg.rec != null) html += '<div class="tot"><span>' + (avg.label || '평균 성능') + ' ' + pill(avg.perf) + '</span><span>평균 추천 ' + pill(avg.rec) + '</span></div>';
     var vdList = function (k, a) {   // 1.4.1: 2개 이상이면 한 항목에 한 줄, 같은 문구는 '× 2'
       var l = a.filter(function (t, i) { return a.indexOf(t) === i; }).map(function (t) { var n = a.filter(function (x) { return x === t; }).length; return esc(t) + (n > 1 ? ' × ' + n : ''); });
       return !l.length ? '' : l.length === 1 ? '<div>' + k + ': ' + l[0] + '</div>' : '<div>' + k + ':</div>' + l.map(function (t) { return '<div style="padding-left:12px;text-indent:-9px">· ' + t + '</div>'; }).join('');
