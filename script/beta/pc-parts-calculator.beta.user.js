@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기 (베타)
 // @namespace    https://github.com/PC-CAL/PC-PARTS-DATA/beta
-// @version      1.7.2.1
+// @version      1.7.2.2
 // @updateURL    https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @downloadURL  https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
@@ -288,7 +288,9 @@ const PCC = (() => {
         issue: col('이슈'), plus: header.findIndex(x => x.startsWith('가점')),
         minus: header.findIndex(x => x.startsWith('감점')), warranty: col('보증 기간'), priceOpts: col('가격 옵션')
       };
-      const special = new Set([nameCol, nameCol + 1, ...hidden, ...Object.values(cols)].filter(i => i >= 0));
+      // 12/29: 램 '용량' 칸 (1행은 비어 있고 2행에만 이름이 있음) — 팔린 적 있는 용량을 직접 적은 것
+      const capCol = part.cat === 'RAM' ? (rows[1] || []).findIndex(x => /^용량/.test(norm(x))) : -1;
+      const special = new Set([nameCol, nameCol + 1, capCol, ...hidden, ...Object.values(cols)].filter(i => i >= 0));
       const specCols = header.map((h, i) => i).filter(i => header[i] && !special.has(i));
       const carry = [];   // 제품명 왼쪽 열(소켓·칩셋·분류 등)은 그룹 첫 행에만 있어서 위 값을 이어받음
       for (const r of rows.slice(2)) {
@@ -335,6 +337,10 @@ const PCC = (() => {
           if (!it.prices.length) it.prices = [{ opt: '', price: null }];
         } else it.prices = priceFor(it, price, rules, strip);
         if (part.cat === 'RAM') it.kits = kits[strip('RAM', name)] || null;
+        if (capCol >= 0) {
+          it.ramCaps = [...new Set((get(capCol).match(/\d+\s*GB/gi) || []).map(x => x.replace(/\s/g, '').toUpperCase()))];
+          for (const c of it.ramCaps) if (!it.prices.some(p => p.opt === c)) it.prices.push({ opt: c, price: null });
+        }
         it.search = atxJoin((it.alias + ' ' + it.name).toLowerCase());
         it.search += ' ' + toEnglish(it.name.toLowerCase());   // 라이젠7 → ryzen7 처럼 영문 표기로도 찾기
         it.nameToks = atxJoin(it.name.toLowerCase()).replace(/[()\[\]]/g, ' ').split(/\s+/).filter(t => t.length > 1 && t !== '패키지');   // 패키지는 판매 페이지에 잘 안 적혀서 일치율에서 뺌
@@ -343,6 +349,7 @@ const PCC = (() => {
     }
     blackRamPass(items);
     ramFromPass(items);
+    ramCapPass(items);
     markBrandReq(items);   // 1.1.30: 제조사 필수 확인 표시
     deriveAll(items);   // 스펙 통합: 검색용 항목 추가
     if (rules.fanLay) for (const it of items) if (it.cat === '케이스') { const o = rules.fanLay[it.name]; it.fanLay = { own: !!o, pos: o || {}, glass: !!(rules.topGlass && rules.topGlass.has(it.name)) }; }   // 권장 팬 배열: 일반 규칙 + 시트에 적은 케이스별 방향
@@ -432,8 +439,12 @@ const PCC = (() => {
         delete p.sameSpec; const b = k && best.get(k + '|' + p.opt); if (!b) continue;
         const f = b.l.includes(it) ? it : b.l[0]; p.sameSpec = b.price; p.sameFrom = { name: f.name, link: f.link, more: b.l.length - 1 };
       }
-      const live = it.prices.filter(p => p.price != null || p.sameSpec != null); if (live.length < it.prices.length) it.prices = live;   // 제품 가격도 기준 가격도 없는 용량은 뺌
+      const live = it.prices.filter(p => p.price != null || p.sameSpec != null || (it.ramCaps && it.ramCaps.includes(p.opt))); if (live.length < it.prices.length) it.prices = live;   // 제품 가격도 기준 가격도 없는 용량은 뺌
     }
+  }
+  // 12/29: 용량이 적힌 램은 '적힌 용량 + 그 제품에 실제 가격이 있는 용량'만 (다른 제품에만 있는 용량이 뜨거나, 품절된 용량이 사라지지 않게). 빈칸이면 예전 방식
+  function ramCapPass(items) {
+    for (const it of items) if (it.ramCaps && it.ramCaps.length) it.prices = it.prices.filter(p => p.price != null || it.ramCaps.includes(p.opt)).sort((a, b) => (parseInt(a.opt) || 0) - (parseInt(b.opt) || 0));
   }
   function blackRamPass(items) {
     const black = items.filter(isBlackRam);
@@ -1443,7 +1454,8 @@ const PCC = (() => {
     count = count || 1;
     if (!isPkg(it)) return { cap, count };
     const gb = c => { const m = String(c || '').match(/(\d+)\s*GB/i); return m ? Number(m[1]) : 0; };
-    const opts = new Set(it.prices.map(p => gb(p.opt)).filter(Boolean));
+    const on = it.prices.filter(p => p.price != null || p.sameSpec != null);   // 살 수 있는 용량을 먼저 보고, 하나도 없으면 적힌 용량으로
+    const opts = new Set((on.length ? on : it.prices).map(p => gb(p.opt)).filter(Boolean));
     const g = gb(cap);
     if (!g) return { cap, count: 1 };
     // 원문이 낱개 용량×개수면 전체 용량으로 (16GB×2 → 32GB, 16GB×4 → 64GB)
@@ -4534,7 +4546,7 @@ const PCC = (() => {
       if (blk) return blk.opt;
     }
     const priced = ps.filter(p => p.price !== null);
-    return (priced.length ? priced.reduce((a, b) => (a.price <= b.price ? a : b)) : ps[0]).opt;
+    return (priced.length ? priced.reduce((a, b) => (a.price <= b.price ? a : b)) : ps.find(p => p.sameSpec != null) || ps[0]).opt;
   }
   // 12/26: 값이 크게 튄 SSD·그래픽카드의 비교 기준 제품 (없으면 null). 가격 자료가 바뀌면 새로 계산
   const altCache = new WeakMap();
@@ -5268,7 +5280,7 @@ const PCC = (() => {
       return { it, cat: it.cat, name: parts.join(' ') + (r.custom != null ? ' (가격 직접 입력)' : ''), price: p, perf: it.perf, rec: it.rec,
         plus: clean(it.plus) && withCTail(it, clean(it.plus).split(',').map(t => ({ t: t.trim() }))).map(x => x.t).join(', '), minus: clean(it.minus), issue: clean(it.issue),   // 12/24: C타입 꼬리말
         ram: it.cat === 'RAM' ? (r.ramMode === 'same' ? '동일스펙 최저가' : '제품 최저가') : '', alt: rowAlt(r),
-        ramFrom: (() => { if (it.cat !== 'RAM' || r.ramMode !== 'same' || r.custom != null) return ''; const q = it.prices.find(x => x.opt === r.opt) || it.prices[0], e = sameFromEl(q, it); return e && q.sameSpec !== q.price ? e.textContent : ''; })() };   // 12/26: 램 동일스펙 최저가의 기준 제품
+        ramFrom: (() => { if (it.cat !== 'RAM' || r.ramMode !== 'same' || r.custom != null) return ''; const q = r.opt ? it.prices.find(x => x.opt === r.opt) : it.prices[0], e = sameFromEl(q, it); return e && q.sameSpec !== q.price ? e.textContent : ''; })() };   // 12/26: 램 동일스펙 최저가의 기준 제품
     }).filter(Boolean);
     const parts = rows.reduce((s, r) => s + (r.price || 0), 0);
     const asm = asmCalc(build);
@@ -7933,7 +7945,7 @@ const PCC = (() => {
       ms.addEventListener('change', () => { row.ramMode = ms.value; saveBuild(); render(); });
       sub.append(cs, ms);
       if (pk) below.push(pkgNote());
-      const po = it.prices.find(x => x.opt === row.opt) || it.prices[0];
+      const po = row.opt ? it.prices.find(x => x.opt === row.opt) : it.prices[0];
       if (row.ramMode === 'same' && row.custom == null) { const n = sameFromEl(po, it); if (n) below.push(el('div', { class: 'sfline' }, n)); }
     }
     const ra = rowAlt(row);
@@ -8463,11 +8475,12 @@ const PCC = (() => {
     else d.append(el('div', { class: 'sec' }, '다나와 최저가 ', dnA('다나와에서 보기')));
     if (onePrice) {}
     else if (!it.prices.length) d.append(soldMsg = el('div', { class: 'msg', text: '현재 판매 가격 정보가 없습니다.' }));
+    else if (it.cat === 'RAM' && it.prices.every(p => p.price == null && p.sameSpec == null)) d.append(soldMsg = el('div', { class: 'msg', text: '현재 판매 가격 정보가 없습니다.' }), el('div', { class: 'hint py6', text: '나온 용량: ' + it.prices.map(p => p.opt).join(', ') }));
     else if (it.cat === 'RAM') {
       const t = el('table', { class: 'prices' }, el('tr', {}, el('th', { text: '용량' }), el('th', { class: 'num', text: '제품 최저가' }), el('th', { class: 'num', text: '동일스펙 최저가' })));
       const want = capFilter();
       it.prices.forEach(p => {
-        const pc = el('td', { class: 'num', text: won(p.price) });
+        const pc = p.price == null ? el('td', { class: 'num' }, el('span', { class: 'hint', text: '판매 정보 없음' })) : el('td', { class: 'num', text: won(p.price) });
         const sc = el('td', { class: 'num', text: won(p.sameSpec) });
         const n = sameFromEl(p); if (n) sc.append(el('div', {}, n));
         // 용량 칸: 패키지는 구성(16GB×2), 용량별 M다이·이슈, 그 용량 다나와 검색 링크
