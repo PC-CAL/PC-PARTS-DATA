@@ -129,6 +129,13 @@ jobs:
           SKIP_PROBE: '1'
         run: python crawler/crawl_actions.py
 
+      # 12/28: 다나와 분류가 잘못돼 목록에 안 나오는 시트 상품은 상품 페이지에서 가격을 읽어 덧붙임 (리안리 360Fanless)
+      - name: 목록에 없는 상품 가격
+        if: always() && steps.crawl.outputs.blocked != '1'
+        timeout-minutes: 30
+        continue-on-error: true
+        run: python crawler/direct_prices.py || echo "목록에 없는 상품 읽기 실패 (다른 가격에는 영향 없음)"
+
       # 12/26: 용량당 가격이 비정상으로 싼 램·SSD 줄은 기록·시트에 들어가기 전에 뺌 (타무즈 S5 32GB 222,880원)
       - name: 이상 가격 제외 (RAM·SSD)
         if: always() && steps.crawl.outputs.blocked != '1'
@@ -160,6 +167,7 @@ jobs:
           [ -f images.json ] && git add images.json
           [ -f history/hold_vga.json ] && git add history/hold_vga.json
           [ -f history/ghost_sellers.json ] && git add history/ghost_sellers.json
+          [ -f history/direct_prices.json ] && git add history/direct_prices.json
           if git diff --cached --quiet; then echo "바뀐 기록 없음"; exit 0; fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
