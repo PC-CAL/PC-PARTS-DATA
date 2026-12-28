@@ -23,6 +23,7 @@ import ghost_sellers as g
 
 STATE = g.BASE.parent / "history" / "direct_prices.json"
 DAYS, LIMIT = 4, int(os.environ.get("DIRECT_LIMIT") or 60)
+FIRST = ("92888903", "126323622", "49536776", "6274815")   # 12/28에 열어 보고 판매처가 있던 것: 처음에 먼저 봄
 FILES = {"CPU": "CPU", "메인보드": "Mainboard", "RAM": "RAM", "그래픽카드": "VGA", "SSD": "SSD", "파워서플라이": "PSU", "케이스": "Case", "시스템팬": "Fan"}
 KEYS = ("Name", "Capacity", "Option", "Kit")
 JS = r"""
@@ -111,7 +112,7 @@ def main():
     tg = {c: v for c, v in sheet_codes().items() if v[0] in files and c not in listed}
     age = lambda c: now - datetime.strptime(state[c]["t"], "%Y-%m-%d %H:%M")
     todo = [c for c in tg if c not in state or state[c]["rows"] or age(c) > timedelta(days=DAYS)]
-    todo.sort(key=lambda c: (1, -int(c)) if c not in state else (0, 0) if state[c]["rows"] else (2, -age(c).total_seconds()))
+    todo.sort(key=lambda c: (1, -int(c) if c not in FIRST else -10**10) if c not in state else (0, 0) if state[c]["rows"] else (2, -age(c).total_seconds()))
     log(f"{len(tg)}개 중 이번에 열어 볼 것 {min(len(todo), LIMIT)}/{len(todo)}개")
 
     import crawl_actions

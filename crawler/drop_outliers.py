@@ -6,6 +6,8 @@
 - 기준: 용량(GB)당 가격이 같은 종류 중앙값보다 아래 비율 미만
     RAM  DDR4·DDR5만, 종류 = 세대 + 노트북용 + ECC : 50%
     SSD  종류 = NVMe / 그 외                        : 30%  (정상 저가 제품이 34%까지 있음)
+- 12/28 추가: 같은 제품에서 작은 용량이 더 큰 용량의 SWAP배 이상 비싸면 뺌
+    (WD Blue SA510 2TB 2,032,200원 / 4TB 985,990원 → 눌러 보니 4TB 상품. 판매처가 옵션을 잘못 올린 것)
 - 중고·해외구매·리퍼는 중앙값 계산에도 넣지 않고 지우지도 않음. 종류별 제품이 20개 미만이면 판단하지 않음
 - 지운 줄의 제품은 그 회차에 '가격 없음'이 됨. 가격이 정상으로 돌아오면 다음 회차에 저절로 다시 들어옴
 """
@@ -19,6 +21,7 @@ DATA = Path(__file__).resolve().parent / "crawl_data"
 SUMMARY = Path(__file__).resolve().parent / "crawl_summary.txt"
 LIMIT = {"RAM": 0.5, "SSD": 0.3}
 MIN_COUNT = 20
+SWAP = 1.5
 
 
 def cap_gb(t):
@@ -53,22 +56,43 @@ def find(cat, rows):
     return out
 
 
+def swapped(cat, rows):
+    """[(줄 번호, 줄, 더 큰 용량 최저가 대비 배수)]"""
+    groups, out = {}, []
+    for i, r in enumerate(rows):
+        price, c = int(re.sub(r"\D", "", r.get("Price") or "") or 0), cap_gb(r.get("Capacity"))
+        if price and c and kind(cat, r) and "벌크" not in r["Name"]:   # 벌크는 용량마다 판매처가 달라 원래 값이 들쭉날쭉함
+            groups.setdefault((r["Name"], r.get("Option"), re.sub(r"\d", "", r.get("Kit") or "")), []).append((i, r, c, price))
+    for v in groups.values():
+        for i, r, c, price in v:
+            big = min((q for _, _, d, q in v if d > c), default=0)
+            if big and price >= big * SWAP:
+                out.append((i, r, price / big))
+    return out
+
+
 def clean(cat, path):
     raw = path.read_bytes().decode("utf-8")
     lines = raw.splitlines(keepends=True)
     head = next(csv.reader([lines[0].lstrip("\ufeff")]))
     rows = [dict(zip(head, next(csv.reader([x]), []))) for x in lines[1:]]
-    bad = find(cat, rows)
-    if not bad:
+    bad, swap = find(cat, rows), swapped(cat, rows)
+    cheap = {i for i, _, _ in bad}   # 큰 용량 쪽이 비정상으로 싸서 걸린 것이면 작은 용량은 그대로 둠
+    ok = [r for i, r in enumerate(rows) if i not in cheap]
+    names = {id(r) for _, r, _ in swapped(cat, ok)}
+    swap = [x for x in swap if id(x[1]) in names]
+    if not bad and not swap:
         return 0
-    if len(bad) > max(10, len(rows) * 0.02):   # 한꺼번에 너무 많이 걸리면 기준이나 자료가 이상한 것 → 손대지 않음
-        print(f"[이상 가격] {cat}: {len(bad)}개나 걸려 이번에는 지우지 않음")
+    if len(bad) + len(swap) > max(10, len(rows) * 0.02):   # 한꺼번에 너무 많이 걸리면 기준이나 자료가 이상한 것 → 손대지 않음
+        print(f"[이상 가격] {cat}: {len(bad) + len(swap)}개나 걸려 이번에는 지우지 않음")
         return 0
     for _, r, u in bad:
         print(f"[이상 가격] {cat} 제외: {r['Name']} {r.get('Capacity', '')} {r['Price']}원 (중앙값의 {u * 100:.0f}%)")
-    drop = {i for i, _, _ in bad}
+    for _, r, u in swap:
+        print(f"[이상 가격] {cat} 제외: {r['Name']} {r.get('Capacity', '')} {r['Price']}원 (더 큰 용량의 {u:.1f}배)")
+    drop = {i for i, _, _ in bad + swap}
     path.write_bytes((lines[0] + "".join(x for i, x in enumerate(lines[1:]) if i not in drop)).encode("utf-8"))
-    return len(bad)
+    return len(bad) + len(swap)
 
 
 def main():
