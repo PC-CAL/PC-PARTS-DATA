@@ -2049,7 +2049,7 @@ const PCC = (() => {
       const m2 = cntOf(s => /M\.2|NVMe/i.test(s.name)), sata = cntOf(s => !/M\.2|NVMe/i.test(s.name));
       const m2Slots = m2Slots_(spec(mb, 'M.2')).length;
       const sataPorts = Number(spec(mb, 'SATA')) || 0;
-      if (m2 && m2Slots) m2 <= m2Slots ? add('ok', `M.2 SSD ${m2}개 장착 가능 (슬롯 ${m2Slots}개)`) : add('bad', 'M.2 슬롯 부족', `M.2 SSD ${m2}개, 메인보드 슬롯 ${m2Slots}개`);
+      if (m2 && m2Slots) m2 <= m2Slots ? add('ok', `M.2 SSD ${m2}개 장착 가능 (슬롯 ${m2Slots}개)`) : add('bad', 'M.2 슬롯 부족', `M.2 SSD ${m2}개, 메인보드 슬롯 ${m2Slots}개. 나머지 ${m2 - m2Slots}개는 PCIe M.2 확장 카드가 따로 있어야 장착할 수 있습니다.`);
       if (sata && sataPorts && sata > sataPorts) add('bad', 'SATA 포트 부족', `SATA SSD ${sata}개, 메인보드 ${sataPorts}개`);
       // M.2 방열판: 방열판 없는 NVMe SSD가 메인보드 기본 방열판 수보다 많으면 사제 방열판 권장
       const raw = spec(mb, 'M.2 방열판 여부');
