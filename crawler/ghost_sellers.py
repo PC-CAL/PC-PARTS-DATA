@@ -116,13 +116,17 @@ def main():
     state = json.loads(STATE.read_text(encoding="utf-8")) if STATE.exists() else {}
     tg = targets(files, now, state)
     age = lambda c: now - datetime.strptime(state[c]["t"], "%Y-%m-%d %H:%M")
-    fresh = lambda c: c in state and state[c]["p"] == tg[c]["p"] and state[c]["malls"] == tg[c]["malls"] and age(c) < timedelta(days=DAYS)
+    has = lambda c: any(g in x for g in GHOST for x in state[c]["s"])
+    # 문제의 판매처가 끼어 있던 상품은 가격만 바뀌어도 다시 봄. 없던 상품은 판매처 수가 바뀔 때만
+    fresh = lambda c: (c in state and state[c]["malls"] == tg[c]["malls"] and age(c) < timedelta(days=DAYS)
+                       and (state[c]["p"] == tg[c]["p"] or not has(c)))
     todo = [c for c in tg if not fresh(c)]
     # 먼저 볼 순서: 전에 뺐는데 가격·판매처 수가 바뀐 것 → 처음 보는 것(판매처 적은 순) → 오래된 것
     todo.sort(key=lambda c: (0, 0) if c in state and state[c].get("use") is not None else (1, tg[c]["malls"]) if c not in state else (2, state[c]["t"]))
     print(f"[판매처 확인] 시트 상품 중 판매처 {MALLS}곳 이하 {len(tg)}개, 이번에 열어 볼 것 {min(len(todo), LIMIT)}/{len(todo)}개", flush=True)
 
-    fails = 0
+    fails, empty, read = 0, [], 0
+    stamp = now.strftime("%Y-%m-%d %H:%M")
     if todo:
         import crawl_actions
         import danawa_crawler_core as core
@@ -146,14 +150,22 @@ def main():
                     print(f"[판매처 확인] {c} 열기 오류 {type(e).__name__}")
                 ss = sellers(r["rows"]) if r else []
                 if not ss or len(ss) != len(r["rows"]):   # 판매처를 하나라도 못 읽으면 판단하지 않음
-                    fails += not ss
+                    if r and "다나와 가격비교" in r["title"]:   # 페이지는 열렸는데 판매처 줄이 없음 (가격은 그대로)
+                        empty.append(c); fails = 0
+                    else:
+                        fails += 1
                     print(f"[판매처 확인] 읽지 못함: {tg[c]['n']} ({len(ss)}/{len(r['rows']) if r else 0}줄)")
                     continue
-                fails = 0
-                state[c] = {"n": tg[c]["n"], "t": now.strftime("%Y-%m-%d %H:%M"), "p": tg[c]["p"], "malls": tg[c]["malls"],
+                fails, read = 0, read + 1
+                state[c] = {"n": tg[c]["n"], "t": stamp, "p": tg[c]["p"], "malls": tg[c]["malls"],
                             "use": verdict(ss, tg[c]["p"]), "s": sorted({x[0] for x in ss})[:8]}
         finally:
             browser.quit()
+        if len(empty) * 2 > read:
+            print(f"[판매처 확인] 판매처가 안 읽힌 페이지가 많음 ({len(empty)}개, 읽은 것 {read}개) → 다나와 화면이 바뀌었는지 확인 필요")
+        else:   # 몇 개뿐이면 매번 다시 열지 않게 '그대로'로 적어 둠
+            for c in empty:
+                state[c] = {"n": tg[c]["n"], "t": stamp, "p": tg[c]["p"], "malls": tg[c]["malls"], "use": None, "s": []}
 
     gone = swap = 0
     for c, t in tg.items():

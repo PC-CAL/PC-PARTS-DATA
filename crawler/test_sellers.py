@@ -1,18 +1,22 @@
 # -*- coding: utf-8 -*-
-"""시험 11: 상품 페이지의 옵션(색상·용량) 표 구조 (저장 없음)"""
-import json, re, time
-import danawa_crawler_core as core
-import crawl_actions as ca
-ca.patch_core(core); b = core.DanawaCrawler.CreateBrowser(None)
-J = r"""const out=[];const w=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);const seen=new Set();
-while(w.nextNode()){const t=w.currentNode;if(!/몰\s*$/.test(t.textContent)&&!/^\s*몰/.test(t.textContent))continue;let e=t.parentElement;for(let i=0;i<8&&e;i++,e=e.parentElement){if(e.tagName==='LI'||/pcode=/.test(e.getAttribute('href')||'')){break}}if(!e||seen.has(e))continue;seen.add(e);
-let p=e.parentElement;out.push({tag:e.tagName,tid:e.getAttribute('data-testid'),ptid:(e.closest('[data-testid]')||{getAttribute(){}}).getAttribute('data-testid'),gp:p&&p.parentElement&&p.parentElement.getAttribute('data-testid'),text:e.innerText.replace(/\s+/g,' ').slice(0,90),html:e.outerHTML.replace(/class="[^"]*"/g,'').replace(/<svg.*?<\/svg>/gs,'').slice(0,650)});if(out.length>6)break}
-return {t:document.title,o:out,ids:[...new Set([...document.querySelectorAll('[data-testid]')].map(x=>x.getAttribute('data-testid')))]}"""
-try:
-    for c in ("122930582", "122930541", "92888903", "49536776", "6274815"):
-        b.get("https://prod.danawa.com/info/?pcode=" + c); time.sleep(6)
-        r = b.execute_script(J); print("옵션", c, r["t"], flush=True)
-        for x in r["o"][:5]: print("옵션  ", json.dumps(x, ensure_ascii=False), flush=True)
-        if c == "122930582": print("옵션 표시", r["ids"], flush=True)
-finally:
-    b.quit()
+"""시험 12: 상품 페이지 직접 읽기 — 목록 줄과 비교 (저장소에 저장 없음)"""
+import json, re, shutil, sys
+import direct_prices as d
+pick = json.load(open(d.g.BASE / "test_pick.json", encoding="utf-8"))["pick"]
+(d.g.DATA / "codes").mkdir(parents=True, exist_ok=True)
+sheet = d.sheet_codes()
+for p in d.g.BASE.glob("t_*.csv"):
+    q = d.g.DATA / p.name[2:]; shutil.copy(p, q); f = d.g.File(q)
+    gone = {v[0] for v in pick.values() if v}
+    f.rows = [r for r in f.rows if r[0] not in gone]; f.save()
+    (d.g.DATA / "codes" / (q.stem + ".json")).write_text(json.dumps([{"Name": "", "Code": c, "Pcode": c} for c in sheet if c not in pick]), encoding="utf-8")
+before = {p.stem: len(d.g.File(p).rows) for p in d.g.DATA.glob("*.csv")}
+sys.argv = ["x"]; d.main()
+st = json.loads(d.STATE.read_text(encoding="utf-8"))
+for c, v in pick.items():
+    got = sorted([tuple(r[k] for k in (*d.KEYS, "Price")) for r in st.get(c, {}).get("rows", [])])
+    if not v: print("비교", c, "새로", json.dumps(st.get(c), ensure_ascii=False)[:600]); continue
+    want = sorted([tuple(r.get(k) or "" for k in (*d.KEYS, "Price")) for r in v[1]])
+    print("비교", c, "이름·옵션 같음" if [x[:4] for x in got] == [x[:4] for x in want] else "이름·옵션 다름", "가격 같음" if got == want else "가격 다름", "" if got == want else json.dumps([got, want], ensure_ascii=False)[:900])
+for p in sorted(d.g.DATA.glob("*.csv")):
+    f = d.g.File(p); print("비교 파일", p.stem, before[p.stem], len(f.rows), "칸 수 이상" if any(len(r) != len(f.head) for r in f.rows) else "정상")
