@@ -1,21 +1,21 @@
 # -*- coding: utf-8 -*-
-"""시험 9: 팬리스와 정상 수랭의 분류 표시 비교 (저장 없음)"""
-import json, re, time, csv, io, os
-HERE = os.path.dirname(os.path.abspath(__file__))
-R = list(csv.reader(io.StringIO(json.load(open(os.path.join(HERE, "..", "data.json"), encoding="utf-8"))["tabs"]["CPU쿨러"])))
+"""시험 10: 다나와 쿨러/튜닝 하위 분류 번호 짝 찾기 (저장 없음)"""
+import json, re, time
 import danawa_crawler_core as core
 import crawl_actions as ca
 ca.patch_core(core); b = core.DanawaCrawler.CreateBrowser(None)
-codes = [("팬리스", "122930582")] + [(r[2], re.findall(r"pcode=(\d+)", r[18])[0]) for r in R if "HydroShift" in r[2] and "Fanless" not in r[2] and re.search(r"pcode=\d+", r[18])][:3]
-J = r"""const h=document.documentElement.innerHTML;const L=document.body.innerText.split('\n').map(x=>x.trim()).filter(Boolean);const i=L.findIndex(x=>/^전체 카테고리$/.test(x));
-return {a:[...new Set([...document.querySelectorAll('a[href*="cate="]')].map(a=>a.textContent.trim().slice(0,20)+' '+(a.getAttribute('href').match(/cate=\d+/)||[''])[0]))].slice(0,12),t:L.slice(i,i+8),c:[...new Set(h.match(/(categoryCode|cate[1-4]|displayCategory\w*|cateCode)["'\\=:\s]+\d+/gi)||[])].slice(0,20)}"""
-P = r"""return [...document.querySelectorAll('[data-testid=ProductListView] > [data-testid=ProductListItem]')].map(it=>((it.querySelector('[data-testid=ProductListTitle] a')||{}).textContent||'').trim())"""
+P = r"""const f=[...document.querySelectorAll('[data-testid=ProductListView] > [data-testid=ProductListItem]')].slice(0,40).map(it=>[((it.querySelector('[data-testid=ProductListTitle] a')||{}).textContent||'').trim(),(it.innerHTML.match(/pcode=(\d+)/)||[])[1]]);return f"""
 try:
-    for n, c in codes:
-        b.get("https://prod.danawa.com/info/?pcode=" + c); time.sleep(5)
-        print("분류", n, json.dumps(b.execute_script(J), ensure_ascii=False), flush=True)
     b.get("https://prod.danawa.com/list/?cate=11236855"); time.sleep(8)
-    print("상위", b.title, json.dumps(b.execute_script(P)[:30], ensure_ascii=False), flush=True)
-    print("상위글", (b.execute_script("return document.body.innerText") or "")[:900].replace("\n", " / "), flush=True)
+    h = b.page_source
+    print("짝", sorted(set(re.findall(r'cate=(113\d+)', h)))[:40], flush=True)
+    i = h.find("13668"); print("짝 13668", i, re.sub(r"\s+", " ", h[max(0, i - 400):i + 300]) if i > 0 else "", flush=True)
+    for c in range(11336856, 11336870):
+        try:
+            b.get(f"https://prod.danawa.com/list/?cate={c}"); time.sleep(5)
+            r = b.execute_script(P); hs = b.page_source
+            m = sorted(set(re.findall(r'cate3[=\\":\s]+(\d+)', hs)))
+            print("짝", c, b.title[:50], len(r), m[:6], r[:2], "팬리스있음" if "Fanless" in hs else "", flush=True)
+        except Exception as e: print("짝", c, type(e).__name__, flush=True)
 finally:
     b.quit()
