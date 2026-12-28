@@ -5,17 +5,15 @@ from urllib.robotparser import RobotFileParser
 import danawa_crawler_core as core
 import crawl_actions as ca
 
-CODES = ["92889065", "73884041", "13355441", "103482146", "64377899", "89526308", "122701293", "69471746"]
+CODES = ["73884041", "89526308", "103482146", "69471746", "13050209", "14586383", "99914285", "17004971", "19091453", "14627657", "7831504", "71277848", "18200021", "18442058", "15382499", "67850639", "16384043", "14586413", "17224280", "17896439", "108354608", "70003622", "19974908", "123972011", "124952119", "72303590", "3433023", "14547962", "1699588", "92969423", "95201030", "2342129", "19691519", "75656840"]
+FULL = set(CODES[:4])
 JS = r"""
-const path=e=>{const o=[];for(let n=e,i=0;n&&n!==document.body&&i<6;n=n.parentElement,i++)o.push(n.tagName.toLowerCase()+(n.id?'#'+n.id:'')+(n.className&&n.className.split?'.'+n.className.trim().split(/\s+/).slice(0,2).join('.'):'')+(n.dataset&&n.dataset.testid?'['+n.dataset.testid+']':''));return o.join(' < ')};
-const re=/제플|요테크|컴나무/,hit=[];
-for(const i of document.querySelectorAll('img[alt]'))if(re.test(i.alt))hit.push('IMG '+i.alt+' @ '+path(i));
-const w=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);let t;
-while(t=w.nextNode()){const s=t.textContent.trim();if(s&&s.length<60&&re.test(s)&&!/SCRIPT|STYLE/.test(t.parentElement.tagName))hit.push('TXT '+s+' @ '+path(t.parentElement));}
-const rows=[...document.querySelectorAll('.diff_item, .lowest_list tbody tr, .high_list tbody tr, [data-testid*=Mall], [data-testid*=Seller], [data-testid*=Price] li')].map(r=>{
- const im=[...r.querySelectorAll('img[alt]')].map(x=>x.alt).filter(Boolean).slice(0,2).join('/');
- return ((r.className||r.dataset.testid||r.tagName)+': '+im+' | '+(r.innerText||'').replace(/\s+/g,' ').slice(0,90));});
-return {title:document.title,len:document.body.innerText.length,sold:(document.body.innerText.match(/일시품절|품절|단종/g)||[]).length,hit:hit.slice(0,12),n:rows.length,rows:rows.slice(0,25)};
+const rows=[...document.querySelectorAll('[data-testid=MallItemRow]')].map(r=>{
+ const im=[...r.querySelectorAll('img[alt]')].map(x=>x.alt).filter(Boolean)[0]||'';
+ const tx=(r.innerText||'').trim().split('\\n').map(x=>x.trim()).filter(Boolean);
+ const pr=((r.innerText||'').match(/([\\d,]{4,})\\s*원/)||[])[1]||'';
+ return {mall:im||tx[0]||'',price:pr,href:[...new Set([...r.querySelectorAll('a[href]')].map(a=>a.getAttribute('href')))].slice(0,3)};});
+return {title:document.title,rows};
 """
 
 def main():
@@ -31,18 +29,20 @@ def main():
         if "user-agent" in txt.lower() and not rp.can_fetch("*", "https://prod.danawa.com/info/?pcode=" + CODES[0]):
             print("상품 페이지 수집을 막아 둠 → 끝"); return 0
         for c in CODES:
-            time.sleep(random.uniform(4, 7))
+            time.sleep(random.uniform(3, 6))
             try:
                 b.get("https://prod.danawa.com/info/?pcode=" + c)
             except Exception as e:
                 print(c, "열기 오류", type(e).__name__)
             time.sleep(4)
             r = b.execute_script(JS)
-            print(f"\n=== {c} {r['title'][:70]} | 글자 {r['len']} | 품절 표시 {r['sold']} | 행 {r['n']}")
+            m = {}
+            for x in r["rows"]: m.setdefault(x["mall"], x["price"])
+            print(f"=== {c} {r['title'][:60]} | {len(r['rows'])}줄 | " + " / ".join(f"{k} {v}" for k, v in list(m.items())[:14]))
             if "Access Denied" in r["title"]:
                 print("차단 → 끝"); return 0
-            for x in r["hit"]: print("  찾음:", x)
-            for x in r["rows"]: print("  행:", x)
+            if c in FULL:
+                for x in r["rows"]: print("  링크:", x["mall"], x["price"], x["href"])
     finally:
         b.quit()
 
