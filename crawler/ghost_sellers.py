@@ -26,6 +26,11 @@ DATA, STATE, SHEET = BASE / "crawl_data", BASE.parent / "history" / "ghost_selle
 SUMMARY = BASE / "crawl_summary.txt"
 # 다나와에 나오는 이름 (제이씨현시스템 = 제플몰, 제이에치존 = 컴나무)
 GHOST = ("제이씨현시스템", "요테크", "제이에치존", "신제이컴", "메이드시스템")
+# 제플몰에서만 팔아도 가격을 남기는 경우 (12/28 사용자가 6종을 눌러 확인: 4종 품절, 2종 판매중)
+#   1) 갓 등록된 상품: 다나와 상품 번호는 등록 순서대로 커짐(한 달에 약 130만) → 이번 목록의 가장 큰 번호에서 NEW 이내(약 3주)
+#   2) 판매중으로 확인된 상품: 이름 앞부분과 언제까지 믿을지. 날짜가 지나면 다시 품절로 봄
+NEW = 900_000
+KEEP = {"COUGAR UNIFACE MINI RGB": "2027-01-31"}
 MALLS, DAYS, LIMIT = 12, 7, int(os.environ.get("GHOST_LIMIT") or 150)
 TABS = ("CPU", "메인보드", "RAM", "그래픽카드", "SSD", "파워서플라이", "케이스", "CPU쿨러", "시스템팬")
 JS = r"""
@@ -55,6 +60,15 @@ def lowest(ss):
     """다나와 목록과 같은 최저가: 카드로 살 수 있는 가격 중 최저, 없으면 현금 가격 중 최저"""
     card = [p for _, p, cash in ss if not cash]
     return min(card or [p for _, p, _ in ss], default=0)
+
+
+def keep(code, name, ss, newest, now):
+    """품절 판매처뿐이지만 가격을 남길 상품이면 이유"""
+    if any(name.startswith(k) and now.strftime("%Y-%m-%d") <= d for k, d in KEEP.items()):
+        return "판매중으로 확인된 상품"
+    if any("제이씨현시스템" in x[0] for x in ss) and int(code) >= newest - NEW:
+        return "갓 등록된 상품"
+    return ""
 
 
 def verdict(ss, listed):
@@ -125,6 +139,8 @@ def main():
     todo.sort(key=lambda c: (0, 0) if c in state and state[c].get("use") is not None else (1, tg[c]["malls"]) if c not in state else (2, state[c]["t"]))
     print(f"[판매처 확인] 시트 상품 중 판매처 {MALLS}곳 이하 {len(tg)}개, 이번에 열어 볼 것 {min(len(todo), LIMIT)}/{len(todo)}개", flush=True)
 
+    newest = max((int(c[k]) for f in files if (DATA / "codes" / f"{f.path.stem}.json").exists()
+                  for c in json.loads((DATA / "codes" / f"{f.path.stem}.json").read_text(encoding="utf-8")) for k in ("Code", "Pcode") if str(c.get(k) or "").isdigit()), default=0)
     fails, empty, read = 0, [], 0
     stamp = now.strftime("%Y-%m-%d %H:%M")
     if todo:
@@ -159,6 +175,10 @@ def main():
                 fails, read = 0, read + 1
                 state[c] = {"n": tg[c]["n"], "t": stamp, "p": tg[c]["p"], "malls": tg[c]["malls"],
                             "use": verdict(ss, tg[c]["p"]), "s": sorted({x[0] for x in ss})[:8]}
+                why = keep(c, tg[c]["n"], ss, newest, now) if state[c]["use"] == 0 else ""
+                if why:
+                    state[c]["use"] = None
+                    print(f"[판매처 확인] 가격 남김({why}): {tg[c]['n']} {tg[c]['p']:,}원")
         finally:
             browser.quit()
         if len(empty) * 2 > read:
