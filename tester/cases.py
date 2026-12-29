@@ -3,6 +3,7 @@ import json, re
 from lib import SITE
 
 CASES = {}
+SINCE = {}   # 정식에 아직 없는 기능의 견적: {'A14': '1.8.0.1'} — 그보다 낮은 버전에서는 건너뜀
 def case(n):
     def deco(f): CASES[n] = f; return f
     return deco

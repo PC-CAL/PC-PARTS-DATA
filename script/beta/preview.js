@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기 (베타)
 // @namespace    https://github.com/PC-CAL/PC-PARTS-DATA/beta
-// @version      1.7.2.4
+// @version      1.8.0.0
 // @updateURL    https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @downloadURL  https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
@@ -3483,6 +3483,11 @@ const PCC = (() => {
   const NOTES_SHEET_URL = 'https://docs.google.com/spreadsheets/d/' + PCC.SHEET_ID + '/htmlview?gid=1908038046';   // 보기 전용 (편집 권한 요청 버튼 안 뜸)
   // 스크립트 패치노트: 1.0 배포부터 기록 (판올림할 때 맨 위에 ['버전', '추가|수정|삭제', '내용'] 추가)
   const SCRIPT_NOTES = [
+    ['1.8.0', '추가', "설정의 '성능 점수 계산'에 '게임 성능 비중' 추가. 그래픽카드와 CPU에 비중을 크게 두고 계산하며, 켜면 위쪽 이름이 '전투력 계산기'로 바뀜. 기본은 지금처럼 '부품 평균'"],
+    ['1.8.0', '추가', "램 용량을 구성별로 구분. 같은 64GB라도 32GB×2와 16GB×4를 따로 고를 수 있고, 4개 구성은 메인보드 슬롯 수와 맞는지도 검사"],
+    ['1.8.0', '변경', "램 용량 목록에 실제로 나온 용량만 표시. 품절된 용량도 '판매 정보 없음'으로 목록에 남음"],
+    ['1.8.0', '변경', "시스템팬은 평균 성능·추천 점수에 넣지 않음. 팬을 더하거나 빼도 점수가 그대로"],
+    ['1.8.0', '수정', "제품 이름을 줄여 적으면 못 찾거나 비슷한 다른 제품으로 잡히던 문제. '지포스', 'D7', 용량, '80PLUS', 'BTF' 등을 빼고 적어도 찾음"],
     ['1.7.2', '변경', "서로 다르거나 같은 그래픽카드를 2장 이상 담으면 권장 파워를 '전력을 가장 많이 쓰는 카드의 제조사 권장 파워 + 나머지 카드 소비 전력 + 여유 20%'로 계산. 소비 전력이나 제조사 권장 파워를 모르는 카드가 있으면 예전 방식 그대로"],
     ['1.7.2', '변경', "SSD가 여러 종류일 때 '주 SSD로' 버튼 대신 [주|보조] 두 칸으로 선택. 바꿔도 옆 칸과 줄 높이가 움직이지 않음"],
     ['1.7.1', '변경', "같은 SSD 개수를 4개까지만 고를 수 있던 제한을 없앰. 메인보드 M.2 슬롯보다 많으면 PCIe M.2 확장 카드가 필요하다고 안내"],

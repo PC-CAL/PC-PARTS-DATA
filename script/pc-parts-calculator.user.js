@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기
 // @namespace    https://docs.google.com/spreadsheets/d/1BzS5KSx11k-oaLxc37x33lahjWviZfCqObnbBw54D0I
-// @version      1.7.2
+// @version      1.8.0
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
 // @license      MIT
 // @match        *://*/*
@@ -285,7 +285,9 @@ const PCC = (() => {
         issue: col('이슈'), plus: header.findIndex(x => x.startsWith('가점')),
         minus: header.findIndex(x => x.startsWith('감점')), warranty: col('보증 기간'), priceOpts: col('가격 옵션')
       };
-      const special = new Set([nameCol, nameCol + 1, ...hidden, ...Object.values(cols)].filter(i => i >= 0));
+      // 12/29: 램 '용량' 칸 (1행은 비어 있고 2행에만 이름이 있음) — 팔린 적 있는 용량을 직접 적은 것
+      const capCol = part.cat === 'RAM' ? (rows[1] || []).findIndex(x => /^용량/.test(norm(x))) : -1;
+      const special = new Set([nameCol, nameCol + 1, capCol, ...hidden, ...Object.values(cols)].filter(i => i >= 0));
       const specCols = header.map((h, i) => i).filter(i => header[i] && !special.has(i));
       const carry = [];   // 제품명 왼쪽 열(소켓·칩셋·분류 등)은 그룹 첫 행에만 있어서 위 값을 이어받음
       for (const r of rows.slice(2)) {
@@ -332,6 +334,19 @@ const PCC = (() => {
           if (!it.prices.length) it.prices = [{ opt: '', price: null }];
         } else it.prices = priceFor(it, price, rules, strip);
         if (part.cat === 'RAM') it.kits = kits[strip('RAM', name)] || null;
+        if (capCol >= 0) {
+          // '96GB' = 보통 구성, '96GB(24Gx4)' = 4개 구성처럼 따로 적은 것. 같은 용량이 둘 다 있을 때만 선택지 이름을 나눔(저장한 견적·가격 기록의 이름이 바뀌지 않게)
+          const L = [...get(capCol).matchAll(/(\d+)\s*GB(?:\s*\(\s*(\d+)\s*G[a-z]*\s*[x×*]\s*(\d+)\s*\))?/gi)].map(m => ({ c: m[1] + 'GB', k: m[2] ? m[2] + 'G*' + m[3] : '' }));
+          it.ramCaps = [];
+          for (const { c, k } of L) {
+            const o = k && L.some(x => x.c === c && !x.k) ? `${c}(${k.replace('*', 'x')})` : c;
+            if (it.ramCaps.includes(o)) continue;
+            it.ramCaps.push(o);
+            if (o !== c && it.kits && it.kits[c] === k) { const p = it.prices.find(x => x.opt === c); if (p) p.opt = o; it.kits = { ...it.kits }; delete it.kits[c]; }   // 지금 가격이 4개 구성의 것이면 그쪽으로
+            if (k && !(it.kits && it.kits[o])) it.kits = { ...(it.kits || {}), [o]: k };
+          }
+          for (const c of it.ramCaps) if (!it.prices.some(p => p.opt === c)) it.prices.push({ opt: c, price: null });
+        }
         it.search = atxJoin((it.alias + ' ' + it.name).toLowerCase());
         it.search += ' ' + toEnglish(it.name.toLowerCase());   // 라이젠7 → ryzen7 처럼 영문 표기로도 찾기
         it.nameToks = atxJoin(it.name.toLowerCase()).replace(/[()\[\]]/g, ' ').split(/\s+/).filter(t => t.length > 1 && t !== '패키지');   // 패키지는 판매 페이지에 잘 안 적혀서 일치율에서 뺌
@@ -340,6 +355,7 @@ const PCC = (() => {
     }
     blackRamPass(items);
     ramFromPass(items);
+    ramCapPass(items);
     markBrandReq(items);   // 1.1.30: 제조사 필수 확인 표시
     deriveAll(items);   // 스펙 통합: 검색용 항목 추가
     if (rules.fanLay) for (const it of items) if (it.cat === '케이스') { const o = rules.fanLay[it.name]; it.fanLay = { own: !!o, pos: o || {}, glass: !!(rules.topGlass && rules.topGlass.has(it.name)) }; }   // 권장 팬 배열: 일반 규칙 + 시트에 적은 케이스별 방향
@@ -420,17 +436,22 @@ const PCC = (() => {
   function ramFromPass(items) {
     const ddrOf = it => (it.name.match(/DDR\d-\d+/) || [])[0] || (/DDR\d/.test(it.name) && /PC\d-\d+/.test(it.name) ? it.name.match(/DDR\d/)[0] + '-' + it.name.match(/PC\d-(\d+)/)[1] : '');
     const keyOf = it => { const d = ddrOf(it), c = (it.name.match(/CL(\d+)/) || [])[1] || ''; return d && c ? `${d}|${c}|${/CUDIMM/i.test(it.name)}|${isPkg(it)}` : ''; };
+    const capKit = (it, o) => String(o).replace(/\(.*/, '') + '|' + sticksFor(it, o);
     const rams = items.filter(x => x.cat === 'RAM'), best = new Map();
-    for (const it of rams) { const k = keyOf(it); if (k) for (const p of it.prices) if (p.price != null) { const q = k + '|' + p.opt, b = best.get(q); if (!b || p.price < b.price) best.set(q, { price: p.price, l: [it] }); else if (p.price === b.price) b.l.push(it); } }
+    for (const it of rams) { const k = keyOf(it); if (k) for (const p of it.prices) if (p.price != null) { const q = k + '|' + capKit(it, p.opt), b = best.get(q); if (!b || p.price < b.price) best.set(q, { price: p.price, l: [it] }); else if (p.price === b.price) b.l.push(it); } }
     for (const it of rams) {
       if (it.ramGroup && it.ramGroup.spec) continue;   // 방열판 없는 램은 위에서 다이·AS까지 보고 따로 계산함
       const k = keyOf(it);
       for (const p of it.prices) {
-        delete p.sameSpec; const b = k && best.get(k + '|' + p.opt); if (!b) continue;
+        delete p.sameSpec; const b = k && best.get(k + '|' + capKit(it, p.opt)); if (!b) continue;
         const f = b.l.includes(it) ? it : b.l[0]; p.sameSpec = b.price; p.sameFrom = { name: f.name, link: f.link, more: b.l.length - 1 };
       }
-      const live = it.prices.filter(p => p.price != null || p.sameSpec != null); if (live.length < it.prices.length) it.prices = live;   // 제품 가격도 기준 가격도 없는 용량은 뺌
+      const live = it.prices.filter(p => p.price != null || p.sameSpec != null || (it.ramCaps && it.ramCaps.includes(p.opt))); if (live.length < it.prices.length) it.prices = live;   // 제품 가격도 기준 가격도 없는 용량은 뺌
     }
+  }
+  // 12/29: 용량이 적힌 램은 '적힌 용량 + 그 제품에 실제 가격이 있는 용량'만 (다른 제품에만 있는 용량이 뜨거나, 품절된 용량이 사라지지 않게). 빈칸이면 예전 방식
+  function ramCapPass(items) {
+    for (const it of items) if (it.ramCaps && it.ramCaps.length) it.prices = it.prices.filter(p => p.price != null || it.ramCaps.includes(p.opt)).sort((a, b) => (parseInt(a.opt) || 0) - (parseInt(b.opt) || 0) || a.opt.length - b.opt.length);
   }
   function blackRamPass(items) {
     const black = items.filter(isBlackRam);
@@ -620,7 +641,8 @@ const PCC = (() => {
       .replace(VENDORS, ' ')
       .replace(/(미들|미니|빅|풀)\s?타워/g, ' ')                                 // 케이스 크기 표기                                                   // 유통사명(피씨디렉트 등)
       .replace(/\(?(화이트|블랙|white|black|흰색|검정)\)?/gi, ' ');      // 색상은 따로 읽음
-    return { line: rawLine, text: norm(text), cat, cap, count, color, hinted, fanN };
+    const totM = kitM && rawLine.match(/(\d+)\s?GB?\s*\(\s*\d+\s?GB?\s?[x×*]\s?\d/i), kitAll = !!totM && Number(totM[1]) === Number(kitM[1]) * Number(kitM[2]);   // '64GB(16Gx4)': 한 세트의 구성을 적은 것
+    return { line: rawLine, text: norm(text), cat, cap, count, color, hinted, fanN, kitAll };
   }
 
   // 두 자리 개수: 제품명에 든 글자(발키리 X12 등)는 개수로 보지 않음
@@ -703,6 +725,51 @@ const PCC = (() => {
   // 원문에 그 제품의 제조사 이름(영문·한글 별명 포함)이 있는지
   // 1.2.1: 한글로 적은 제조사(기가바이트·아수스 등)도 영문 이름으로 바꿔서 확인
   const brandIn = (it, line) => { const l = String(line || '').toLowerCase().replace(/\s+/g, ''), e = (toEnglish(String(line || '').toLowerCase()) || '').replace(/\s+/g, ''); return (it.brandKeys || []).some(b => b && (l.includes(b) || (e && e.includes(b)))); };
+  // 1.7.2.4: 줄여 적은 이름 — 분류마다 흔히 생략하는 말을 양쪽에서 빼고, 남은 단어가 서로 똑같은 제품이 하나뿐이면 그 제품으로 확정
+  //   뺀 말 중 규격(용량·ATX 버전·80PLUS 등급·모듈러·BTF·ARGB)은 따로 기억해 두고, 원문에 적힌 규격이 제품과 다르면 확정하지 않음
+  const SLIM = {
+    '그래픽카드': [[/ (지포스|라데온|geforce|radeon|rtx|gtx|rx)(?= )/g], [/ (gddr\d|g?d[4-7])x?(?= )/g], [/ (\d{1,2})\s?gb?(?= )/g, 'gb']],
+    '메인보드': [[/[ \/](?:ddr4|d4)(?= )/g, 'd4']],
+    'SSD': [[/ (m\.2|nvme|ssd)(?= )/g]],
+    'RAM': [[/ (?:패키지)(?= )/g, 'pkg'], [/ \d{1,3}\s?gb?(\s?[x×*]\s?\d)?(?= )/g], [/ [x×*]\s?\d(?= )/g]],
+    '파워서플라이': [[/ 80\s?plus\s?(스탠다드|스탠더드|화이트|브론즈|실버|골드|플래티넘|티타늄|standard|white|bronze|silver|gold|platinum|titanium)?(?= )/g, 'grade'], [/ atx\s?(\d\.\d)(?= )/g, 'atx'], [/ ((?:풀|세미)?\s?모듈러)(?= )/g, 'mod']],
+    '케이스': [[/ (강화유리)(?= )/g], [/ (?:btf)(?= )/g, 'btf']],
+    'CPU쿨러': [[/ (?:a-?)?rgb(?= )/g, 'argb']]
+  };
+  const GRADE_KO = { standard: '스탠다드', '스탠더드': '스탠다드', white: '스탠다드', '화이트': '스탠다드', bronze: '브론즈', silver: '실버', gold: '골드', platinum: '플래티넘', titanium: '티타늄' };
+  function slimWords(cat, text) {
+    let t = ' ' + String(text || '').toLowerCase().replace(/[()\[\]{}|,]/g, ' ').replace(/(ddr[45])\s+(?=\d{4})/g, '$1-');
+    if (cat === '그래픽카드') t = t.replace(/(rtx|gtx|rx)\s?(\d{4})/g, ' $1 $2 ').replace(/(\d{4})\s?(ti|super|xtx|xt|gre)(?![a-z0-9])/g, '$1 $2 ');
+    t = t.replace(/\s+/g, ' ') + ' ';
+    if (cat !== '파워서플라이') t = t.replace(/ 화이트(?= )/g, ' white').replace(/ 블랙(?= )/g, ' black');
+    t = t.replace(/ 갤럭시 galax /g, ' galax ');
+    const at = {};
+    for (const [re, k] of SLIM[cat]) t = t.replace(re, (m, g) => { if (k) at[k] = (typeof g === 'string' ? GRADE_KO[g] || g : '1').replace(/\s/g, ''); return ''; });
+    if (cat === '파워서플라이') t = t.replace(/ 화이트(?= )/g, ' white').replace(/ 블랙(?= )/g, ' black');
+    return { key: [...new Set(t.split(' ').filter(Boolean))].sort().join(' '), at };
+  }
+  function slimHit(db, p) {
+    const cats = p.cat ? (SLIM[p.cat] ? [p.cat] : []) : Object.keys(SLIM);
+    if (!cats.length) return null;
+    if (!db.slim) { db.slim = {}; db.items.forEach(it => { if (!SLIM[it.cat]) return; const k = slimWords(it.cat, it.name); const m = it.cat + '|' + k.key; (db.slim[m] = db.slim[m] || []).push({ it, at: k.at }); }); }
+    const tail = v => v.replace(/\*\s?\d+\s?(?:개|ea)?(?=\s|$)|\s[x×]\s?\d{1,2}\s*$|\s\d{1,2}\s?(?:개|ea)\s*$/gi, ' ');
+    const raw = String(p.line || '').replace(LABEL, ''), src = [raw, tail(raw), tail(raw.replace(NOISE, ' ').replace(VENDORS, ' '))];   // 'TWIN X2'처럼 이름 끝의 x2는 개수가 아닐 수 있어 그대로 먼저 봄
+    for (const v of src.slice()) { const en = v.split(/\s+/).map(w => (/[가-힣]/.test(w) && !/^(화이트|블랙|지포스|라데온)$/.test(w) && toEnglish(w.toLowerCase())) || w).join(' '); if (en !== v) src.push(en); }
+    for (const v of [...new Set(src)]) {
+      const g = [];
+      for (const c of cats) {
+        const f = slimWords(c, v);
+        for (const x of db.slim[c + '|' + f.key] || []) if (Object.keys(f.at).every(k => k === 'pkg' || (k === 'mod' && f.at[k] === '모듈러' ? x.at.mod : x.at[k] === f.at[k]))) g.push({ x, f });
+      }
+      if (g.length === 1) return g[0].x.it;
+      if (g.length > 1) {   // 여러 개면, 원문에 안 적은 규격이 제품에도 없는 쪽이 하나뿐일 때만 (D4를 안 적은 보드 = DDR5 보드, BTF를 안 적은 케이스 = 일반판)
+        const same = g.filter(({ x, f }) => Object.keys(x.at).every(k => k === 'gb' || k in f.at) && Object.keys(f.at).every(k => k in x.at));
+        if (same.length === 1 && !('gb' in same[0].x.at && !('gb' in same[0].f.at))) return same[0].x.it;
+        return null;
+      }
+    }
+    return null;
+  }
   function matchLine(db, line) {
     // 1.2.0: 칩셋 등급이 다음 단어와 붙은 표기 'RTX 5060 TiGAMING DUO' → '5060 Ti GAMING DUO'
     line = String(line || '').replace(/(\d{4}\s?)(Ti|XTX|XT|GRE|SUPER)(?=[A-Za-z가-힣]{2})/g, '$1$2 ')
@@ -786,6 +853,8 @@ const PCC = (() => {
         if (best !== cands[0] && cheap(best) < Infinity) { cands.splice(cands.indexOf(best), 1); cands.unshift(best); }
       }
     }
+    const slim = cands.length && !cands[0].exact ? slimHit(db, p) : null;
+    if (slim) { const x = cands.find(c => c.it === slim) || { it: slim, s: 0.9 }; return { ...p, cat: slim.cat, cands: [{ ...x, s: Math.max(x.s, 0.9) }, ...cands.filter(c => c !== x)].slice(0, 8), check: false }; }
     cands = cands.slice(0, 8);
     // 사진 속 글자 조각 같은 쓰레기 줄 거르기: 점수가 충분하고, 3글자 이상 단어가 실제로 하나 이상 맞아야 함
     const hitTok = (it, t, i) => hasTok(it, t) || (/^[가-힣]{2,}$/.test(t) && (it.sq || (it.sq = it.search.replace(/\s+/g, ''))).includes(t)) || ((/\d/.test(t) || t.length >= 5) && stoks[i].length >= 3 && it.shape && it.shape.includes(stoks[i]));
@@ -1316,11 +1385,17 @@ const PCC = (() => {
     return [...String(mb ? spec(mb, 'PCIe 슬롯') : '').matchAll(/(\d)\.0\s*x(\d+)((?:\([^)]*\))*)\s*(?:\[(\d+)\])?/g)]
       .filter(m => m[2] === '16' || /뚫/.test(m[3])).map(m => ({ gen: Number(m[1]), lanes: Number((m[3].match(/@(\d+)/) || [])[1] || m[2]), pos: Number(m[4]) || 0 }));
   }
-  function averageScores(rows) {
-    // 시트 계산기와 같이 케이스는 빼고(점수 없음) 나머지 부품의 평균
-    const rs = mainOnly(rows).filter(r => r.it && r.it.cat !== '케이스');
+  // 12/29: 게임 성능 비중 (설정에서 고름). 그래픽카드나 CPU가 없으면 계산하지 않고, 다른 부품이 없으면 그만큼 빼고 나눔
+  const GAME_W = { '그래픽카드': 50, 'CPU': 25, '파워서플라이': 7, '메인보드': 6, 'RAM': 5, 'SSD': 4, 'CPU쿨러': 3 };
+  function gameScore(rs) {
+    const v = rs.map(r => [GAME_W[r.it.cat] || 0, scoreNum(r.it.perf), r.it.cat]).filter(x => x[0] && x[1] !== null), has = c => v.some(x => x[2] === c);
+    return has('그래픽카드') && has('CPU') ? Math.round(v.reduce((a, x) => a + x[0] * x[1], 0) / v.reduce((a, x) => a + x[0], 0) * 100) / 100 : null;
+  }
+  function averageScores(rows, mode) {
+    // 케이스(점수 없음)와 시스템팬(12/29, 담고 안 담고에 따라 점수가 출렁여서)은 빼고 나머지 부품의 평균
+    const rs = mainOnly(rows).filter(r => r.it && r.it.cat !== '케이스' && r.it.cat !== '시스템팬'), game = mode === 'game';
     const avg = key => { const v = rs.map(r => scoreNum(r.it[key])).filter(x => x !== null); return v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length * 100) / 100 : null; };
-    return { perf: avg('perf'), rec: avg('rec'), n: rs.length };
+    return { perf: game ? gameScore(rs) : avg('perf'), rec: avg('rec'), n: rs.length, game, label: game ? '게임 성능' : '평균 성능' };
   }
 
   // 1.2.0: 가점·감점 항목 설명 — [{t: 문구, d: 설명}] (설명이 없거나 문구와 같으면 d는 빈칸)
@@ -1346,7 +1421,7 @@ const PCC = (() => {
   };
   const CAT_SHORT = { 'RAM': '램', '파워서플라이': '파워', 'CPU쿨러': '쿨러' };
   function buildVerdict(rows) {
-    const rs = mainOnly(rows).filter(r => r.it && r.it.cat !== '케이스').map(r => ({ it: r.it, v: scoreNum(r.it.rec) })).filter(x => x.v !== null);
+    const rs = mainOnly(rows).filter(r => r.it && r.it.cat !== '케이스').map(r => ({ it: r.it, v: scoreNum(r.it.rec) })).filter(x => x.v !== null && (x.it.cat !== '시스템팬' || x.v === 0));   // 12/29: 시스템팬은 0점(이슈)일 때만
     if (!rs.length) return null;
     const avg = averageScores(rows).rec;
     const n = k => rs.filter(x => x.v === k).length, n0 = n(0), n2 = n(2), n4 = n(4);
@@ -1430,13 +1505,16 @@ const PCC = (() => {
   const isPkg = it => !!it && it.cat === 'RAM' && (/패키지/.test(it.name) ? !kitSingle(it) : kitMulti(it));
   const PKG_STICKS = 2;   // 패키지 한 세트에 든 램 개수 (튜닝램은 대부분 2개 세트)
   // 판매 페이지의 "16GB×2"를 패키지 기준(32GB 1세트)으로 바꿈. 일반 램은 그대로
-  function ramPack(it, cap, count) {
+  function ramPack(it, cap, count, kitAll) {
     count = count || 1;
     if (!isPkg(it)) return { cap, count };
     const gb = c => { const m = String(c || '').match(/(\d+)\s*GB/i); return m ? Number(m[1]) : 0; };
-    const opts = new Set(it.prices.map(p => gb(p.opt)).filter(Boolean));
+    const on = it.prices.filter(p => p.price != null || p.sameSpec != null);   // 살 수 있는 용량을 먼저 보고, 하나도 없으면 적힌 용량으로
+    const opts = new Set((on.length ? on : it.prices).map(p => gb(p.opt)).filter(Boolean));
     const g = gb(cap);
     if (!g) return { cap, count: 1 };
+    // 4개 구성 제품이 따로 있으면 그것으로. 단, '16GB x4'처럼만 적혀 있고 4개 구성에 가격이 없으면 2개짜리 2세트로 볼 수 있는지 먼저 봄
+    if (count > 2) { const q = it.prices.find(p => gb(p.opt) === g * count && sticksFor(it, p.opt) === count); if (q && (kitAll || on.includes(q) || !opts.has(g * PKG_STICKS))) return { cap: q.opt, count: 1 }; }
     // 원문이 낱개 용량×개수면 전체 용량으로 (16GB×2 → 32GB, 16GB×4 → 64GB)
     // 낱개 용량×세트 개수로 나눔 (16GB×2 → 32GB 1세트, 16GB×4 → 32GB 2세트)
     if (count > 1 && count % PKG_STICKS === 0 && (opts.has(g * PKG_STICKS) || !opts.size)) return { cap: g * PKG_STICKS + 'GB', count: count / PKG_STICKS };
@@ -2277,6 +2355,11 @@ const PCC = (() => {
     if (m && Number(m[2]) > 0) return Number(m[2]);
     return isPkg(it) ? pkgSticks(gb) : 1;
   }
+  // 화면에 보일 용량: 보통 구성은 '96GB', 3개 이상 구성은 '96GB (24GB×4)'
+  function ramOptText(it, opt) {
+    const b = String(opt || '').replace(/\(.*/, ''), g = Number((b.match(/(\d+)\s*GB/i) || [])[1] || 0), n = g && isPkg(it) ? sticksFor(it, opt) : 1;
+    return n > 2 ? `${b} (${g / n}GB×${n})` : b;
+  }
   // ===== 스펙 통합: 시트 원문에서 검색용 항목을 만들어 원래 항목 바로 뒤에 넣음 =====
   // 비교 방식: rank = 순서 목록으로 이상·이하, max = "20+10" 중 큰 값, tags = 쉼표로 나뉜 값 하나하나, num = 첫 숫자
   const FIELD_META = {
@@ -2521,7 +2604,7 @@ const PCC = (() => {
       putAfter(it, /^(보증 기간|램 높이)$/, [['이슈 태그', tags.join(', ') || '없음']]);
     }
     // 유통 용량 (가격이 있는 용량, 제품 1개 기준)
-    const caps = (it.prices || []).filter(p => p.price != null).map(p => p.opt).filter(Boolean);
+    const caps = [...new Set((it.prices || []).filter(p => p.price != null).map(p => String(p.opt || '').replace(/\(.*/, '')).filter(Boolean))];
     putAfter(it, '클럭÷CL', [['유통 용량', caps.join(', ') || '없음']]);
   }
   // 용량을 고른 경우 그 용량 기준으로 바뀌는 값 (다이 종류 M다이, 용량이 적힌 이슈)
@@ -2842,7 +2925,7 @@ const PCC = (() => {
   const ramCapText = (it, r) => {
     if (isPkg(it)) {
       const g = Number((String(r.opt || '').match(/(\d+)\s*GB/i) || [])[1] || 0);
-      return `${r.opt || ''} 패키지${g ? `(${g / sticksFor(it, r.opt)}GB×${sticksFor(it, r.opt)})` : ''}` + ((r.count || 1) > 1 ? ` × ${r.count}세트` : '');
+      return `${String(r.opt || '').replace(/\(.*/, '')} 패키지${g ? `(${g / sticksFor(it, r.opt)}GB×${sticksFor(it, r.opt)})` : ''}` + ((r.count || 1) > 1 ? ` × ${r.count}세트` : '');
     }
     return `${r.opt || ''} × ${r.count || 1}개`.trim();
   };
@@ -3190,7 +3273,7 @@ const PCC = (() => {
     r.hot = price >= r.price * (ssd ? 1.5 : 1.3) && price - r.price >= GA_MIN;
     return r.hot || any ? r : null;
   }
-  return { gradeAlt, mainGpu, mainSsd, gpuSlots, gpuTag, explainItems, buildVerdict, VERDICT, REC_GUIDE, recGuideOf, fanCount, fanUnits, fanBundles, fanUni, fanSize, caseFanSlots, caseFanPlaces, caseFanLayout, fanModes, fanPosSplit, radInfo, radFanPlan, fanLineCount, FAN_POS, compareRows, partId, specPairsFor, ramCapText, SPEC_KEYS, BIOS_MARK, SHEET_ID, SUMMARY_TAB, PARTS, GPU_CHIP_ORDER, gpuChipRank, pkgSticks, sticksFor, FIELD_META, rankOf, ramCapView, coolerSocketOk, m2Heatsinks, laneClass, chipRank, LANE_ORDER, askSpec, averageScores, checkBuild, psuCalc, caseKeepOf, psuTier, psuWatt, gpuPsuRec, PSU_W, mbForm, isPkg, ramPack, PKG_STICKS, cpuSocket, radFits, psuEps, psuPcie, fetchAll, buildDb, search, parseCsv, num, matchText, matchLine, parseLine, looksLikePart, wordsToText };
+  return { GAME_W, gradeAlt, mainGpu, mainSsd, gpuSlots, gpuTag, explainItems, buildVerdict, VERDICT, REC_GUIDE, recGuideOf, fanCount, fanUnits, fanBundles, fanUni, fanSize, caseFanSlots, caseFanPlaces, caseFanLayout, fanModes, fanPosSplit, radInfo, radFanPlan, fanLineCount, FAN_POS, compareRows, partId, specPairsFor, ramCapText, ramOptText, SPEC_KEYS, BIOS_MARK, SHEET_ID, SUMMARY_TAB, PARTS, GPU_CHIP_ORDER, gpuChipRank, pkgSticks, sticksFor, FIELD_META, rankOf, ramCapView, coolerSocketOk, m2Heatsinks, laneClass, chipRank, LANE_ORDER, askSpec, averageScores, checkBuild, psuCalc, caseKeepOf, psuTier, psuWatt, gpuPsuRec, PSU_W, mbForm, isPkg, ramPack, PKG_STICKS, cpuSocket, radFits, psuEps, psuPcie, fetchAll, buildDb, search, parseCsv, num, matchText, matchLine, parseLine, looksLikePart, wordsToText };
 })();
 
 // ===== 화면 =====
@@ -3397,6 +3480,11 @@ const PCC = (() => {
   const NOTES_SHEET_URL = 'https://docs.google.com/spreadsheets/d/' + PCC.SHEET_ID + '/htmlview?gid=1908038046';   // 보기 전용 (편집 권한 요청 버튼 안 뜸)
   // 스크립트 패치노트: 1.0 배포부터 기록 (판올림할 때 맨 위에 ['버전', '추가|수정|삭제', '내용'] 추가)
   const SCRIPT_NOTES = [
+    ['1.8.0', '추가', "설정의 '성능 점수 계산'에 '게임 성능 비중' 추가. 그래픽카드와 CPU에 비중을 크게 두고 계산하며, 켜면 위쪽 이름이 '전투력 계산기'로 바뀜. 기본은 지금처럼 '부품 평균'"],
+    ['1.8.0', '추가', "램 용량을 구성별로 구분. 같은 64GB라도 32GB×2와 16GB×4를 따로 고를 수 있고, 4개 구성은 메인보드 슬롯 수와 맞는지도 검사"],
+    ['1.8.0', '변경', "램 용량 목록에 실제로 나온 용량만 표시. 품절된 용량도 '판매 정보 없음'으로 목록에 남음"],
+    ['1.8.0', '변경', "시스템팬은 평균 성능·추천 점수에 넣지 않음. 팬을 더하거나 빼도 점수가 그대로"],
+    ['1.8.0', '수정', "제품 이름을 줄여 적으면 못 찾거나 비슷한 다른 제품으로 잡히던 문제. '지포스', 'D7', 용량, '80PLUS', 'BTF' 등을 빼고 적어도 찾음"],
     ['1.7.2', '변경', "서로 다르거나 같은 그래픽카드를 2장 이상 담으면 권장 파워를 '전력을 가장 많이 쓰는 카드의 제조사 권장 파워 + 나머지 카드 소비 전력 + 여유 20%'로 계산. 소비 전력이나 제조사 권장 파워를 모르는 카드가 있으면 예전 방식 그대로"],
     ['1.7.2', '변경', "SSD가 여러 종류일 때 '주 SSD로' 버튼 대신 [주|보조] 두 칸으로 선택. 바꿔도 옆 칸과 줄 높이가 움직이지 않음"],
     ['1.7.1', '변경', "같은 SSD 개수를 4개까지만 고를 수 있던 제한을 없앰. 메인보드 M.2 슬롯보다 많으면 PCIe M.2 확장 카드가 필요하다고 안내"],
@@ -3591,6 +3679,7 @@ const PCC = (() => {
   //   밝은 화면의 스타일을 속성별(글자·바탕·선)로 어두운 색으로 바꿔 씀 → 색을 새로 넣을 때 어두운 색을 따로 적지 않아도 됨. 이미지·표 내보내기는 이 스타일을 쓰지 않아서 항상 밝은 색
   const DARK_KEY = 'pcc_dark', darkMq = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)');
   const darkMode = () => { const v = GM_getValue(DARK_KEY, ''); return v === 'dark' || v === 'auto' ? v : ''; };
+  const AVG_KEY = 'pcc_avg', avgMode = () => (GM_getValue(AVG_KEY, '') === 'game' ? 'game' : '');   // 12/29: '' 부품 평균(기본) / 'game' 게임 성능 비중
   const isDark = () => darkMode() === 'dark' || (darkMode() === 'auto' && !!(darkMq && darkMq.matches));
   const DARK_BG = '#171b21';
   function darkColor(hex, kind) {
@@ -3624,7 +3713,7 @@ const PCC = (() => {
   }
   const themeId = () => { const t = GM_getValue(THEME_KEY, ''); return THEMES[t] ? t : 'navy'; };
   const tc = c => { const t = THEMES[themeId()][1]; return t ? t[Object.keys(THEME_VARS).indexOf(c)] || c : c; };   // 초록 테마의 색 → 지금 테마의 색
-  const withTheme = url => (themeId() === 'green' ? url : url + '&t=' + themeId());   // 공유 페이지도 같은 색으로
+  const withTheme = url => (themeId() === 'green' ? url : url + '&t=' + themeId()) + (avgMode() ? '&w=g' : '');   // 공유 페이지도 같은 색으로
   function openSettings() {
     const old = root.querySelector('.notes-modal'); if (old) old.remove();
     capturing = false;
@@ -3649,6 +3738,15 @@ const PCC = (() => {
       const mark = () => bs.forEach((b, i) => b.classList.toggle('on', L[i][0] === darkMode()));
       mark();
       return row('화면 밝기', el('div', { class: 'thms' }, ...bs), el('div', { class: 'hint', text: '내보내는 이미지·표와 공유 링크는 항상 밝은 화면으로 나갑니다.' }));
+    };
+    const avgRow = () => {
+      const L = [['', '부품 평균'], ['game', '게임 성능 비중']];
+      const bs = L.map(([id, n]) => el('button', { type: 'button', text: n, onclick: () => { GM_setValue(AVG_KEY, id); mark(); applyTitle(); render(); } }));
+      const mark = () => bs.forEach((b, i) => { const on = L[i][0] === avgMode(); b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
+      mark();
+      return row('성능 점수 계산', el('div', { class: 'seg' }, ...bs),
+        el('div', { class: 'hint', text: `부품 평균: 모든 부품을 똑같이 평균 (기본) / 게임 성능 비중: 그래픽카드 ${PCC.GAME_W['그래픽카드']}, CPU ${PCC.GAME_W.CPU}, 나머지 ${100 - PCC.GAME_W['그래픽카드'] - PCC.GAME_W.CPU}` }),
+        el('div', { class: 'hint', text: '이미지·글·공유 링크에도 고른 방식으로 나갑니다.' }));
     };
     const picsRow = () => {
       const c = el('input', { type: 'checkbox' }); c.checked = picsOn();
@@ -3682,6 +3780,7 @@ const PCC = (() => {
         el('div', { class: 'notes-list' },
           themeRow(),
           darkRow(),
+          avgRow(),
           picsRow(),
           ...(__pccSiteRun ? [] : [   // 웹 버전은 화면 버튼·단축키가 없어서 테마 색·제품 사진만
           row('화면 버튼', el('label', { class: 'set-chk' }, fabChk, ' 화면에 "완본체 계산기" 버튼 보이기'),
@@ -4380,7 +4479,7 @@ const PCC = (() => {
   <button class="fab" title="완본체 계산기 열기" hidden>완본체 계산기</button>
   <div class="panel" hidden>
     <header>
-      <div class="row"><h1>완본체 부품 계산기</h1><div class="hbtns"><button data-act="notes" title="데이터·스크립트 패치노트">패치노트</button><button data-act="settings" title="화면 버튼·단축키 설정">설정</button><button data-act="refresh">새로고침</button><button data-act="close">닫기</button></div></div>
+      <div class="row"><h1><span class="appname">완본체 부품 계산기</span></h1><div class="hbtns"><button data-act="notes" title="데이터·스크립트 패치노트">패치노트</button><button data-act="settings" title="화면 버튼·단축키 설정">설정</button><button data-act="refresh">새로고침</button><button data-act="close">닫기</button></div></div>
       <div class="meta"></div>
       <div class="tabs"><button data-mode="build">계산기</button><button data-mode="power">파워 계산</button><button data-mode="saved">저장한 견적</button><button data-mode="search">부품 검색</button><button data-mode="parts">부품 비교</button></div>
     </header>
@@ -4402,6 +4501,8 @@ const PCC = (() => {
     kids.flat().forEach(k => k != null && k !== false && n.append(k));
     return n;
   };
+  const applyTitle = () => { const n = root.querySelector('.appname'); if (n) n.textContent = avgMode() ? '전투력 계산기' : '완본체 부품 계산기'; };
+  applyTitle();
   const themeStyle = el('style');
   root.append(themeStyle);
   const baseStyle = root.querySelector('style'), lightCss = baseStyle.textContent; let darkText = '', darkNow = false;
@@ -4507,7 +4608,7 @@ const PCC = (() => {
       if (blk) return blk.opt;
     }
     const priced = ps.filter(p => p.price !== null);
-    return (priced.length ? priced.reduce((a, b) => (a.price <= b.price ? a : b)) : ps[0]).opt;
+    return (priced.length ? priced.reduce((a, b) => (a.price <= b.price ? a : b)) : ps.find(p => p.sameSpec != null) || ps[0]).opt;
   }
   // 12/26: 값이 크게 튄 SSD·그래픽카드의 비교 기준 제품 (없으면 null). 가격 자료가 바뀌면 새로 계산
   const altCache = new WeakMap();
@@ -4540,6 +4641,7 @@ const PCC = (() => {
   }
   // 램 용량 표기: 패키지는 "32GB 패키지(16GB×2)", 일반 램은 "16GB × 2개"
   const ramCapText = PCC.ramCapText;
+  const optText = (it, o) => (it && it.cat === 'RAM' ? PCC.ramOptText(it, o) : o || '');   // 램 4개 구성은 '96GB (24GB×4)'
   const ramQty = r => (r.count || 1) > 1 ? (PCC.isPkg(byKey.get(r.key)) ? ` × ${r.count}세트` : ' × ' + r.count) : '';
   const rowQty = r => ['RAM', '그래픽카드', '시스템팬', 'SSD'].includes(r.cat) ? ramQty(r) : '';   // 1.1.30: 견적 비교에 그래픽카드·시스템팬 개수도
   // 흑금치 동일스펙 최저가의 기준 제품 (다나와 링크)
@@ -4558,10 +4660,10 @@ const PCC = (() => {
   }
   // 1.1.31: 읽은 개수(x3·2개)를 그대로 쓰는 분류 (케이스 등은 '팬 x3 포함' 같은 글이 있어 제외)
   const COUNT_CATS = ['시스템팬', '그래픽카드', 'SSD'];
-  const packOf = (it, cap, count) => it.cat === 'RAM' ? PCC.ramPack(it, cap, count || 1) : { cap, count: COUNT_CATS.includes(it.cat) ? (count || 1) : 1 };
+  const packOf = (it, cap, count, kitAll) => it.cat === 'RAM' ? PCC.ramPack(it, cap, count || 1, kitAll) : { cap, count: COUNT_CATS.includes(it.cat) ? (count || 1) : 1 };
   function rowFromMatch(m) {
     const it = m.cands[0].it;
-    const rp = packOf(it, m.cap, m.count);
+    const rp = packOf(it, m.cap, m.count, m.kitAll);
     const row = makeRow(it, { cap: rp.cap, color: m.color, count: rp.count, line: m.orig || m.line, cands: m.cands.map(c => keyOf(c.it)) });
     row.score = m.cands[0].s;
     if (m.check) row.check = true;   // 1.1.30: 비슷한 제품과 점수 차이가 작으면 '확인 필요'
@@ -5230,7 +5332,7 @@ const PCC = (() => {
     const n = v => { const d = String(v || '').replace(/[^\d]/g, ''); return d ? Number(d) : 0; };
     const rows = build.rows.map(r => {
       const it = byKey.get(r.key); if (!it) return null;
-      const opt = it.cat === 'SSD' ? '' : (r.opt || '');
+      const opt = it.cat === 'SSD' ? '' : optText(it, r.opt);
       const parts = [it.name];
       if (opt && !it.name.includes(opt)) parts.push(opt);
       if (it.cat === 'RAM' && (r.count || 1) > 1) parts.push(PCC.isPkg(it) ? `× ${r.count}세트` : '× ' + r.count);   // 패키지는 이름에 '패키지'가 이미 있음
@@ -5241,7 +5343,7 @@ const PCC = (() => {
       return { it, cat: it.cat, name: parts.join(' ') + (r.custom != null ? ' (가격 직접 입력)' : ''), price: p, perf: it.perf, rec: it.rec,
         plus: clean(it.plus) && withCTail(it, clean(it.plus).split(',').map(t => ({ t: t.trim() }))).map(x => x.t).join(', '), minus: clean(it.minus), issue: clean(it.issue),   // 12/24: C타입 꼬리말
         ram: it.cat === 'RAM' ? (r.ramMode === 'same' ? '동일스펙 최저가' : '제품 최저가') : '', alt: rowAlt(r),
-        ramFrom: (() => { if (it.cat !== 'RAM' || r.ramMode !== 'same' || r.custom != null) return ''; const q = it.prices.find(x => x.opt === r.opt) || it.prices[0], e = sameFromEl(q, it); return e && q.sameSpec !== q.price ? e.textContent : ''; })() };   // 12/26: 램 동일스펙 최저가의 기준 제품
+        ramFrom: (() => { if (it.cat !== 'RAM' || r.ramMode !== 'same' || r.custom != null) return ''; const q = r.opt ? it.prices.find(x => x.opt === r.opt) : it.prices[0], e = sameFromEl(q, it); return e && q.sameSpec !== q.price ? e.textContent : ''; })() };   // 12/26: 램 동일스펙 최저가의 기준 제품
     }).filter(Boolean);
     const parts = rows.reduce((s, r) => s + (r.price || 0), 0);
     const asm = asmCalc(build);
@@ -5249,7 +5351,7 @@ const PCC = (() => {
     const sale = n(build.sale), disc = n(build.discount), real = Math.max(0, sale - disc);
     const diff = total - real, rate = total ? diff / total * 100 : 0;
     const date = (db.rules.priceDate || '').replace(/^.*?:\s*/, '');
-    const avg = PCC.averageScores(checkRows());
+    const avg = PCC.averageScores(checkRows(), avgMode());
     let verdict = PCC.buildVerdict(checkRows());   // 1.2.0: 구성 안내
     { const lack = lackCats(); if (verdict && lack.length) verdict = { tier: 'hold', title: '판정 보류', text: `빠진 부품: ${lack.join(', ')}`, zero: verdict.zero, weak: [], notes: [] }; }   // 1.2.2: 빠진 부품이 있으면 내보내기·이미지·공유도 '판정 보류'
     const issues = PCC.checkBuild(checkRows(), { psu: build.psu }).filter(x => x.level !== 'ok').map(x => ({ ...x, detail: String(x.detail || '').replace(/\s*\n\s*/g, ' '), dl: String(x.detail || '').split(/\s*\n\s*/).filter(Boolean) }));   // 내보내기·이미지는 한 줄로
@@ -5260,7 +5362,7 @@ const PCC = (() => {
   const altLine = a => { const x = altNote(a); return `※ ${x.h}. ${x.t}`; };
   const rowPT0 = r => r.pt || priceText(r.price);   // 액세서리는 '가격 미입력'
   const scoreText = r => (r.perf || r.rec) ? `${r.perf || '-'} / ${r.rec || '-'}` : '-';
-  const avgText = a => `성능 ${a.perf ?? '-'} / 추천 ${a.rec ?? '-'}`;
+  const avgText = a => `${a.game ? '게임 성능' : '성능'} ${a.perf ?? '-'} / 추천 ${a.rec ?? '-'}`;
   const summaryLines = (d, withScore) => {
     const out = [`부품 합계: ${won(d.parts)}` + (d.missing ? ` (판매 정보 없는 부품 ${d.missing}개 제외)` : '')];
     if (d.ex.length) out.push(`액세서리: ${won(d.exS)}`);
@@ -5271,7 +5373,7 @@ const PCC = (() => {
       const base = '총합';
       out.push(`${base}보다 ${d.diff >= 0 ? '저렴' : '비쌈'}: ${won(Math.abs(d.diff))} (${Math.abs(d.rate).toFixed(1)}%)`);
     }
-    if (withScore && d.avg && (d.avg.perf !== null || d.avg.rec !== null)) out.push(`평균 점수 (케이스 제외): ${avgText(d.avg)}`);
+    if (withScore && d.avg && (d.avg.perf !== null || d.avg.rec !== null)) out.push(`평균 점수 (케이스·시스템팬 제외): ${avgText(d.avg)}`);
     if (withScore && d.verdict) out.push(...verdictLines(d.verdict));   // 1.2.0
     return out;
   };
@@ -5451,7 +5553,7 @@ const PCC = (() => {
     y += 16;
     if (showAvg) {   // 평균 성능·추천: 스크립트 화면처럼 큰 숫자 두 칸
       const gap = 12, tw3 = (W - pad * 2 - gap) / 2;
-      [['평균 성능', d.avg.perf], ['평균 추천', d.avg.rec]].forEach(([lb, v], i) => {
+      [[d.avg.label, d.avg.perf], ['평균 추천', d.avg.rec]].forEach(([lb, v], i) => {
         const x = pad + i * (tw3 + gap);
         g.fillStyle = '#e5e7eb'; g.beginPath(); if (g.roundRect) g.roundRect(x * S, y * S, tw3 * S, 76 * S, 10 * S); else g.rect(x * S, y * S, tw3 * S, 76 * S); g.fill();
         g.fillStyle = '#fff'; g.beginPath(); if (g.roundRect) g.roundRect((x + 1) * S, (y + 1) * S, (tw3 - 2) * S, 74 * S, 9 * S); else g.rect((x + 1) * S, (y + 1) * S, (tw3 - 2) * S, 74 * S); g.fill();
@@ -5944,7 +6046,7 @@ const PCC = (() => {
     const add = (label, apply, price) => { if (out.length < 4 && price != null) out.push({ label, apply, price }); };
     // 같은 제품의 판매 중인 다른 옵션
     if (it.cat !== 'SSD') priced(it).filter(p => p.opt !== row.opt).sort((a, b) => a.price - b.price).slice(0, 2)
-      .forEach(p => add(`같은 제품 ${p.opt || '기본'}`, r => { r.opt = p.opt; }, it.cat === 'RAM' ? p.price * (row.count || 1) : p.price));
+      .forEach(p => add(`같은 제품 ${optText(it, p.opt) || '기본'}`, r => { r.opt = p.opt; }, it.cat === 'RAM' ? p.price * (row.count || 1) : p.price));
     if (it.cat === 'RAM') {
       const p = it.prices.find(x => x.opt === row.opt);
       if (p && p.sameSpec != null && row.ramMode !== 'same') add('동일스펙 최저가로 계산', r => { r.ramMode = 'same'; }, p.sameSpec * (row.count || 1));
@@ -6270,7 +6372,7 @@ const PCC = (() => {
     const tile = l => el('div', { class: 'stile' }, el('div', { class: 'sl', text: l }), el('div', { class: 'sv' }, el('b', { class: 'wv', text: '–' }), el('span', { text: ' / 10' })));
     const ln = (k, big) => el('div', { class: 'line' + (big ? ' big' : '') }, el('span', { text: k }), el('span', { class: 'wv', text: '–' }));
     return [
-      el('div', { class: 'sum scores waitc' }, el('div', { class: 'sgrid2' }, tile('평균 성능'), tile('평균 추천')), el('div', { class: 'verdict hold' }, el('div', { class: 'vt' }, el('b', { text: '대기 중' })), el('div', { class: 'vtx', text: '부품을 담으면 판정합니다.' }))),
+      el('div', { class: 'sum scores waitc' }, el('div', { class: 'sgrid2' }, tile(avgMode() ? '게임 성능' : '평균 성능'), tile('평균 추천')), el('div', { class: 'verdict hold' }, el('div', { class: 'vt' }, el('b', { text: '대기 중' })), el('div', { class: 'vtx', text: '부품을 담으면 판정합니다.' }))),
       el('div', { class: 'sum pline1 waitc' }, el('span', { class: 'pl' }, el('b', { class: 'plt', text: '파워 계산' }), el('span', { class: 'plv hint' }, '대기 중'))),
       el('div', { class: 'sum compat waitc' }, el('div', { class: 'sec', text: '호환성 검사' }), el('div', { class: 'hint', text: '대기 중' })),
       el('div', { class: 'sum totals waitc' }, ln('부품 합계'), ln('조립비'), ln('총합', true)),
@@ -7299,7 +7401,7 @@ const PCC = (() => {
     const sale = numOf(b.sale), disc = numOf(b.discount), real = Math.max(0, sale - disc);
     const cr = rows.map(r => ({ it: byKey.get(r.key), count: r.count || 1, opt: r.opt, pos: r.pos || '', main: !!r.main }));
     const checks = PCC.checkBuild(cr, { psu: b.psu });
-    return { rows, parts, ex, exS, asm, total, missing, sale, disc, real, diff: sale ? total - real : null, avg: PCC.averageScores(cr),
+    return { rows, parts, ex, exS, asm, total, missing, sale, disc, real, diff: sale ? total - real : null, avg: PCC.averageScores(cr, avgMode()),
       bad: checks.filter(x => x.level === 'bad').length, warn: checks.filter(x => x.level === 'warn').length, checks };
   }
   function autoName(b) {
@@ -7447,7 +7549,7 @@ const PCC = (() => {
       const tone = estTones(estKeys(cells));
       t.append(el('tr', {}, el('th', { text: cat }), ...cells.map((rs, ci) => el('td', { class: tone[ci] ? 'diff tn' + EST_TONES.indexOf(tone[ci]) : '' }, ...(rs.length ? rs.map(r => {
         const it = byKey.get(r.key), p = rowPrice(r);
-        const nm = it.name + (r.opt && r.cat !== 'SSD' && !it.name.includes(r.opt) ? ' ' + r.opt : '') + rowQty(r);
+        const nm = it.name + (r.opt && r.cat !== 'SSD' && !it.name.includes(r.opt) ? ' ' + optText(it, r.opt) : '') + rowQty(r);
         const gn = cat === '그래픽카드' && rs.length > 1 ? el('span', { class: 'gtag' + (r === rs[0] ? '' : ' sub2'), text: r === rs[0] ? '주' : '보조' }) : cat === 'SSD' && rs.length > 1 ? (m => el('span', { class: 'gtag' + (m ? '' : ' sub2'), text: m ? '주' : '보조' }))(PCC.mainSsd(rs.map(x => ({ it: byKey.get(x.key), main: !!x.main, x }))).x === r) : null;   // 12/25, 12/28 SSD
         return el('div', { class: 'cp' }, el('div', { class: 'cn' }, gn, gn ? ' ' : null, nm),
           el('div', { class: 'cs', text: [p == null ? '가격 없음' : won(p) + altTag(r), it.cat !== '케이스' && (it.perf || it.rec) ? `성능 ${it.perf || '-'} · 추천 ${it.rec || '-'}` : ''].filter(Boolean).join(' · ') }));
@@ -7469,7 +7571,7 @@ const PCC = (() => {
       if (stats.some(s => s.disc)) sumRow('체감가', stats.map(s => s.sale ? s.real : null), won, 'min');
       sumRow('총합 대비', stats.map(s => (s.diff == null ? null : s.diff)), v => (v >= 0 ? `${won(v)} 저렴` : `${won(-v)} 비쌈`), 'max');
     }
-    sumRow('평균 성능', stats.map(s => s.avg.perf), v => String(v), 'max');
+    sumRow(avgMode() ? '게임 성능' : '평균 성능', stats.map(s => s.avg.perf), v => String(v), 'max');
     sumRow('평균 추천', stats.map(s => s.avg.rec), v => String(v), 'max');
     t.append(el('tr', { class: 'sumr' }, el('th', { text: '호환성' }), ...stats.map(s => el('td', {},
       ...(s.bad || s.warn ? s.checks.filter(x => x.level === 'bad' || x.level === 'warn').map(x => el('div', { class: x.level === 'bad' ? 'bad' : 'warnc', text: (x.level === 'bad' ? '✗ ' : '! ') + x.title })) : [el('span', { class: 'good', text: '이상 없음' })])))));
@@ -7512,7 +7614,7 @@ const PCC = (() => {
   }
 
   // ----- 저장한 견적 비교: 이미지(저장/복사)·링크 공유 (1.0.9) -----
-  const estRowName = r => { const it = byKey.get(r.key); return it.name + (r.opt && r.cat !== 'SSD' && !it.name.includes(r.opt) ? ' ' + r.opt : '') + rowQty(r); };
+  const estRowName = r => { const it = byKey.get(r.key); return it.name + (r.opt && r.cat !== 'SSD' && !it.name.includes(r.opt) ? ' ' + optText(it, r.opt) : '') + rowQty(r); };
   // 견적 비교표 이미지: 첫 열 분류, 나머지 열 견적 (부품·가격·점수, 합계·판매가·평균·호환성)
   function estCmpCanvas(items, stats) {
     const S = 2, pad = 24, keyW = 110, n = items.length, colW = n >= 4 ? 230 : n === 3 ? 270 : 330, W = pad * 2 + keyW + colW * n;
@@ -7548,7 +7650,7 @@ const PCC = (() => {
     if (stats.some(s => s.sale)) { sum('판매가', stats.map(s => s.sale || null), 'min'); if (stats.some(s => s.disc)) sum('체감가', stats.map(s => (s.sale ? s.real : null)), 'min');
       rows.push({ k: '부품 대비', sum: true, best: [], v: stats.map(s => [{ t: s.diff == null ? '-' : s.diff >= 0 ? `${won(s.diff)} 저렴` : `${won(-s.diff)} 비쌈`, w: 'bold', c: s.diff == null ? '#1f2328' : s.diff >= 0 ? '#1a7f37' : '#cf222e' }]) }); }
     const avgN = (k, f) => { const vals = stats.map(f); const nums = vals.map(Number).filter(v => !isNaN(v)); const mx = nums.length > 1 ? Math.max(...nums) : null; rows.push({ k, sum: true, best: vals.map(v => mx != null && Number(v) === mx), v: vals.map(v => [{ t: v == null ? '-' : String(v), w: 'bold' }]) }); };
-    avgN('평균 성능', s => s.avg.perf); avgN('평균 추천', s => s.avg.rec);
+    avgN(avgMode() ? '게임 성능' : '평균 성능', s => s.avg.perf); avgN('평균 추천', s => s.avg.rec);
     rows.push({ k: '호환성', sum: true, best: [], v: stats.map(s => s.bad || s.warn ? s.checks.filter(x => x.level === 'bad' || x.level === 'warn').flatMap(x => wrap((x.level === 'bad' ? '✗ ' : '! ') + x.title, colW - 12, 11).map(t => ({ t, s: 11, c: x.level === 'bad' ? '#cf222e' : '#9a6700' }))) : [{ t: '이상 없음', c: '#1a7f37', w: 'bold' }]) });
     rows.forEach(x => { x.h = Math.max(1, ...x.v.map(v => v.length)) * 17 + 10; });
     const head = items.map(s => wrap(s.name, colW - 12, 13, 'bold')), hh = Math.max(...head.map(h => h.length)) * 19 + 16;
@@ -7734,7 +7836,7 @@ const PCC = (() => {
       const drop = () => { build.misses.splice(idx, 1); if (build.missInfo) delete build.missInfo[line]; };
       // 1.1.30: 후보 버튼 — 누르면 그 부품을 담고 '찾지 못함'에서 뺌
       const pick = it => {
-        const p = PCC.parseLine(line), rp = packOf(it, p.cap, PCC.fanLineCount(it, p));
+        const p = PCC.parseLine(line), rp = packOf(it, p.cap, PCC.fanLineCount(it, p), p.kitAll);
         const n = makeRow(it, { cap: rp.cap, color: p.color, count: rp.count, line, cands: picks.map(keyOf) }); n.key = keyOf(it);
         drop();
         const same = ['RAM', 'SSD'].includes(n.cat) ? -1 : build.rows.findIndex(x => x.key === n.key);
@@ -7820,7 +7922,7 @@ const PCC = (() => {
     if (!n) return null;
     return el('div', { class: 'suggest' }, el('span', { text: `지금 기준으로는 '${n.name}'(으)로 찾습니다.` }),
       el('button', { class: 'btn sm', text: '바꾸기', onclick: () => {
-        const p = PCC.parseLine(row.line || ''), rp = n.cat === 'RAM' ? PCC.ramPack(n, p.cap, p.count || 1) : { cap: p.cap, count: row.count };
+        const p = PCC.parseLine(row.line || ''), rp = n.cat === 'RAM' ? PCC.ramPack(n, p.cap, p.count || 1, p.kitAll) : { cap: p.cap, count: row.count };
         if (!row.cands.includes(row.suggest)) row.cands.unshift(row.suggest);
         Object.assign(row, { key: row.suggest, cat: n.cat, opt: defaultOpt(n, rp.cap, p.color), count: rp.count, custom: null, check: false, suggest: null });
         recheckBuild({ rows: [row] }); saveBuild(); render(); } }),
@@ -7839,7 +7941,7 @@ const PCC = (() => {
       row.cands.map(k => byKey.get(k)).filter(Boolean).map(c => el('option', { value: keyOf(c), selected: keyOf(c) === row.key, text: c.name })));
     cand.addEventListener('change', () => {
       const n = byKey.get(cand.value); const p = PCC.parseLine(row.line || '');
-      const rp = n.cat === 'RAM' ? PCC.ramPack(n, p.cap, p.count || 1) : { cap: p.cap, count: row.count };
+      const rp = n.cat === 'RAM' ? PCC.ramPack(n, p.cap, p.count || 1, p.kitAll) : { cap: p.cap, count: row.count };
       Object.assign(row, { key: cand.value, cat: n.cat, opt: defaultOpt(n, rp.cap, p.color), count: rp.count, custom: null, check: false, picked: true, suggest: null }); saveBuild(); render();
     });
     const sub = el('div', { class: 'sub' }), below = [];   // below: 부품 줄 아래 따로 놓을 안내(램 동일스펙 기준 제품 등)
@@ -7855,12 +7957,12 @@ const PCC = (() => {
     } else if (it.prices.length > 1 || (it.prices.length === 1 && it.prices[0].opt) || (row.opt && it.cat !== 'SSD')) {
       // 12/24: 램을 '동일스펙 최저가'로 계산 중이면 옵션 단가도 그 값으로 (단가 × 개수 = 오른쪽 금액이 맞게)
       const unit = p => (it.cat === 'RAM' && row.ramMode === 'same' && p.sameSpec != null ? p.sameSpec : p.price);
-      const opts = it.prices.map(p => ({ v: p.opt, t: (p.opt || '기본') + (unit(p) == null ? ' (판매 정보 없음)' : ' · ' + won(unit(p)) + (unit(p) !== p.price ? ' (동일스펙)' : '')) }));
-      if (row.opt && !it.prices.some(p => p.opt === row.opt)) opts.unshift({ v: row.opt, t: row.opt + ' (판매 정보 없음)' });
+      const opts = it.prices.map(p => ({ v: p.opt, t: (optText(it, p.opt) || '기본') + (unit(p) == null ? ' (판매 정보 없음)' : ' · ' + won(unit(p)) + (unit(p) !== p.price ? ' (동일스펙)' : '')) }));
+      if (row.opt && !it.prices.some(p => p.opt === row.opt)) opts.unshift({ v: row.opt, t: optText(it, row.opt) + ' (판매 정보 없음)' });
       const os = el('select', { title: optLabel(it.cat) }, opts.map(o => el('option', { value: o.v, selected: o.v === row.opt, text: o.t })));
       os.addEventListener('change', () => { row.opt = os.value; row.custom = null; saveBuild(); render(); });
       if (it.cat === 'RAM') {   // 12/26: '(동일스펙)' 글자 유무로 폭이 달라져 옆 드롭다운이 움직이던 것 — 두 경우의 글자를 모두 넣은 안 보이는 드롭다운을 겹쳐 폭을 맞춤
-        const wide = it.prices.flatMap(p => [p.price, p.sameSpec].map(v => (p.opt || '기본') + (v == null ? ' (판매 정보 없음)' : ' · ' + won(v) + (v !== p.price ? ' (동일스펙)' : ''))));
+        const wide = it.prices.flatMap(p => [p.price, p.sameSpec].map(v => (optText(it, p.opt) || '기본') + (v == null ? ' (판매 정보 없음)' : ' · ' + won(v) + (v !== p.price ? ' (동일스펙)' : ''))));
         sub.append(fixW(os, wide));
       } else sub.append(os);
     }
@@ -7906,7 +8008,7 @@ const PCC = (() => {
       ms.addEventListener('change', () => { row.ramMode = ms.value; saveBuild(); render(); });
       sub.append(cs, ms);
       if (pk) below.push(pkgNote());
-      const po = it.prices.find(x => x.opt === row.opt) || it.prices[0];
+      const po = row.opt ? it.prices.find(x => x.opt === row.opt) : it.prices[0];
       if (row.ramMode === 'same' && row.custom == null) { const n = sameFromEl(po, it); if (n) below.push(el('div', { class: 'sfline' }, n)); }
     }
     const ra = rowAlt(row);
@@ -7969,9 +8071,9 @@ const PCC = (() => {
   // 빠진 부품 분류를 고른 채로 부품 검색 열기 ('없음' 칩·판정 보류의 '찾기' 버튼)
   function goFind(c) { qGone = null; if (state.cat !== c) { state.filters = []; state.fEdit = null; state.fPop = false; } state.cat = c; state.selected = null; state.query = ''; state.mode = 'search'; render(); }
   function renderScore(checks) {
-    const avg = PCC.averageScores(checkRows());
+    const avg = PCC.averageScores(checkRows(), avgMode());
     if (avg.perf === null && avg.rec === null) return null;
-    const tile = (label, v) => el('div', { class: 'stile' }, el('div', { class: 'sl', text: label }),
+    const tile = (label, v) => el('div', { class: 'stile', title: avg.game && label === avg.label ? (v === null ? '그래픽카드와 CPU를 모두 담아야 계산합니다' : '비중: ' + Object.entries(PCC.GAME_W).map(([c, w]) => c + ' ' + w).join(', ')) : null }, el('div', { class: 'sl', text: label }),
       el('div', { class: 'sv' }, el('b', { text: v ?? '-' }), el('span', { text: ' / 10' })));
     // 1.2.0: 평균 추천 아래 구성 안내 (바로 이륙 / 가격 보고 판단 / 구성 변경 권장) + 추천 점수 기준표(ⓘ)
     const v = PCC.buildVerdict(checkRows());
@@ -7991,8 +8093,8 @@ const PCC = (() => {
         return !l.length ? null : l.length === 1 ? el('div', { class: 'vl', text: `${k}: ${l[0]}` }) : el('div', { class: 'vl' }, el('div', { text: k + ':' }), ...l.map(t => { const k = t.indexOf(' — '); return el('div', { class: 'vi' }, k < 0 ? el('span', { text: t }) : el('span', {}, t.slice(0, k + 3), el('span', { class: 'vb', text: t.slice(k + 3) }))); })); })),
       // 1.2.2: 호환성 문제·주의가 있으면 판정 아래에 같이 알림 (판정은 추천 점수 기준이라 따로 봐야 함)
       (() => { const st = { bad: checks.filter(x => x.level === 'bad').length, warn: checks.filter(x => x.level === 'warn').length }; return st.bad || st.warn ? el('div', { class: 'vl ' + (st.bad ? 'vz' : 'vw') }, el('i', { class: 'wi' }, '!'), `호환성 ${st.bad ? `문제 ${st.bad}건` : ''}${st.bad && st.warn ? ', ' : ''}${st.warn ? `주의 ${st.warn}건` : ''} — 아래 호환성 검사를 꼭 확인` ) : null; })()) : null;
-    return el('div', { class: 'sum scores', title: '시트 계산기와 같이 케이스를 뺀 부품의 평균 (10점 만점)' },
-      el('div', { class: 'sgrid2' }, tile('평균 성능', avg.perf), tile('평균 추천', avg.rec)), vbox);   // 1.2.2: '케이스를 뺀 부품의 평균 점수' 안내 줄은 뺌 (다 아는 내용)
+    return el('div', { class: 'sum scores', title: (avg.game ? '게임 성능은 그래픽카드와 CPU에 비중을 크게 둔 점수, 평균 추천은 부품 평균' : '부품 점수의 평균') + ' (케이스·시스템팬 제외, 10점 만점)' },
+      el('div', { class: 'sgrid2' }, tile(avg.label, avg.perf), tile('평균 추천', avg.rec)), vbox);   // 1.2.2: '케이스를 뺀 부품의 평균 점수' 안내 줄은 뺌 (다 아는 내용)
   }
   // 1.2.0: 추천 점수 기준표 — ⓘ를 누르면 바로 아래에 펼침(터치 화면 포함), 견적에 쓰인 점수 단계는 진하게
   // 12/27: 성능 점수 기준표 — 추천과 달리 분류마다 기준이 달라 그 부품의 표만 보여 주고, 이 제품이 해당하는 줄을 진하게
@@ -8048,7 +8150,7 @@ const PCC = (() => {
         ['change', '구성 변경 권장', '그 밖의 경우']];
       holder.append(el('div', { class: 'recguide vguide' }, el('div', { class: 'hint', style: 'display:block', text: '판정 기준' }),
         ...rows.map(([k, t, d]) => el('div', { class: 'vrow ' + k + (k === tier ? ' cur' : '') }, el('b', { text: t }), el('span', { text: d }))),
-        el('div', { class: 'hint', style: 'display:block;margin-top:4px', text: 'RTX 5070·RX 9070 GRE 이상 그래픽카드에 디램리스 SSD면 구성 변경 필요 없음에서 제외 · 보조 그래픽카드와 보조 SSD는 평균과 판정에서 뺌' })));
+        el('div', { class: 'hint', style: 'display:block;margin-top:4px', text: 'RTX 5070·RX 9070 GRE 이상 그래픽카드에 디램리스 SSD면 구성 변경 필요 없음에서 제외 · 보조 그래픽카드와 보조 SSD는 평균과 판정에서 뺌 · 시스템팬은 0점일 때만 판정에 넣음' })));
     });
     return b;
   }
@@ -8370,7 +8472,7 @@ const PCC = (() => {
       if (msg) msg.textContent = '지금은 판매 가격이 없습니다.';
       if (rows.length === 1) box.append(el('div', { class: 'bigprice' }, el('span', { class: 'hint', text: '마지막 가격' }), el('b', { text: won(rows[0].price) }), el('span', { class: 'hint', text: `${rows[0].opt && rows[0].opt !== '기본' && it.cat !== 'SSD' ? rows[0].opt + ' · ' : ''}${soldDay(rows[0].z)}까지 판매` })));
       else { const t = el('table', { class: 'prices' }, el('tr', {}, el('th', { text: optLabel(it.cat) }), el('th', { class: 'num', text: '마지막 가격' }), el('th', { class: 'num', text: '마지막 판매' })));
-        rows.forEach(x => { x.tr = el('tr', {}, el('td', { text: x.opt }), el('td', { class: 'num', text: won(x.price) }), el('td', { style: 'text-align:right;white-space:nowrap', class: 'hint', text: soldDay(x.z) })); t.append(x.tr); }); box.append(t); }
+        rows.forEach(x => { x.tr = el('tr', {}, el('td', { text: optText(it, x.opt) }), el('td', { class: 'num', text: won(x.price) }), el('td', { style: 'text-align:right;white-space:nowrap', class: 'hint', text: soldDay(x.z) })); t.append(x.tr); }); box.append(t); }
       const tb = trendBox(it, rows); if (tb) box.append(tb);
     };
     draw(); if (!done && job) job.then(draw);
@@ -8388,7 +8490,7 @@ const PCC = (() => {
       box.hidden = !g && !c.job; box.style.minHeight = '';
       if (!g) { if (c.job) { box.replaceChildren(el('div', { class: 'tdh' }, el('span', { class: 'hint', text: '가격 추이 불러오는 중…' }))); if (opened()) box.style.minHeight = isWide() || !isTouch ? '262px' : '242px'; } return; }
       const low = trendLow(g), up = cur.price / low.lo - 1, whole = g.every(x => x.p === g[0].p), name = low.days >= 25 ? '한 달' : `최근 ${Math.max(1, low.days)}일`;
-      const line = el('span', { class: 'tdx' }, live.length > 1 ? el('b', { class: 'tdo', text: cur.opt }) : '');
+      const line = el('span', { class: 'tdx' }, live.length > 1 ? el('b', { class: 'tdo', text: optText(it, cur.opt) }) : '');
       if (cur.sold) { low.sold = true; line.append(el('b', { text: '가격 추이' }), ` ${soldDay(g[0].a)}${mdOf(g[0].a) === mdOf(g[g.length - 1].z) ? '' : ' ~ ' + soldDay(g[g.length - 1].z)}${whole ? ' · 가격 변동 없음' : ''}`); }
       else if (low.flat) line.append(`${name} 동안 가격 변동 없음`);
       else line.append(el('b', { text: name + ' 최저' }), ` ${won(low.lo)} `, up <= 0 ? '· ' : '', up <= 0 ? el('b', { class: 'tdok', text: '지금이 최저' }) : el('span', { class: 'hint', text: `(${mdOf(low.t)})` }), up > 0 ? ' · 지금 ' : '', up > 0 ? el('b', { class: up >= 0.1 ? 'tdup' : '', text: up < 0.01 ? '+1% 미만' : `+${Math.round(up * 100)}%` }) : '');
@@ -8436,16 +8538,17 @@ const PCC = (() => {
     else d.append(el('div', { class: 'sec' }, '다나와 최저가 ', dnA('다나와에서 보기')));
     if (onePrice) {}
     else if (!it.prices.length) d.append(soldMsg = el('div', { class: 'msg', text: '현재 판매 가격 정보가 없습니다.' }));
+    else if (it.cat === 'RAM' && it.prices.every(p => p.price == null && p.sameSpec == null)) d.append(soldMsg = el('div', { class: 'msg', text: '현재 판매 가격 정보가 없습니다.' }), el('div', { class: 'hint py6', text: '나온 용량: ' + it.prices.map(p => optText(it, p.opt)).join(', ') }));
     else if (it.cat === 'RAM') {
       const t = el('table', { class: 'prices' }, el('tr', {}, el('th', { text: '용량' }), el('th', { class: 'num', text: '제품 최저가' }), el('th', { class: 'num', text: '동일스펙 최저가' })));
       const want = capFilter();
       it.prices.forEach(p => {
-        const pc = el('td', { class: 'num', text: won(p.price) });
+        const pc = p.price == null ? el('td', { class: 'num' }, el('span', { class: 'hint', text: '판매 정보 없음' })) : el('td', { class: 'num', text: won(p.price) });
         const sc = el('td', { class: 'num', text: won(p.sameSpec) });
         const n = sameFromEl(p); if (n) sc.append(el('div', {}, n));
         // 용량 칸: 패키지는 구성(16GB×2), 용량별 M다이·이슈, 그 용량 다나와 검색 링크
         const gb = Number((String(p.opt).match(/(\d+)\s*GB/i) || [])[1] || 0);
-        const oc = el('td', {}, el('div', { text: p.opt + (PCC.isPkg(it) && gb ? ` (${gb / PCC.sticksFor(it, p.opt)}GB×${PCC.sticksFor(it, p.opt)})` : '') }));
+        const oc = el('td', {}, el('div', { text: p.opt.replace(/\(.*/, '') + (PCC.isPkg(it) && gb ? ` (${gb / PCC.sticksFor(it, p.opt)}GB×${PCC.sticksFor(it, p.opt)})` : '') }));
         const cv = PCC.ramCapView(it, p.opt);
         if (cv['다이 종류'] === 'M다이') oc.append(el('div', { class: 'hint', text: 'M다이' }));
         for (const m of spec(it, '이슈 태그').matchAll(/([^,]+?)\s*\((\d+)GB 모델만\)/g)) if (Number(m[2]) === gb) oc.append(el('div', { class: 'hint', text: m[1].trim() }));

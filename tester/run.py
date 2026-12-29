@@ -6,7 +6,7 @@
 import argparse, asyncio, datetime, hashlib, os, sys, time, urllib.request
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from lib import *
-from cases import CASES
+from cases import CASES, SINCE
 HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.dirname(HERE)
 ap = argparse.ArgumentParser(); ap.add_argument('--target', default='beta', choices=['beta', 'live']); ap.add_argument('--only', default=''); ap.add_argument('--size', default=''); ap.add_argument('--out', default='result'); ap.add_argument('--local', default=''); ap.add_argument('--jobs', type=int, default=3)
 A = ap.parse_args(); os.makedirs(A.out, exist_ok=True)
@@ -28,7 +28,7 @@ async def main():
     router = None
     if A.local: sys.path.insert(0, A.local); import harness; harness.CORE = ROOT + '/share/core.js'; router = harness.route
     same = True if A.local else wait_deploy(); ver = re.search(r'@version\s+(\S+)', open(os.path.join(ROOT, FILE), encoding='utf8').read())[1]
-    todo = [n for n in CASES if not A.only or n in A.only.split(',')]; res = []; sem = asyncio.Semaphore(A.jobs)
+    num = lambda v: [int(x) for x in v.split('.')]; todo = [n for n in CASES if (not A.only or n in A.only.split(',')) and (n not in SINCE or num(ver) >= num(SINCE[n]))]; res = []; sem = asyncio.Semaphore(A.jobs)
     async with async_playwright() as pw:
         async def one(n, size):
             async with sem:

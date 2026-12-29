@@ -30,7 +30,11 @@ jobs:
         env:
           TARGET: ${{ github.event.inputs.target || 'beta' }}
           ONLY: ${{ github.event.inputs.only }}
-        run: python3 tester/run.py --target "$TARGET" --only "$ONLY"
+          EVENT: ${{ github.event_name }}
+        run: |
+          python3 tester/run.py --target "$TARGET" --only "$ONLY" --out "result/$TARGET"
+          # 스크립트가 올라온 경우에는 정식 웹도 이어서 확인
+          if [ "$EVENT" = push ]; then python3 tester/run.py --target live --out result/live; fi
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: result, path: result, retention-days: 14 }
