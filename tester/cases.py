@@ -3,7 +3,7 @@ import json, re
 from lib import SITE
 
 CASES = {}
-SINCE = {'A14': '1.8.0.1', 'A15': '1.8.0.1', 'A16': '1.8.0.1'}   # 정식에 아직 없는 기능의 견적: {'A14': '1.8.0.1'} — 그보다 낮은 버전에서는 건너뜀
+SINCE = {'A14': '1.8.0.1', 'A15': '1.8.0.1', 'A16': '1.8.0.1', 'A17': '1.8.0.2'}   # 정식에 아직 없는 기능의 견적: {'A14': '1.8.0.1'} — 그보다 낮은 버전에서는 건너뜀
 def case(n):
     def deco(f): CASES[n] = f; return f
     return deco
@@ -108,7 +108,7 @@ async def a7(P, c, q):
 async def a8(P, c, q):
     """가격이 전혀 없는 램"""
     await P.calc(q('A8')); r = by(await P.rows(), 'RAM')[0]
-    c('48GB·192GB만', [x.split(' ')[0] for x in r['caps']] == ['48GB', '192GB'], r['caps']); c('둘 다 판매 정보 없음', all('판매 정보 없음' in x for x in r['caps']))
+    c('48GB·192GB만', [x.split(' ')[0] for x in r['caps']] == ['48GB', '192GB'], r['caps']); c('둘 다 품절 표시', all('판매 정보 없음' in x or '품절, 마지막 ' in x for x in r['caps']), r['caps'])
     d, t = await P.detail('RAM'); c('상세에 나온 용량', re.search(r'나온 용량: 48GB, 192GB', t) is not None); c('용량별 마지막 가격 표', '마지막 가격' in d and won(d), d[:80])
 
 
@@ -178,6 +178,15 @@ async def a16(P, c, q):
     """라디에이터 팬 교체 칸이 안 보여야 하는 견적"""
     await P.calc(q('A16')); rows = await P.rows(); c('부품 5개', len(rows) == 5, len(rows))
     c('라디 팬 칸 없음', await P.pg.locator('select[title="라디에이터 팬"]:visible').count() == 0); c('라디 위치 칸은 있음', await P.pg.locator('select[title="라디에이터 장착 위치"]:visible').count() == 1)
+
+@case('A17')
+async def a17(P, c, q):
+    """품절된 램 용량의 마지막 가격"""
+    await P.calc(q('A17')); await P.pg.wait_for_timeout(2500); r = by(await P.rows(), 'RAM')[0]
+    c('동일스펙 계산 중: 아래 안내', re.search(r'담은 제품 64GB[^\n]*: 품절, 마지막 [\d,]+원 \(\d+/\d+\)', r['text']) is not None, r['text'][-120:]); c('가격은 동일스펙 그대로', won(r['price']), r['price'])
+    await P.pick('RAM', '가격 기준', '제품 최저가'); r = by(await P.rows(), 'RAM')[0]
+    c('용량 목록에 마지막 가격', all(re.search(r' · 품절, 마지막 [\d,]+원 \(\d+/\d+\)', x) for x in r['caps']), r['caps']); c('오른쪽 가격은 판매 정보 없음', r['price'] == '판매 정보 없음', r['price']); c('화면 밖으로 넘친 칸 없음', await P.wide() == 0)
+    d, _ = await P.detail('RAM'); c('상세 표에도 마지막 가격', '품절 마지막 ' in d, d[:120])
 
 
 # ---------- 상시 점검 ----------

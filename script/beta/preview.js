@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기 (베타)
 // @namespace    https://github.com/PC-CAL/PC-PARTS-DATA/beta
-// @version      1.8.0.1
+// @version      1.8.0.2
 // @updateURL    https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @downloadURL  https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
@@ -7990,12 +7990,14 @@ const PCC = (() => {
     } else if (it.prices.length > 1 || (it.prices.length === 1 && it.prices[0].opt) || (row.opt && it.cat !== 'SSD')) {
       // 12/24: 램을 '동일스펙 최저가'로 계산 중이면 옵션 단가도 그 값으로 (단가 × 개수 = 오른쪽 금액이 맞게)
       const unit = p => (it.cat === 'RAM' && row.ramMode === 'same' && p.sameSpec != null ? p.sameSpec : p.price);
-      const opts = it.prices.map(p => ({ v: p.opt, t: (optText(it, p.opt) || '기본') + (unit(p) == null ? ' (판매 정보 없음)' : ' · ' + won(unit(p)) + (unit(p) !== p.price ? ' (동일스펙)' : '')) }));
+      if (it.cat === 'RAM') needRamLast(it);
+      const none = p => { const l = ramLast(it, p.opt); return l ? ` · 품절, ${lastText(l)}` : ' (판매 정보 없음)'; };
+      const opts = it.prices.map(p => ({ v: p.opt, t: (optText(it, p.opt) || '기본') + (unit(p) == null ? none(p) : ' · ' + won(unit(p)) + (unit(p) !== p.price ? ' (동일스펙)' : '')) }));
       if (row.opt && !it.prices.some(p => p.opt === row.opt)) opts.unshift({ v: row.opt, t: optText(it, row.opt) + ' (판매 정보 없음)' });
       const os = el('select', { title: optLabel(it.cat) }, opts.map(o => el('option', { value: o.v, selected: o.v === row.opt, text: o.t })));
       os.addEventListener('change', () => { row.opt = os.value; row.custom = null; saveBuild(); render(); });
       if (it.cat === 'RAM') {   // 12/26: '(동일스펙)' 글자 유무로 폭이 달라져 옆 드롭다운이 움직이던 것 — 두 경우의 글자를 모두 넣은 안 보이는 드롭다운을 겹쳐 폭을 맞춤
-        const wide = it.prices.flatMap(p => [p.price, p.sameSpec].map(v => (optText(it, p.opt) || '기본') + (v == null ? ' (판매 정보 없음)' : ' · ' + won(v) + (v !== p.price ? ' (동일스펙)' : ''))));
+        const wide = it.prices.flatMap(p => [p.price, p.sameSpec].map(v => (optText(it, p.opt) || '기본') + (v == null ? none(p) : ' · ' + won(v) + (v !== p.price ? ' (동일스펙)' : ''))));
         sub.append(fixW(os, wide));
       } else sub.append(os);
     }
@@ -8044,6 +8046,7 @@ const PCC = (() => {
       if (pk) below.push(pkgNote());
       const po = row.opt ? it.prices.find(x => x.opt === row.opt) : it.prices[0];
       if (row.ramMode === 'same' && row.custom == null) { const n = sameFromEl(po, it); if (n) below.push(el('div', { class: 'sfline' }, n)); }
+      if (po && po.price == null && po.sameSpec != null && row.ramMode === 'same') { const l = ramLast(it, po.opt); if (l) below.push(el('div', { class: 'sfline' }, el('span', { class: 'hint', text: `담은 제품 ${optText(it, po.opt)}: 품절, ${lastText(l)}` }))); }
     }
     const ra = rowAlt(row);
     if (it.cat === 'SSD') {
@@ -8494,6 +8497,20 @@ const PCC = (() => {
   // 품절: 지금 가격이 없는 제품이 마지막으로 팔리던 때까지의 추이 (뒤의 '가격 없음' 구간은 뗌)
   const soldSeries = (d, name, opt) => { const g = trendSeries(d, name, opt, 0); if (!g) return null; while (g.length && !g[g.length - 1].p) g.pop(); if (!g.length) return null; const l = g[g.length - 1]; if (l.z > l.a) l.b = l.z; return g; };
   const soldDay = t => (kst(t).getUTCFullYear() === kst(Date.now()).getUTCFullYear() ? '' : kst(t).getUTCFullYear() + '년 ') + mdOf(t);
+  // 1.8.0.2: 품절된 램 용량의 마지막 가격 { price, z } — 보여 주기만 하고 합계에는 넣지 않음 (사용자 결정 12/29)
+  function ramLast(it, opt) {
+    const d = (trends.RAM || {}).d, g = d && it.cat === 'RAM' ? soldSeries(d, it.name, opt) : null, l = g && g[g.length - 1];
+    return l && l.p ? { price: l.p, z: l.z } : null;
+  }
+  const lastText = l => `마지막 ${won(l.price)} (${soldDay(l.z)})`;
+  // 품절된 용량이 있는 램이 화면에 있을 때 기록을 한 번 받고, 받으면 다시 그림 (글을 쓰거나 목록을 펼친 중이면 끝날 때까지 기다림)
+  let ramLastJob = false;
+  function needRamLast(it) {
+    if (ramLastJob || (trends.RAM || {}).d || !it.prices.some(p => p.price == null)) return;
+    ramLastJob = true;
+    const show = () => { if (backTyping() || (root.activeElement || {}).tagName === 'SELECT') setTimeout(show, 700); else render(); };
+    Promise.resolve(loadTrend('RAM')).then(() => { ramLastJob = false; if ((trends.RAM || {}).d) show(); });
+  }
   function soldBox(it, msg) {
     if (!TREND_FILE[it.cat] || it.bundleOf) return null;
     const box = el('div', { class: 'soldbox' }), job = loadTrend(it.cat); let done = false;
@@ -8575,9 +8592,10 @@ const PCC = (() => {
     else if (it.cat === 'RAM' && it.prices.every(p => p.price == null && p.sameSpec == null)) d.append(soldMsg = el('div', { class: 'msg', text: '현재 판매 가격 정보가 없습니다.' }), el('div', { class: 'hint py6', text: '나온 용량: ' + it.prices.map(p => optText(it, p.opt)).join(', ') }));
     else if (it.cat === 'RAM') {
       const t = el('table', { class: 'prices' }, el('tr', {}, el('th', { text: '용량' }), el('th', { class: 'num', text: '제품 최저가' }), el('th', { class: 'num', text: '동일스펙 최저가' })));
-      const want = capFilter();
+      const want = capFilter(); needRamLast(it);
       it.prices.forEach(p => {
-        const pc = p.price == null ? el('td', { class: 'num' }, el('span', { class: 'hint', text: '판매 정보 없음' })) : el('td', { class: 'num', text: won(p.price) });
+        const last = p.price == null ? ramLast(it, p.opt) : null;
+        const pc = last ? el('td', { class: 'num' }, el('span', { class: 'hint', text: '품절' }), el('div', { class: 'hint', text: lastText(last) })) : p.price == null ? el('td', { class: 'num' }, el('span', { class: 'hint', text: '판매 정보 없음' })) : el('td', { class: 'num', text: won(p.price) });
         const sc = el('td', { class: 'num', text: won(p.sameSpec) });
         const n = sameFromEl(p); if (n) sc.append(el('div', {}, n));
         // 용량 칸: 패키지는 구성(16GB×2), 용량별 M다이·이슈, 그 용량 다나와 검색 링크
