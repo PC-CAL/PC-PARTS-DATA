@@ -3,7 +3,7 @@ import json, re
 from lib import SITE
 
 CASES = {}
-SINCE = {}   # 정식에 아직 없는 기능의 견적: {'A14': '1.8.0.1'} — 그보다 낮은 버전에서는 건너뜀
+SINCE = {'A14': '1.8.0.1', 'A15': '1.8.0.1', 'A16': '1.8.0.1'}   # 정식에 아직 없는 기능의 견적: {'A14': '1.8.0.1'} — 그보다 낮은 버전에서는 건너뜀
 def case(n):
     def deco(f): CASES[n] = f; return f
     return deco
@@ -152,6 +152,32 @@ async def a13(P, c, q):
     """잡혀야 하는 줄과 잡히면 안 되는 줄"""
     rows, t = await names({'메인보드': 'ASUS PRIME B760M-A D4'})(P, c, q, 'A13')
     c('PALIT RTX 5070 OC는 담지 않음', len(rows) == 1 and '세부 모델명 미기재' in t, len(rows)); c('후보 3개', len(set(re.findall(r'PALIT 지포스 RTX 5070 [^\n]+', t))) == 3)
+
+@case('A14')
+async def a14(P, c, q):
+    """라디에이터 팬 교체: 두께"""
+    await P.calc(q('A14')); rows = await P.rows(); t = checks(await P.text())
+    c('부품 5개', len(rows) == 5, len(rows)); c('기본 팬: 두께 문제 없음', '너무 두꺼움' not in t); c('기본 팬: 교체 안내 없음', '라디에이터 팬 교체' not in t)
+    await P.pick('CPU쿨러', '라디에이터 팬', '라디 팬: 시스템팬으로 교체'); t = checks(await P.text())
+    c('교체: 57mm로 너무 두꺼움', '360mm 수랭이 너무 두꺼움 (라디+팬 57mm)' in t); c('교체 안내', '라디에이터 팬 교체 (시스템팬 3개)' in t); c('화면 밖으로 넘친 칸 없음', await P.wide() == 0)
+    await P.pg.reload(); await P.ready(); t = checks(await P.text())
+    c('새로고침해도 남음', '360mm 수랭이 너무 두꺼움 (라디+팬 57mm)' in t)
+    await P.pick('CPU쿨러', '라디에이터 팬', '라디 팬: 기본 팬'); c('되돌리면 문제 없음', '너무 두꺼움' not in checks(await P.text()))
+
+@case('A15')
+async def a15(P, c, q):
+    """라디에이터 팬 교체: 팬 자리"""
+    await P.calc(q('A15')); t = checks(await P.text()); c('기본 팬: 푸시풀 안내', '푸시풀(샌드위치)로 달아야' in t)
+    await P.pick('CPU쿨러', '라디에이터 팬', '라디 팬: 시스템팬으로 교체'); t = checks(await P.text())
+    c('교체: 푸시풀 안내 없음', '푸시풀(샌드위치)로 달아야' not in t); c('교체 안내', '라디에이터 팬 교체 (시스템팬 3개)' in t)
+    await P.pick('CPU쿨러', '라디에이터 팬', '라디 팬: 교체, 기본 팬은 케이스에'); t = checks(await P.text())
+    c('기본 팬도 사용: 1개 줄이라는 안내', '떼어 낸 기본 팬을 1개 줄여 달아도' in t); c('화면 밖으로 넘친 칸 없음', await P.wide() == 0)
+
+@case('A16')
+async def a16(P, c, q):
+    """라디에이터 팬 교체 칸이 안 보여야 하는 견적"""
+    await P.calc(q('A16')); rows = await P.rows(); c('부품 5개', len(rows) == 5, len(rows))
+    c('라디 팬 칸 없음', await P.pg.locator('select[title="라디에이터 팬"]:visible').count() == 0); c('라디 위치 칸은 있음', await P.pg.locator('select[title="라디에이터 장착 위치"]:visible').count() == 1)
 
 
 # ---------- 상시 점검 ----------

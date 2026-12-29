@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기 (베타)
 // @namespace    https://github.com/PC-CAL/PC-PARTS-DATA/beta
-// @version      1.8.0.0
+// @version      1.8.0.1
 // @updateURL    https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @downloadURL  https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
@@ -1223,25 +1223,33 @@ const PCC = (() => {
   // 12/25(1.4.1.1): 라디에이터 팬 계획. 팬 미포함(팬리스) 수랭은 견적의 시스템팬을 라디에이터에 먼저 달고 모자란 수만 따로 셈(이중 계산 방지)
   //   need 라디에 필요한 팬 / fill 시스템팬으로 채운 수 / lack 모자란 수 / extra 시스템팬 말고 라디 팬이 차지하는 자리 / second 푸시풀(라디 양쪽에 팬)로 더 겹쳐 달 수 있는 시스템팬 수
   //   at 라디와 같은 위치로 고른 시스템팬 수 / pp 그중 자리가 모자라 겹쳐 다는 수 / loose 위치를 안 고른 채 라디에 쓰인 수 / thick 라디+팬 두께, thick2 푸시풀 두께(mm)
+  // 1.8.0.1: 쿨러 줄의 rfan = 'swap'(기본 팬을 떼고 시스템팬으로 교체) / 'reuse'(교체하고 뗀 기본 팬은 케이스 팬으로). 라디에 맞는 시스템팬이 견적에 있을 때만 적용
+  function radSwapOk(rows) {
+    const it = (rows.find(r => r.it && r.it.cat === 'CPU쿨러') || {}).it, rad = radInfo(it);
+    if (!rad || !rad.fans || it.noFans || it.aio !== undefined || /^\s*(없음|미포함|x)/i.test(spec(it, '팬 사양'))) return false;
+    return rows.some(r => r.it && r.it.cat === '시스템팬' && fanSize(r.it) === rad.fanSize && fanUni(r.it) <= rad.fans);
+  }
+  const radSwapOf = rows => { const r = rows.find(x => x.it && x.it.cat === 'CPU쿨러'), v = (r && r.rfan) || ''; return (v === 'swap' || v === 'reuse') && radSwapOk(rows) ? v : ''; };
   function radFanPlan(rows) {
     const cr = rows.find(r => r.it && r.it.cat === 'CPU쿨러'), it = cr && cr.it, rad = radInfo(it);
     if (!rad || !rad.fans) return null;
     const cs = (rows.find(r => r.it && r.it.cat === '케이스') || {}).it, aio = !!cs && it.bundleOf === cs.name && it.aio !== undefined;   // aio = 케이스 동봉 수랭 (자리 고정)
     const pos = aio ? it.aio : radAt(rows, it), need = rad.fans, z = rad.fanSize;
-    const fanless = !it.noFans && /^\s*(없음|미포함|x)/i.test(spec(it, '팬 사양'));
+    const swap = radSwapOf(rows), reuse = swap === 'reuse' ? need : 0;   // 교체 = 팬 미포함 수랭과 똑같이 시스템팬을 라디에 먼저 씀. reuse 케이스 팬으로 돌린 기본 팬 수
+    const fanless = !!swap || (!it.noFans && /^\s*(없음|미포함|x)/i.test(spec(it, '팬 사양')));
     const L = rows.filter(r => r.it && r.it.cat === '시스템팬' && fanSize(r.it) === z).map(r => {
       const u = fanUnits(r), sp = fanPosSplit(r.pos, u), here = sp && pos ? sp[pos] || 0 : 0;
-      return { n: fanUni(r.it) > need ? 0 : sp ? (pos ? here : u) : u, here, free: !sp, uni: fanUni(r.it), t: Number((String(spec(r.it, '팬 두께')).match(/([\d.]+)\s*T/i) || [])[1]) || 25 };
+      return { n: fanUni(r.it) > need ? 0 : sp ? (pos ? here : u) : u, here, free: !sp, rev: isRevFan(r.it), uni: fanUni(r.it), t: Number((String(spec(r.it, '팬 두께')).match(/([\d.]+)\s*T/i) || [])[1]) || 25 };
     }).filter(x => x.n).sort((a, b) => (b.here > 0) - (a.here > 0) || (b.n >= need) - (a.n >= need));   // 라디 위치로 고른 팬 → 한 줄로 다 채우는 팬 순으로 먼저 씀
     const all = L.reduce((a, x) => a + x.n, 0), at = L.reduce((a, x) => a + x.here, 0);
-    const take = (from, k) => { let left = k, skip = from, t = 0, loose = 0; for (const x of L) { const s = Math.min(skip, x.n); skip -= s; const g = Math.min(left, x.n - s); if (g > 0) { left -= g; t = Math.max(t, x.t); if (x.free) loose += g; } } return { t, loose }; };
+    const take = (from, k) => { let left = k, skip = from, t = 0, loose = 0, rev = true; for (const x of L) { const s = Math.min(skip, x.n); skip -= s; const g = Math.min(left, x.n - s); if (g > 0) { left -= g; t = Math.max(t, x.t); rev = rev && x.rev; if (x.free) loose += g; } } return { t, loose, rev: rev && left < k }; };
     const fill = fanless ? Math.min(need, all) : 0, lack = fanless ? need - fill : 0, extra = fanless ? lack : it.noFans || (aio && !pos) ? 0 : need, second = aio ? 0 : Math.min(need, all - fill);
     const one = take(0, fill), two = take(fill, second);
     const cap = cs && pos ? (caseFanSlots(cs)[pos] || {})[z] || 0 : 0, tot = at + (fanless ? Math.max(0, need - at) : need);
     const pp = cap && !aio ? Math.max(0, Math.min(tot - cap, need, tot - need)) : 0;
     const rt = parseFloat(spec(it, '라디 두께')) || 0, base = parseFloat(spec(it, '라디+팬 두께')) || 0;
     const thick = fanless && one.t && rt ? Math.round((rt + one.t) * 10) / 10 : base;
-    return { fanless, size: rad.size, fanSize: z, pos, need, fill, lack, extra, second, at, tot, pp, uni: Math.min(...L.map(x => x.uni), 9), loose: one.loose, fanT: one.t, thick, thick2: thick ? Math.round((thick + (two.t || 25)) * 10) / 10 : 0 };
+    return { swap, reuse, rev: one.rev, fanless, size: rad.size, fanSize: z, pos, need, fill, lack, extra, second, at, tot, pp, uni: Math.min(...L.map(x => x.uni), 9), loose: one.loose, fanT: one.t, thick, thick2: thick ? Math.round((thick + (two.t || 25)) * 10) / 10 : 0 };
   }
   // 푸시풀로 달 때 라디 자리별 두께 판정: ok 들어감 / near 1~2mm 초과 / over 두꺼움 / unk 케이스 최대 두께 미상 (라디 크기가 맞는 자리만)
   function pushPullFit(cs, plan) {
@@ -1289,6 +1297,7 @@ const PCC = (() => {
       pump = water; coolFans = it.noFans ? 0 : fanCount(spec(it, '팬 사양'));
       const rp = radFanPlan(rows);
       if (it.noFans) coolNote = ', 쿨러 팬은 케이스 기본 팬에 포함';
+      else if (rp && rp.swap) { coolFans = rp.lack + rp.reuse; coolNote = `, 기본 팬을 떼고 시스템팬 ${rp.fill}개를 라디에 사용${rp.lack ? ` + 모자란 ${rp.lack}개` : ''}${rp.reuse ? ` + 케이스에 단 기본 팬 ${rp.reuse}개` : ''}`; }
       else if (rp && rp.fanless) { coolFans = rp.lack; coolNote = rp.fill ? `, 팬 미포함 → 시스템팬 ${rp.fill}개를 라디에 사용${rp.lack ? ` + 모자란 ${rp.lack}개` : ''}` : ', 팬 미포함 → 라디 크기만큼 단 기준'; }
       else if (!coolFans && water) {
         const m = it.name.match(/(120|140|240|280|360|420|480)/);
@@ -1885,7 +1894,7 @@ const PCC = (() => {
           const near = judge.filter(j => j.why === 'near');
           const why = j => j.why === 'size' ? (/^\s*x\s*$/i.test(j.t) ? '라디 자리 없음' : `${size}mm 미지원 (${j.t})`)
             : [j.dT > 0 ? `두께 ${j.dT}mm 초과 (라디+팬 ${thickSum}mm / 최대 ${j.mt}mm)` : '', j.dL > 0 ? `길이 ${j.dL}mm 초과 (라디 ${radLen}mm / 최대 ${j.ml}mm)` : ''].filter(Boolean).join(', ');
-          const fanNote = useT ? ` · 팬 미포함 제품이라 견적의 시스템팬(${rp.fanT}T)을 라디에이터에 단 기준(라디+팬 ${thickSum}mm)으로 계산` : fanless ? ` · 팬리스(또는 팬 두께 미상) 제품이라 일반 25T 팬을 단 기준(라디+팬 ${thickSum}mm)으로 계산` : '';
+          const fanNote = useT ? ` · ${rp.swap ? '기본 팬을 떼고' : '팬 미포함 제품이라'} 견적의 시스템팬(${rp.fanT}T)을 라디에이터에 단 기준(라디+팬 ${thickSum}mm)으로 계산` : fanless ? ` · 팬리스(또는 팬 두께 미상) 제품이라 일반 25T 팬을 단 기준(라디+팬 ${thickSum}mm)으로 계산` : '';
           if (pos.length) {
             if (ok.length) add('ok', `${size}mm 수랭 장착 가능 (${ok.map(p => p[0]).join('·')})` + fanNote);
             else if (near.length) add('note', `${size}mm 수랭: 케이스 지원값보다 1~2mm 커서 확인 필요 (${near.map(j => j.n).join('·')})`, near.map(j => `${j.n}: ${why(j)}`).join(' / ') + ' · 오차 범위라 대부분 장착되지만, 팬·호스 위치에 따라 빠듯할 수 있습니다.' + fanNote);
@@ -2029,11 +2038,16 @@ const PCC = (() => {
     if (cs) { const cp = caseFanPlaces(cs); if (cp.state === 'loose' && cp.loose) add('note', `케이스 기본 팬 ${cp.loose}개 미장착`); }
     const radPlan = radFanPlan(rows);
     // 상단이 막힌 어항형에 수랭을 측면 흡기로 달면 기본 팬(정방향)은 바깥쪽에 달려 안쪽에는 라디에이터만 보임 → 보기 좋게 다는 두 방법
-    if (cs && radPlan && radPlan.pos === '측면' && !radPlan.fanless && fanModes(cs).length && !radIsOut(rows, cool) && !radPlan.pp && !isRevFan(cool) && !(opt && opt.partial))
-      add('note', '측면 흡기 라디에이터: 안쪽에 팬이 안 보임', `수랭 기본 팬을 흡기로 달면 팬이 라디에이터 바깥쪽에 가려집니다. 팬이 보이게 하려면 안쪽에 역방향 ${radPlan.fanSize}mm 팬 ${radPlan.need}개를 더해 샌드위치로 달거나, 기본 팬을 떼고 역방향 팬 ${radPlan.need}개로 바꿔 답니다. 기본 팬을 그대로 쓰려면 라디 위치를 '측면 라디 (배기)'로 고르세요.`);
+    if (cs && radPlan && radPlan.pos === '측면' && (radPlan.swap ? radPlan.fill && !radPlan.rev : !radPlan.fanless && !isRevFan(cool)) && fanModes(cs).length && !radIsOut(rows, cool) && !radPlan.pp && !(opt && opt.partial))
+      add('note', '측면 흡기 라디에이터: 안쪽에 팬이 안 보임', radPlan.swap ? `라디에이터에 다는 시스템팬이 정방향이라, 흡기로 달면 팬이 라디에이터 바깥쪽에 가려집니다. 팬이 보이게 하려면 역방향(리버스) 팬 ${radPlan.need}개로 바꾸거나, 라디 위치를 '측면 라디 (배기)'로 고르세요.` : `수랭 기본 팬을 흡기로 달면 팬이 라디에이터 바깥쪽에 가려집니다. 팬이 보이게 하려면 안쪽에 역방향 ${radPlan.fanSize}mm 팬 ${radPlan.need}개를 더해 샌드위치로 달거나, 기본 팬을 떼고 역방향 팬 ${radPlan.need}개로 바꿔 답니다. 기본 팬을 그대로 쓰려면 라디 위치를 '측면 라디 (배기)'로 고르세요.`);
     if (radPlan && radPlan.fanless && !(opt && opt.partial)) {
       const { need, fill, lack, fanSize: z, size } = radPlan;
-      if (lack) add('warn', `라디에이터에 달 팬 ${lack}개가 더 필요함`, `팬 미포함 수랭(${size}mm)이라 ${z}mm 팬 ${need}개가 필요한데, ${fill ? `견적의 시스템팬으로 ${fill}개만 채웁니다` : `견적에 ${z}mm 시스템팬이 없습니다`}. ${cs && new RegExp(z + 'mm').test(spec(cs, '기본 제공 팬')) ? `시스템팬을 더 담거나 케이스 기본 팬(${z}mm)을 옮겨 달아야 합니다.` : '시스템팬을 더 담아 주세요.'}`);
+      if (radPlan.swap) {
+        const keep = radPlan.reuse ? `떼어 낸 기본 팬 ${need}개는 케이스 팬으로 계산했습니다.` : `떼어 낸 기본 팬 ${need}개는 쓰지 않는 것으로 계산했습니다.`;
+        if (lack) add('warn', `라디에이터에 달 시스템팬 ${lack}개가 더 필요함`, `라디에이터(${size}mm)의 기본 팬을 ${z}mm 시스템팬 ${need}개로 바꿔야 하는데 ${fill ? `${fill}개만 채웁니다` : '달 수 있는 팬이 없습니다'}. 시스템팬을 더 담아 주세요.${rows.some(r => r.it && r.it.cat === '시스템팬' && r.pos) ? ' 다른 위치를 고른 시스템팬은 라디에이터에 쓰지 않는 것으로 계산합니다.' : ''}`);
+        else add('note', `라디에이터 팬 교체 (시스템팬 ${fill}개)`, `${keep} 쿨러 성능 점수는 기본 팬 기준입니다.`);
+      }
+      else if (lack) add('warn', `라디에이터에 달 팬 ${lack}개가 더 필요함`, `팬 미포함 수랭(${size}mm)이라 ${z}mm 팬 ${need}개가 필요한데, ${fill ? `견적의 시스템팬으로 ${fill}개만 채웁니다` : `견적에 ${z}mm 시스템팬이 없습니다`}. ${cs && new RegExp(z + 'mm').test(spec(cs, '기본 제공 팬')) ? `시스템팬을 더 담거나 케이스 기본 팬(${z}mm)을 옮겨 달아야 합니다.` : '시스템팬을 더 담아 주세요.'}`);
       else add('ok', `팬 미포함 수랭: 견적의 시스템팬 ${fill}개를 라디에이터에 사용`);
     }
     // 시스템팬: 케이스 팬 자리, 메인보드 팬·ARGB 헤더, 커넥터 방식 (개수 제한 없이 담고, 여기서 판단)
@@ -2047,7 +2061,8 @@ const PCC = (() => {
       const caseFeat = cs ? String(spec(cs, '부가기능') || '') : '';
       const fanHub = /팬\s*허브|팬허브/.test(caseFeat) || hubOpt, argbHub = /ARGB\s*\+?\s*팬?\s*허브|ARGB\s*허브/i.test(caseFeat) || hubOpt;
       // 수랭 라디에이터 팬도 케이스 팬 자리를 차지함 (팬 미포함 수랭은 시스템팬으로 채우고 모자란 수만, 푸시풀로 겹친 팬은 자리를 안 차지함)
-      const radFans = radPlan ? radPlan.extra : 0, ppAt = radPlan ? radPlan.pp : 0;
+      const radFans = radPlan ? radPlan.extra : 0, ppAt = radPlan ? radPlan.pp : 0, reuse = radPlan ? radPlan.reuse : 0;
+      if (reuse) bySize[radPlan.fanSize] = (bySize[radPlan.fanSize] || 0) + reuse;   // 케이스에 다는 수랭 기본 팬
       if (cs) {
         const pos = ['전면', '상단', '후면', '하단', '측면'];
         const cap = { 120: n(spec(cs, '120mm 팬 장착 수')), 140: n(spec(cs, '140mm 팬 장착 수')) };
@@ -2057,21 +2072,22 @@ const PCC = (() => {
         const seat = z => bySize[z] - (radPlan && Number(z) === radPlan.fanSize ? ppAt : 0);
         const lack = Object.keys(bySize).filter(z => (z === '120' || z === '140') && seat(z) > cap[z]);
         const odd = Object.keys(bySize).filter(z => z !== '120' && z !== '140');
-        const use = units + radFans - ppAt, sum = `시스템팬 ${units}개${radPlan && radPlan.fill ? `(${radPlan.fill}개는 라디에이터에 사용)` : ''}${radFans ? ` + 라디에이터 팬 ${radFans}개${radPlan.fanless ? '(더 필요한 팬)' : ''}` : ''}`;
+        const use = units + reuse + radFans - ppAt, sum = `시스템팬 ${units}개${radPlan && radPlan.fill ? `(${radPlan.fill}개는 라디에이터에 사용)` : ''}${reuse ? ` + 떼어 낸 기본 팬 ${reuse}개` : ''}${radFans ? ` + 라디에이터 팬 ${radFans}개${radPlan.fanless ? '(더 필요한 팬)' : ''}` : ''}`;
         // 자리보다 많으면, 라디 양쪽에 겹쳐 다는 푸시풀(샌드위치)로 들어가는지 확인
         const over = Math.max(total ? use - total : 0, ...lack.map(z => seat(z) - cap[z]), 0);
         const ppN = over > 0 && radPlan ? Math.ceil((ppAt + over) / radPlan.uni) * radPlan.uni : 0;   // N개 일체형은 묶음 단위로
         const ppOk = over > 0 && over <= more && ppN <= radPlan.second && lack.every(z => Number(z) === radPlan.fanSize);
         const fit = ppOk ? pushPullFit(cs, radPlan) : [], ppBad = ppOk && fit.length && fit.every(f => f.st === 'over');
-        const ppNo = ppBad ? ` · 푸시풀(라디 양쪽에 팬)로 겹쳐 달아도 너무 두꺼움: ${pushPullText(fit, radPlan)}` : '';
+        const noReuse = reuse && over > 0 && over <= reuse ? ` · 떼어 낸 기본 팬을 ${over < reuse ? `${over}개 줄여 달면` : '케이스에 달지 않으면'} 들어갑니다.` : '';
+        const ppNo = noReuse + (ppBad ? ` · 푸시풀(라디 양쪽에 팬)로 겹쳐 달아도 너무 두꺼움: ${pushPullText(fit, radPlan)}` : '');
         if (ppOk && fit.length && !ppBad) {
           const off = Math.min(def, Math.max(0, use + ppAt - ppN + def - total));
-          add('note', `푸시풀(샌드위치)로 달아야 팬이 다 들어감`, `${sum}${radFans ? ` = ${units + radFans}개` : ''}, 케이스 팬 자리 ${total}개 → 시스템팬 ${ppN}개를 라디에이터 반대쪽에 겹쳐 달면 들어갑니다. ${pushPullText(fit, radPlan)}${off ? ` · 케이스 기본 팬 ${off}개는 떼고 다는 기준` : ''}`);
+          add('note', `푸시풀(샌드위치)로 달아야 팬이 다 들어감`, `${sum}${radFans || reuse ? ` = ${units + reuse + radFans}개` : ''}, 케이스 팬 자리 ${total}개 → 시스템팬 ${ppN}개를 라디에이터 반대쪽에 겹쳐 달면 들어갑니다. ${pushPullText(fit, radPlan)}${off ? ` · 케이스 기본 팬 ${off}개는 떼고 다는 기준` : ''}${noReuse.replace('줄여 달면', '줄여 달아도').replace('달지 않으면', '달지 않아도')}`);
         }
         else if (lack.length) add('bad', '케이스에 시스템팬 자리가 부족함', lack.map(z => `${z}mm 팬 ${bySize[z]}개, 케이스 ${z}mm 자리 ${cap[z]}개`).join(' / ') + ppNo);
         else if (total && use > total) add('bad', '케이스 팬 자리보다 팬이 많음', `${sum}, 케이스 팬 자리 ${total}개` + ppNo);
         else if (total && use + def > total) add('note', '케이스 기본 팬을 바꿔 달아야 다 들어감', `기본 팬 ${def}개 + ${sum}${ppAt ? ` - 푸시풀로 겹친 팬 ${ppAt}개` : ''} = ${def + use}개, 케이스 팬 자리 ${total}개 → 기본 팬 일부를 떼고 교체하는 기준입니다.`);
-        else if (total) add('ok', `케이스 팬 자리 여유 (기본 ${def} + 시스템팬 ${units}${radPlan && radPlan.fill ? `(라디 ${radPlan.fill})` : ''}${radFans ? ` + 라디 ${radFans}` : ''}${ppAt ? ` - 푸시풀 ${ppAt}` : ''} / 자리 ${total}개)`);
+        else if (total) add('ok', `케이스 팬 자리 여유 (기본 ${def} + 시스템팬 ${units}${radPlan && radPlan.fill ? `(라디 ${radPlan.fill})` : ''}${reuse ? ` + 떼어 낸 기본 팬 ${reuse}` : ''}${radFans ? ` + 라디 ${radFans}` : ''}${ppAt ? ` - 푸시풀 ${ppAt}` : ''} / 자리 ${total}개)`);
         if (odd.length) add('note', `${odd.map(z => (z === '0' ? '크기 미상' : z + 'mm')).join(', ')} 팬은 케이스 장착 위치 직접 확인 필요`, '케이스 팬 자리는 120mm·140mm 기준으로만 계산합니다.');
         // 1.1.26: 장착 위치 — 위치를 고른 팬(나눠 달기 포함)·라디에이터를 위치별로 모아 그 위치의 자리와 비교
         const slots = caseFanSlots(cs), places = caseFanPlaces(cs);
@@ -2123,14 +2139,14 @@ const PCC = (() => {
           if (ps.length) add('note', `${ps.join('·')}에 정방향 팬`, `${ps.join('·')}은 흡기 자리입니다. 정방향 팬을 흡기로 쓰려면 뒤집어 달아야 하고, 팬 뒷면이 보여 깔끔해 보이지 않습니다. 역방향(리버스) 팬을 권장합니다.`);
         }
         // 위치를 골랐고 기본 팬 위치도 알면 위치별 안내('○○ 기본 팬을 떼고 교체')가 더 정확하므로 전체 개수 기준 안내는 뺌
-        if ((placed.length || (radPos && cool.bundleOf !== cs.name)) && places.state === 'ok') { const k = R.findIndex(x => x.title === '케이스 기본 팬을 바꿔 달아야 다 들어감'); if (k >= 0) R.splice(k, 1); }
+        if (!reuse && (placed.length || (radPos && cool.bundleOf !== cs.name)) && places.state === 'ok') { const k = R.findIndex(x => x.title === '케이스 기본 팬을 바꿔 달아야 다 들어감'); if (k >= 0) R.splice(k, 1); }
       }
       if (mb) {
         const heads = n(spec(mb, '팬헤더 수')), argbH = n(spec(mb, 'ARGB 헤더 수'));
         // 데이지체인 팬은 헤더 1개에 3개까지(12/26: 보통의 1A 헤더 기준, ARCTIC 안내와 같음), 아니면 팬마다 1개(1.1.26: N개 일체형은 한 세트당 1개) + CPU 쿨러 1개 + 수랭 펌프 1개
         //   무선 팬(리안리 UNI FAN Wireless 등)도 일부러 똑같이 셈: 수신기가 메인보드 4핀 팬 헤더로 전원을 받는 것이 기본 (SATA 분배 케이블은 선택). 1.1.25에서 뺐다가 되돌림
         const isDaisy = r => /데이지체인/.test(spec(r.it, '부가기능')), daisyTxt = fanRows.some(isDaisy) ? '\n데이지체인 팬은 헤더 1개에 3개까지 이어 다는 것으로 계산했습니다.' : '';
-        const need = fanRows.reduce((a, r) => a + (/전용/.test(spec(r.it, '커넥터')) ? 0 : isDaisy(r) ? Math.ceil(fanUnits(r) / 3) : fanBundles(r)), 0) + (cool && !(radPlan && radPlan.fanless && !radPlan.lack) ? 1 : 0) + (radPlan ? 1 : 0);   // 팬 미포함 수랭에 시스템팬을 다 채웠으면 쿨러 팬 헤더는 시스템팬 쪽에서 이미 셈
+        const need = fanRows.reduce((a, r) => a + (/전용/.test(spec(r.it, '커넥터')) ? 0 : isDaisy(r) ? Math.ceil(fanUnits(r) / 3) : fanBundles(r)), 0) + (cool && !(radPlan && radPlan.fanless && !radPlan.lack) ? 1 : 0) + (reuse ? 1 : 0) + (radPlan ? 1 : 0);   // 팬 미포함 수랭에 시스템팬을 다 채웠으면 쿨러 팬 헤더는 시스템팬 쪽에서 이미 셈
         if (heads && need > heads) {
           if (fanHub) add('note', `팬 헤더 ${heads}개보다 연결할 팬이 많음 (팬 허브 사용)`, `${hubOpt ? '팬 컨트롤러(허브)' : '케이스 팬 허브'}로 연결하면 됩니다. 필요 헤더 약 ${need}개 (CPU 쿨러·펌프 포함)`);
           else add('warn', '메인보드 팬 헤더 부족', `필요 약 ${need}개 (시스템팬·CPU 쿨러${radPlan ? '·펌프' : ''}), 메인보드 팬 헤더 ${heads}개 → 팬 분배(Y자) 케이블이나 팬 허브가 필요합니다.${daisyTxt}`);
@@ -2164,7 +2180,7 @@ const PCC = (() => {
         const aioOn = cs.aioPos !== undefined && (!cool || rows.some(r => r.it && r.it.cat === 'CPU쿨러' && r.it.bundleOf === cs.name));   // 케이스에 수랭이 미리 달려 있음
         if (aioOn && cs.aioPos) used[cs.aioPos] = Math.max(1, used[cs.aioPos]);
         const rad = aioOn && cool && cool.bundleOf === cs.name ? null : radInfo(cool);
-        if (radPlan) loose = Math.max(0, loose - radPlan.loose);   // 라디에 쓰는 시스템팬은 아래에서 라디 자리에 놓음
+        if (radPlan) loose = Math.max(0, loose - radPlan.loose) + radPlan.reuse;   // 라디에 쓰는 시스템팬은 아래에서 라디 자리에 놓음
         let radNote = '';
         if (rad && rad.fans) {
           let rp = radAt(rows, cool);
@@ -3276,7 +3292,7 @@ const PCC = (() => {
     r.hot = price >= r.price * (ssd ? 1.5 : 1.3) && price - r.price >= GA_MIN;
     return r.hot || any ? r : null;
   }
-  return { GAME_W, gradeAlt, mainGpu, mainSsd, gpuSlots, gpuTag, explainItems, buildVerdict, VERDICT, REC_GUIDE, recGuideOf, fanCount, fanUnits, fanBundles, fanUni, fanSize, caseFanSlots, caseFanPlaces, caseFanLayout, fanModes, fanPosSplit, radInfo, radFanPlan, fanLineCount, FAN_POS, compareRows, partId, specPairsFor, ramCapText, ramOptText, SPEC_KEYS, BIOS_MARK, SHEET_ID, SUMMARY_TAB, PARTS, GPU_CHIP_ORDER, gpuChipRank, pkgSticks, sticksFor, FIELD_META, rankOf, ramCapView, coolerSocketOk, m2Heatsinks, laneClass, chipRank, LANE_ORDER, askSpec, averageScores, checkBuild, psuCalc, caseKeepOf, psuTier, psuWatt, gpuPsuRec, PSU_W, mbForm, isPkg, ramPack, PKG_STICKS, cpuSocket, radFits, psuEps, psuPcie, fetchAll, buildDb, search, parseCsv, num, matchText, matchLine, parseLine, looksLikePart, wordsToText };
+  return { GAME_W, gradeAlt, mainGpu, mainSsd, gpuSlots, gpuTag, explainItems, buildVerdict, VERDICT, REC_GUIDE, recGuideOf, fanCount, fanUnits, fanBundles, fanUni, fanSize, caseFanSlots, caseFanPlaces, caseFanLayout, fanModes, fanPosSplit, radInfo, radFanPlan, radSwapOk, radSwapOf, fanLineCount, FAN_POS, compareRows, partId, specPairsFor, ramCapText, ramOptText, SPEC_KEYS, BIOS_MARK, SHEET_ID, SUMMARY_TAB, PARTS, GPU_CHIP_ORDER, gpuChipRank, pkgSticks, sticksFor, FIELD_META, rankOf, ramCapView, coolerSocketOk, m2Heatsinks, laneClass, chipRank, LANE_ORDER, askSpec, averageScores, checkBuild, psuCalc, caseKeepOf, psuTier, psuWatt, gpuPsuRec, PSU_W, mbForm, isPkg, ramPack, PKG_STICKS, cpuSocket, radFits, psuEps, psuPcie, fetchAll, buildDb, search, parseCsv, num, matchText, matchLine, parseLine, looksLikePart, wordsToText };
 })();
 
 // ===== 화면 =====
@@ -5268,7 +5284,7 @@ const PCC = (() => {
   });
 
 
-  const checkRows = () => build.rows.map(r => ({ it: byKey.get(r.key), count: r.count || 1, opt: r.opt, pos: r.pos || '', main: !!r.main })).filter(x => x.it);
+  const checkRows = () => build.rows.map(r => ({ it: byKey.get(r.key), count: r.count || 1, opt: r.opt, pos: r.pos || '', rfan: r.rfan || '', main: !!r.main })).filter(x => x.it);
 
   // ----- 내보내기 -----
   // ----- 조립비 (시트 계산기와 같은 컴퓨존 기준: 싱글공랭 3.5만, 듀얼공랭 4만, 수랭 4.5만, OS 설치 +1만) -----
@@ -5334,7 +5350,15 @@ const PCC = (() => {
     });
     return sel;
   }
-  const posText = r => { const it = byKey.get(r.key); return r.pos && it ? (it.cat === 'CPU쿨러' ? '라디 ' + r.pos : r.pos) : ''; };
+  // 1.8.0.1: 라디에이터 팬 교체 (견적에 라디에 맞는 시스템팬이 있을 때만 보임)
+  const RFAN = [['', '라디 팬: 기본 팬'], ['swap', '라디 팬: 시스템팬으로 교체'], ['reuse', '라디 팬: 교체, 기본 팬은 케이스에']];
+  function radFanSelect(row) {
+    const sel = el('select', { title: '라디에이터 팬' }, RFAN.map(([v, t]) => el('option', { value: v, selected: v === (row.rfan || ''), text: t })));
+    sel.addEventListener('change', () => { if (sel.value) row.rfan = sel.value; else delete row.rfan; saveBuild(); render(); });
+    return sel;
+  }
+  const posText = r => { const it = byKey.get(r.key); if (!it) return ''; const sw = it.cat === 'CPU쿨러' && r.rfan ? PCC.radSwapOf(checkRows()) : '';
+    return [r.pos ? (it.cat === 'CPU쿨러' ? '라디 ' + r.pos : r.pos) : '', sw ? '라디 팬 교체' + (sw === 'reuse' ? ', 기본 팬은 케이스에' : '') : ''].filter(Boolean).join(', '); };
 
   function exportData() {
     const n = v => { const d = String(v || '').replace(/[^\d]/g, ''); return d ? Number(d) : 0; };
@@ -5832,6 +5856,7 @@ const PCC = (() => {
     { const ex = exOf(build); if (ex.length) D.x = ex.map(x => (x.c > 1 ? [x.n, x.p, x.c] : [x.n, x.p])); }   // 12/26: 액세서리 (직접 적은 이름·1개 가격·개수)
     if (build.psu) D.u = build.psu;
     { const q = {}; build.rows.filter(x => byKey.get(x.key)).slice(0, 30).forEach((x, i) => { if (x.pos) q[i] = x.pos; }); if (Object.keys(q).length) D.q = q; }   // 1.1.26: 장착 위치
+    { const w = PCC.radSwapOf(checkRows()), i = build.rows.filter(x => byKey.get(x.key)).slice(0, 30).findIndex(x => x.cat === 'CPU쿨러'); if (w && i >= 0) D.w = [i, w]; }   // 1.8.0.1: 라디 팬 교체
     { const m = build.rows.filter(x => byKey.get(x.key)).slice(0, 30).findIndex(x => x.main && x.cat === 'SSD'); if (m >= 0) D.m = m; }   // 12/28: 사용자가 고른 주 SSD
     { const sl = numOf(build.sale), dc = numOf(build.discount); if (sl) D.k = dc ? [sl, dc] : [sl]; }   // 직접 입력한 완본체 판매가·할인 (1.1.8)
     // 이미지 메뉴에서 '상세 스펙'·'둘 다'를 골랐으면 공유 페이지에서도 상세 스펙 표를 같이 그림 (스펙은 링크를 열 때 최신 데이터로)
@@ -7407,7 +7432,7 @@ const PCC = (() => {
     const ex = exOf(b), exS = exSum(ex), asm = asmCalc(b), total = parts + exS + (asm ? asm.fee : 0);
     const missing = rows.filter(r => rowPrice(r) == null).length;
     const sale = numOf(b.sale), disc = numOf(b.discount), real = Math.max(0, sale - disc);
-    const cr = rows.map(r => ({ it: byKey.get(r.key), count: r.count || 1, opt: r.opt, pos: r.pos || '', main: !!r.main }));
+    const cr = rows.map(r => ({ it: byKey.get(r.key), count: r.count || 1, opt: r.opt, pos: r.pos || '', rfan: r.rfan || '', main: !!r.main }));
     const checks = PCC.checkBuild(cr, { psu: b.psu });
     return { rows, parts, ex, exS, asm, total, missing, sale, disc, real, diff: sale ? total - real : null, avg: PCC.averageScores(cr, avgMode()),
       bad: checks.filter(x => x.level === 'bad').length, warn: checks.filter(x => x.level === 'warn').length, checks };
@@ -8008,6 +8033,7 @@ const PCC = (() => {
       sub.append(cs);
     }
     if (it.cat === '시스템팬' || (it.cat === 'CPU쿨러' && it.aio === undefined && PCC.radInfo(it))) sub.append(posSelect(row, it));
+    if (it.cat === 'CPU쿨러' && PCC.radSwapOk(checkRows())) sub.append(radFanSelect(row));
     if (it.cat === 'RAM') {
       const pk = PCC.isPkg(it);
       const cs = el('select', { title: pk ? '세트 수 (패키지 한 세트 = 램 ' + PCC.PKG_STICKS + '개)' : '개수' }, (pk ? [1, 2] : [1, 2, 4]).map(n => el('option', { value: n, selected: n === row.count, text: n + (pk ? '세트' : '개') })));
