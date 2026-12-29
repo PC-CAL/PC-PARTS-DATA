@@ -1,0 +1,36 @@
+# 웹 자동 테스터: 실제 웹 화면을 크롬으로 열고 테스트 견적을 넣어 정답표(tester/cases.py)와 비교
+# - 베타나 정식 스크립트가 올라오면 자동 실행 (웹에 반영될 때까지 기다린 뒤 시작)
+# - 직접 실행: Actions → "웹 자동 테스트" → Run workflow
+# 저장소 내용은 바꾸지 않고, 결과는 실행 화면의 Summary와 result 파일에만 남음
+name: 웹 자동 테스트
+on:
+  push:
+    branches: [main]
+    paths: ['script/beta/**', 'script/pc-parts-calculator.user.js', 'tester/**', '.github/workflows/web-test.yml']
+  workflow_dispatch:
+    inputs:
+      target: { description: '어디를 (beta 또는 live)', default: beta, type: choice, options: [beta, live] }
+      only: { description: '견적 번호 (예: A11,A12). 비우면 전체', default: '' }
+permissions:
+  contents: read
+concurrency:
+  group: web-test-${{ github.event.inputs.target || 'push' }}
+  cancel-in-progress: true
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: 준비
+        run: |
+          pip install -q playwright
+          sudo apt-get update -qq && sudo apt-get install -y -qq fonts-noto-cjk > /dev/null
+      - name: 실행
+        env:
+          TARGET: ${{ github.event.inputs.target || 'beta' }}
+          ONLY: ${{ github.event.inputs.only }}
+        run: python3 tester/run.py --target "$TARGET" --only "$ONLY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: result, path: result, retention-days: 14 }
