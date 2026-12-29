@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기 (베타)
 // @namespace    https://github.com/PC-CAL/PC-PARTS-DATA/beta
-// @version      1.7.2.3
+// @version      1.7.2.4
 // @updateURL    https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @downloadURL  https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
@@ -728,6 +728,51 @@ const PCC = (() => {
   // 원문에 그 제품의 제조사 이름(영문·한글 별명 포함)이 있는지
   // 1.2.1: 한글로 적은 제조사(기가바이트·아수스 등)도 영문 이름으로 바꿔서 확인
   const brandIn = (it, line) => { const l = String(line || '').toLowerCase().replace(/\s+/g, ''), e = (toEnglish(String(line || '').toLowerCase()) || '').replace(/\s+/g, ''); return (it.brandKeys || []).some(b => b && (l.includes(b) || (e && e.includes(b)))); };
+  // 1.7.2.4: 줄여 적은 이름 — 분류마다 흔히 생략하는 말을 양쪽에서 빼고, 남은 단어가 서로 똑같은 제품이 하나뿐이면 그 제품으로 확정
+  //   뺀 말 중 규격(용량·ATX 버전·80PLUS 등급·모듈러·BTF·ARGB)은 따로 기억해 두고, 원문에 적힌 규격이 제품과 다르면 확정하지 않음
+  const SLIM = {
+    '그래픽카드': [[/ (지포스|라데온|geforce|radeon|rtx|gtx|rx)(?= )/g], [/ (gddr\d|g?d[4-7])x?(?= )/g], [/ (\d{1,2})\s?gb?(?= )/g, 'gb']],
+    '메인보드': [[/[ \/](?:ddr4|d4)(?= )/g, 'd4']],
+    'SSD': [[/ (m\.2|nvme|ssd)(?= )/g]],
+    'RAM': [[/ (?:패키지)(?= )/g, 'pkg'], [/ \d{1,3}\s?gb?(\s?[x×*]\s?\d)?(?= )/g], [/ [x×*]\s?\d(?= )/g]],
+    '파워서플라이': [[/ 80\s?plus\s?(스탠다드|스탠더드|화이트|브론즈|실버|골드|플래티넘|티타늄|standard|white|bronze|silver|gold|platinum|titanium)?(?= )/g, 'grade'], [/ atx\s?(\d\.\d)(?= )/g, 'atx'], [/ ((?:풀|세미)?\s?모듈러)(?= )/g, 'mod']],
+    '케이스': [[/ (강화유리)(?= )/g], [/ (?:btf)(?= )/g, 'btf']],
+    'CPU쿨러': [[/ (?:a-?)?rgb(?= )/g, 'argb']]
+  };
+  const GRADE_KO = { standard: '스탠다드', '스탠더드': '스탠다드', white: '스탠다드', '화이트': '스탠다드', bronze: '브론즈', silver: '실버', gold: '골드', platinum: '플래티넘', titanium: '티타늄' };
+  function slimWords(cat, text) {
+    let t = ' ' + String(text || '').toLowerCase().replace(/[()\[\]{}|,]/g, ' ').replace(/(ddr[45])\s+(?=\d{4})/g, '$1-');
+    if (cat === '그래픽카드') t = t.replace(/(rtx|gtx|rx)\s?(\d{4})/g, ' $1 $2 ').replace(/(\d{4})\s?(ti|super|xtx|xt|gre)(?![a-z0-9])/g, '$1 $2 ');
+    t = t.replace(/\s+/g, ' ') + ' ';
+    if (cat !== '파워서플라이') t = t.replace(/ 화이트(?= )/g, ' white').replace(/ 블랙(?= )/g, ' black');
+    t = t.replace(/ 갤럭시 galax /g, ' galax ');
+    const at = {};
+    for (const [re, k] of SLIM[cat]) t = t.replace(re, (m, g) => { if (k) at[k] = (typeof g === 'string' ? GRADE_KO[g] || g : '1').replace(/\s/g, ''); return ''; });
+    if (cat === '파워서플라이') t = t.replace(/ 화이트(?= )/g, ' white').replace(/ 블랙(?= )/g, ' black');
+    return { key: [...new Set(t.split(' ').filter(Boolean))].sort().join(' '), at };
+  }
+  function slimHit(db, p) {
+    const cats = p.cat ? (SLIM[p.cat] ? [p.cat] : []) : Object.keys(SLIM);
+    if (!cats.length) return null;
+    if (!db.slim) { db.slim = {}; db.items.forEach(it => { if (!SLIM[it.cat]) return; const k = slimWords(it.cat, it.name); const m = it.cat + '|' + k.key; (db.slim[m] = db.slim[m] || []).push({ it, at: k.at }); }); }
+    const tail = v => v.replace(/\*\s?\d+\s?(?:개|ea)?(?=\s|$)|\s[x×]\s?\d{1,2}\s*$|\s\d{1,2}\s?(?:개|ea)\s*$/gi, ' ');
+    const raw = String(p.line || '').replace(LABEL, ''), src = [raw, tail(raw), tail(raw.replace(NOISE, ' ').replace(VENDORS, ' '))];   // 'TWIN X2'처럼 이름 끝의 x2는 개수가 아닐 수 있어 그대로 먼저 봄
+    for (const v of src.slice()) { const en = v.split(/\s+/).map(w => (/[가-힣]/.test(w) && !/^(화이트|블랙|지포스|라데온)$/.test(w) && toEnglish(w.toLowerCase())) || w).join(' '); if (en !== v) src.push(en); }
+    for (const v of [...new Set(src)]) {
+      const g = [];
+      for (const c of cats) {
+        const f = slimWords(c, v);
+        for (const x of db.slim[c + '|' + f.key] || []) if (Object.keys(f.at).every(k => k === 'pkg' || (k === 'mod' && f.at[k] === '모듈러' ? x.at.mod : x.at[k] === f.at[k]))) g.push({ x, f });
+      }
+      if (g.length === 1) return g[0].x.it;
+      if (g.length > 1) {   // 여러 개면, 원문에 안 적은 규격이 제품에도 없는 쪽이 하나뿐일 때만 (D4를 안 적은 보드 = DDR5 보드, BTF를 안 적은 케이스 = 일반판)
+        const same = g.filter(({ x, f }) => Object.keys(x.at).every(k => k === 'gb' || k in f.at) && Object.keys(f.at).every(k => k in x.at));
+        if (same.length === 1 && !('gb' in same[0].x.at && !('gb' in same[0].f.at))) return same[0].x.it;
+        return null;
+      }
+    }
+    return null;
+  }
   function matchLine(db, line) {
     // 1.2.0: 칩셋 등급이 다음 단어와 붙은 표기 'RTX 5060 TiGAMING DUO' → '5060 Ti GAMING DUO'
     line = String(line || '').replace(/(\d{4}\s?)(Ti|XTX|XT|GRE|SUPER)(?=[A-Za-z가-힣]{2})/g, '$1$2 ')
@@ -811,6 +856,8 @@ const PCC = (() => {
         if (best !== cands[0] && cheap(best) < Infinity) { cands.splice(cands.indexOf(best), 1); cands.unshift(best); }
       }
     }
+    const slim = cands.length && !cands[0].exact ? slimHit(db, p) : null;
+    if (slim) { const x = cands.find(c => c.it === slim) || { it: slim, s: 0.9 }; return { ...p, cat: slim.cat, cands: [{ ...x, s: Math.max(x.s, 0.9) }, ...cands.filter(c => c !== x)].slice(0, 8), check: false }; }
     cands = cands.slice(0, 8);
     // 사진 속 글자 조각 같은 쓰레기 줄 거르기: 점수가 충분하고, 3글자 이상 단어가 실제로 하나 이상 맞아야 함
     const hitTok = (it, t, i) => hasTok(it, t) || (/^[가-힣]{2,}$/.test(t) && (it.sq || (it.sq = it.search.replace(/\s+/g, ''))).includes(t)) || ((/\d/.test(t) || t.length >= 5) && stoks[i].length >= 3 && it.shape && it.shape.includes(stoks[i]));
