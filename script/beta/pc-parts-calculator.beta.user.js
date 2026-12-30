@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기 (베타)
 // @namespace    https://github.com/PC-CAL/PC-PARTS-DATA/beta
-// @version      1.8.0.2
+// @version      1.8.1.0
 // @updateURL    https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @downloadURL  https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
@@ -1575,7 +1575,10 @@ const PCC = (() => {
       // 1.1.27: 둘이 나눠 쓰는 경우 ("M.2 3번 슬롯과 PCIe 4.0 x16(@4) 슬롯 동시 사용 시 둘 다 x2로 작동")
       const pairSrc = src.replace(/M\.2[^,]*?슬롯(?:과|와)?/g, '');
       const pair = trig && /동시/.test(src) && /M\.2/i.test(src) && /PCIe|x16|\(@/i.test(pairSrc) && !usb4;
-      if (rev || pair) hit.push(/\(@\d\)|[2-5]번/.test(rev ? src : pairSrc) ? 'M.2와 서브 슬롯 공유' : 'M.2와 메인 슬롯 공유');
+      // 1.8.1: PCIe 서브 슬롯을 쓰면 SATA가 꺼지는 경우 ("PCIe 3.0 x16(@1) 슬롯 사용 시 SATA 0·1번 포트 비활성화") → 저장장치끼리가 아님
+      const pSata = trig && !/M\.2|SATA/i.test(src) && /\(@\d\)|PCIe[^,]*x[124]\b/i.test(src) && /^\s*SATA/i.test(tgt);
+      if (pSata) hit.push('SATA와 서브 슬롯 공유');
+      else if (rev || pair) hit.push(/\(@\d\)|[2-5]번/.test(rev ? src : pairSrc) ? 'M.2와 서브 슬롯 공유' : 'M.2와 메인 슬롯 공유');
       else if (m2m2) hit.push('저장장치끼리 공유');
       else if (SUB_REF.test(target) && /PCIe|슬롯|x16|\(@/i.test(target) && !usb4) {
         if (sPcie && !/M\.2|SATA/i.test(src)) hit.push('서브 슬롯끼리 공유');
@@ -1587,7 +1590,7 @@ const PCC = (() => {
         if (sPcie) hit.push('서브 슬롯과 메인 슬롯 공유');
       } else if (usb4 && /PCIe|\(@/i.test(c)) hit.push('서브 슬롯과 USB4 공유');
       // 저장장치끼리 (M.2·SATA·U.2·MCIO)
-      if (/SATA|U\.2|MCIO/i.test(c) && !/PCIe|x16|슬롯\s*x2/i.test(target.replace(/SATA\s*\d/g, ''))) hit.push('저장장치끼리 공유');
+      if (!pSata && /SATA|U\.2|MCIO/i.test(c) && !/PCIe|x16|슬롯\s*x2/i.test(target.replace(/SATA\s*\d/g, ''))) hit.push('저장장치끼리 공유');
       else if (/M\.2\s*\d번\s*슬롯은\s*\d번/i.test(c) || (/^M\.2\s*\d번\s*(?:슬롯\s*)?비활성/i.test(c))) hit.push('저장장치끼리 공유');
       // "2번 슬롯 비활성화"처럼 앞 문장에 이어지는 조각
       if (!hit.length && prevPcie && /^\d번\s*슬롯\s*비활성/.test(c)) hit.push('M.2와 서브 슬롯 공유');
@@ -3115,7 +3118,7 @@ const PCC = (() => {
     '그래픽카드': [[/^베이퍼챔버 (미)?탑재$/, '베이퍼챔버'], [/^[23]팬 제품(으로 (높은|낮은) 쿨링 성능)?$/, '팬 개수']],
     'SSD': [[/^(높은|낮은) TBW$/, 'TB당 TBW']],
     'CPU쿨러': [[/^히트파이프 \d+개$/, '히트파이프'], [/^(2팬|팬 \d+개|(중앙에 )?1[34][05]mm (\d팬|팬) 사용)$/, '팬 사양'], [/^보증(기간 불명| \d+년)$/, '보증 기간']],
-    '시스템팬': [[/^높은 풍량$/, '최대 풍량'], [/^높은 풍압$/, '풍압'], [/^(조용함|시끄러움)$/, '최대 소음']]
+    '시스템팬': [[/^높은 풍량$/, '최대 풍량'], [/^(높은|낮은) 풍압$/, '풍압'], [/^(조용함|시끄러움)$/, '최대 소음']]
   };
 
   // 12/26: 스펙 줄에서 가장 좋은 값(초록)을 고르는 기준 — 전 분류 조사 결과
@@ -3499,6 +3502,10 @@ const PCC = (() => {
   const NOTES_SHEET_URL = 'https://docs.google.com/spreadsheets/d/' + PCC.SHEET_ID + '/htmlview?gid=1908038046';   // 보기 전용 (편집 권한 요청 버튼 안 뜸)
   // 스크립트 패치노트: 1.0 배포부터 기록 (판올림할 때 맨 위에 ['버전', '추가|수정|삭제', '내용'] 추가)
   const SCRIPT_NOTES = [
+    ['1.8.1', '추가', "수랭 쿨러의 라디에이터 팬을 견적에 담은 시스템팬으로 교체한 구성을 계산. 떼어 낸 기본 팬을 케이스에 쓰는 것도 선택 가능하며, 두께·팬 자리·팬 헤더·전력에 모두 반영. 쿨러 성능 점수는 기본 팬 기준 그대로"],
+    ['1.8.1', '추가', "품절된 램 용량에 마지막으로 팔린 가격과 날짜를 표시. 보여 주기만 하고 합계에는 넣지 않음"],
+    ['1.8.1', '수정', "PCIe 슬롯을 쓰면 SATA 포트가 꺼지는 메인보드(B850 EAGLE ICE)가 '저장장치끼리 공유'로 분류되던 문제. 'SATA와 서브 슬롯 공유'로 바로잡음"],
+    ['1.8.1', '수정', "부품 비교에서 시스템팬의 '낮은 풍압' 감점도 '높은 풍압'처럼 풍압 줄의 값으로 비교"],
     ['1.8.0', '추가', "설정의 '성능 점수 계산'에 '게임 성능 비중' 추가. 그래픽카드와 CPU에 비중을 크게 두고 계산하며, 켜면 위쪽 이름이 '전투력 계산기'로 바뀜. 기본은 지금처럼 '부품 평균'"],
     ['1.8.0', '추가', "램 용량을 구성별로 구분. 같은 64GB라도 32GB×2와 16GB×4를 따로 고를 수 있고, 4개 구성은 메인보드 슬롯 수와 맞는지도 검사"],
     ['1.8.0', '변경', "램 용량 목록에 실제로 나온 용량만 표시. 품절된 용량도 '판매 정보 없음'으로 목록에 남음"],
