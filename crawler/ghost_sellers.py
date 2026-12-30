@@ -7,7 +7,9 @@
     판매처가 GHOST 뿐       → 그 줄을 지움 (그 회차에 '가격 없음')
     다른 판매처도 있음       → GHOST를 뺀 최저가가 더 비싸면 그 가격으로 바꿈
 - 확인한 결과는 history/ghost_sellers.json 에 두고, 가격·판매처 수가 그대로면 DAYS 동안 다시 열지 않음. 한 번에 LIMIT 개까지만 엶
-- 페이지를 못 열거나 판매처를 못 읽으면 가격을 그대로 둠
+- 페이지를 못 열거나 판매처 줄을 일부만 읽으면 가격을 그대로 둠
+- 페이지는 열렸는데 판매처 줄이 하나도 없으면(숫자만 '8몰'로 남은 품절 상품) '가격 없음' (2026-12-31 사용자, 타무즈 M720 PRO)
+    한 번 더 열어서 확인하고, 판매처가 많은 상품 하나를 열어 판매처가 정상으로 읽힐 때만 적용(다나와 화면이 바뀌었을 때 가격이 다 지워지지 않게). NOSELL_DAYS 마다 다시 확인
 - 되돌리기: crawl.yml 의 '품절 판매처 빼기' 단계와 이 파일, history/ghost_sellers.json 을 지우면 다음 크롤링부터 예전 가격
 """
 import csv
@@ -31,6 +33,7 @@ GHOST = ("제이씨현시스템", "요테크", "제이에치존", "신제이컴"
 #   2) 판매중으로 확인된 상품: 이름 앞부분과 언제까지 믿을지. 날짜가 지나면 다시 품절로 봄
 NEW = 900_000
 KEEP = {"COUGAR UNIFACE MINI RGB": "2027-01-31"}
+NOSELL_DAYS = 2
 MALLS, DAYS, LIMIT = 12, 7, int(os.environ.get("GHOST_LIMIT") or 150)
 TABS = ("CPU", "메인보드", "RAM", "그래픽카드", "SSD", "파워서플라이", "케이스", "CPU쿨러", "시스템팬")
 JS = r"""
@@ -124,6 +127,40 @@ def targets(files, now, state):
     return out
 
 
+def load(browser, c):
+    """상품 페이지를 열어 판매처 줄을 읽음. 못 열면 None"""
+    r, n = None, -1
+    try:
+        browser.get(f"https://prod.danawa.com/info/?pcode={c}")
+        for i in range(16):
+            time.sleep(0.5)
+            if i == 3:
+                browser.execute_script("window.scrollTo(0, 900)")
+            r = browser.execute_script(JS)
+            if r["rows"] and len(r["rows"]) == n or not r["rows"] and i >= 9 and opened(r):   # 5초가 지나도 판매처가 없으면 그만 기다림
+                break
+            n = len(r["rows"])
+    except Exception as e:
+        print(f"[판매처 확인] {c} 열기 오류 {type(e).__name__}")
+        return None
+    return r
+
+
+def opened(r):
+    return bool(r) and "다나와 가격비교" in r["title"]
+
+
+def busiest(files):
+    """판매처가 가장 많은 상품 코드 3개 (화면이 정상인지 보는 용도)"""
+    best = {}
+    for f in files:
+        cp = DATA / "codes" / f"{f.path.stem}.json"
+        for c in json.loads(cp.read_text(encoding="utf-8")) if cp.exists() else []:
+            if c.get("Pcode"):
+                best[c["Pcode"]] = max(best.get(c["Pcode"], 0), num(c.get("Malls")))
+    return sorted(best, key=best.get, reverse=True)[:3]
+
+
 def main():
     now, dry = datetime.now(), "--dry" in sys.argv
     files = [File(p) for p in sorted(DATA.glob("*.csv")) if ".partial" not in p.name and p.stem != "FanPrice"]
@@ -132,16 +169,18 @@ def main():
     age = lambda c: now - datetime.strptime(state[c]["t"], "%Y-%m-%d %H:%M")
     has = lambda c: any(g in x for g in GHOST for x in state[c]["s"])
     # 문제의 판매처가 끼어 있던 상품은 가격만 바뀌어도 다시 봄. 없던 상품은 판매처 수가 바뀔 때만
-    fresh = lambda c: (c in state and state[c]["malls"] == tg[c]["malls"] and age(c) < timedelta(days=DAYS)
+    # 판매처가 없던 상품은 다시 팔 수 있어 NOSELL_DAYS 마다. 예전에 판매처를 못 읽어 그대로 둔 기록(판매처 빈칸)은 한 번 다시 봄
+    fresh = lambda c: (c in state and state[c]["malls"] == tg[c]["malls"] and age(c) < timedelta(days=DAYS if state[c]["s"] else NOSELL_DAYS)
+                       and (state[c]["s"] or state[c].get("none") or state[c].get("part"))
                        and (state[c]["p"] == tg[c]["p"] or not has(c)))
     todo = [c for c in tg if not fresh(c)]
     # 먼저 볼 순서: 전에 뺐는데 가격·판매처 수가 바뀐 것 → 처음 보는 것(판매처 적은 순) → 오래된 것
-    todo.sort(key=lambda c: (0, 0) if c in state and state[c].get("use") is not None else (1, tg[c]["malls"]) if c not in state else (2, state[c]["t"]))
+    todo.sort(key=lambda c: (0, 0) if c in state and (state[c].get("use") is not None or not state[c]["s"]) else (1, tg[c]["malls"]) if c not in state else (2, state[c]["t"]))
     print(f"[판매처 확인] 시트 상품 중 판매처 {MALLS}곳 이하 {len(tg)}개, 이번에 열어 볼 것 {min(len(todo), LIMIT)}/{len(todo)}개", flush=True)
 
     newest = max((int(c[k]) for f in files if (DATA / "codes" / f"{f.path.stem}.json").exists()
                   for c in json.loads((DATA / "codes" / f"{f.path.stem}.json").read_text(encoding="utf-8")) for k in ("Code", "Pcode") if str(c.get(k) or "").isdigit()), default=0)
-    fails, empty, read = 0, [], 0
+    fails, part, nosell, read, normal = 0, [], [], 0, False
     stamp = now.strftime("%Y-%m-%d %H:%M")
     if todo:
         import crawl_actions
@@ -149,25 +188,24 @@ def main():
         crawl_actions.patch_core(core)
         browser = core.DanawaCrawler.CreateBrowser(None)
         try:
+            began = time.time()
             for c in todo[:LIMIT]:
+                if time.time() - began > 30 * 60:   # 단계 제한 시간(40분)을 넘기면 결과가 통째로 버려지므로 미리 멈춤
+                    print("[판매처 확인] 30분이 지나 나머지는 다음 회차에"); break
                 if fails >= 5:
                     print("[판매처 확인] 5번 이어서 읽지 못함 → 나머지는 다음 회차에"); break
                 time.sleep(random.uniform(2.5, 5))
-                r, n = None, -1
-                try:
-                    browser.get(f"https://prod.danawa.com/info/?pcode={c}")
-                    for _ in range(16):
-                        time.sleep(0.5)
-                        r = browser.execute_script(JS)
-                        if r["rows"] and len(r["rows"]) == n:
-                            break
-                        n = len(r["rows"])
-                except Exception as e:
-                    print(f"[판매처 확인] {c} 열기 오류 {type(e).__name__}")
+                r = load(browser, c)
+                if opened(r) and not r["rows"]:   # 판매처 줄이 하나도 없으면 한 번 더 열어 확인
+                    time.sleep(random.uniform(2.5, 5))
+                    r = load(browser, c)
+                    if opened(r) and not r["rows"]:
+                        nosell.append(c); fails = 0
+                        continue
                 ss = sellers(r["rows"]) if r else []
                 if not ss or len(ss) != len(r["rows"]):   # 판매처를 하나라도 못 읽으면 판단하지 않음
-                    if r and "다나와 가격비교" in r["title"]:   # 페이지는 열렸는데 판매처 줄이 없음 (가격은 그대로)
-                        empty.append(c); fails = 0
+                    if opened(r):   # 페이지는 열렸는데 판매처 일부를 못 읽음 (가격은 그대로)
+                        part.append(c); fails = 0
                     else:
                         fails += 1
                     print(f"[판매처 확인] 읽지 못함: {tg[c]['n']} ({len(ss)}/{len(r['rows']) if r else 0}줄)")
@@ -179,13 +217,27 @@ def main():
                 if why:
                     state[c]["use"] = None
                     print(f"[판매처 확인] 가격 남김({why}): {tg[c]['n']} {tg[c]['p']:,}원")
+            if nosell:   # 판매처가 많은 상품은 지금도 판매처가 읽히는지
+                for c in busiest(files):
+                    time.sleep(random.uniform(2.5, 5))
+                    r = load(browser, c)
+                    if r and len(r["rows"]) >= 3:
+                        normal = True
+                        break
         finally:
             browser.quit()
-        if len(empty) * 2 > read:
-            print(f"[판매처 확인] 판매처가 안 읽힌 페이지가 많음 ({len(empty)}개, 읽은 것 {read}개) → 다나와 화면이 바뀌었는지 확인 필요")
+        old = lambda c: {"n": tg[c]["n"], "t": stamp, "p": tg[c]["p"], "malls": tg[c]["malls"], "s": []}
+        if normal:
+            for c in nosell:
+                state[c] = old(c) | {"use": 0, "none": 1}
+            print(f"[판매처 확인] 판매처가 하나도 없는 상품 {len(nosell)}개")
+        elif nosell:
+            print(f"[판매처 확인] 판매처가 많은 상품도 판매처가 안 읽힘 → 판매처 없음 {len(nosell)}개는 적용하지 않음")
+        if (len(part) + (0 if normal else len(nosell))) * 2 > read:
+            print(f"[판매처 확인] 판매처가 안 읽힌 페이지가 많음 ({len(part) + len(nosell)}개, 읽은 것 {read}개) → 다나와 화면이 바뀌었는지 확인 필요")
         else:   # 몇 개뿐이면 매번 다시 열지 않게 '그대로'로 적어 둠
-            for c in empty:
-                state[c] = {"n": tg[c]["n"], "t": stamp, "p": tg[c]["p"], "malls": tg[c]["malls"], "use": None, "s": []}
+            for c in part:
+                state[c] = old(c) | {"use": None, "part": 1}
 
     gone = swap = 0
     for c, t in tg.items():
@@ -197,7 +249,7 @@ def main():
             if s["use"] == 0:
                 f.rows = [x for x in f.rows if x is not r]
                 gone += 1
-                print(f"[판매처 확인] 가격 없음: {t['n']} {t['p']:,}원 ({', '.join(s['s'])})")
+                print(f"[판매처 확인] 가격 없음: {t['n']} {t['p']:,}원 ({', '.join(s['s']) or '판매처 없음'})")
             elif num(r[f.pi]) < s["use"]:
                 r[f.pi] = str(s["use"])
                 swap += 1
@@ -211,7 +263,7 @@ def main():
         state = {c: s for c, s in state.items() if age(c) < timedelta(days=30)}
         STATE.write_text(json.dumps(state, ensure_ascii=False, indent=0), encoding="utf-8")
         if (gone or swap) and SUMMARY.exists():
-            SUMMARY.write_text(SUMMARY.read_text(encoding="utf-8") + f", 품절 판매처 {gone}개 제외·{swap}개 가격 바꿈", encoding="utf-8")
+            SUMMARY.write_text(SUMMARY.read_text(encoding="utf-8") + f", 품절 상품 {gone}개 제외·{swap}개 가격 바꿈", encoding="utf-8")
     print(f"[판매처 확인] 가격 없음 {gone}개, 가격 바꿈 {swap}개" + (" (시험이라 저장 안 함)" if dry else ""))
 
 
