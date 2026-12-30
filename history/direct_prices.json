@@ -1,7 +1,7 @@
 {
 "122930582": {
 "n": "리안리 HydroShift II OLED Curved 360Fanless",
-"t": "2026-12-29 18:21",
+"t": "2026-12-30 10:32",
 "rows": [
 {
 "Name": "리안리 HydroShift II OLED Curved 360Fanless",
@@ -21,7 +21,7 @@
 "Price": "409000",
 "Code": "122930582",
 "Pcode": "122930584",
-"Malls": "109"
+"Malls": "108"
 }
 ]
 },
@@ -1005,6 +1005,372 @@
 "90435884": {
 "n": "MSI 지포스 RTX 5070 Ti 게이밍 트리오 OC 화이트 D7 16GB 트라이프로져4",
 "t": "2026-12-29 18:21",
+"rows": []
+},
+"99739187": {
+"n": "하이트 HYTE X50",
+"t": "2026-12-30 10:32",
+"rows": [
+{
+"Name": "HYTE X50",
+"Capacity": "",
+"Option": "말차 밀크",
+"Kit": "",
+"Price": "192600",
+"Code": "99739223",
+"Pcode": "99739223",
+"Malls": "84"
+},
+{
+"Name": "HYTE X50",
+"Capacity": "",
+"Option": "스노우 화이트",
+"Kit": "",
+"Price": "194000",
+"Code": "99739223",
+"Pcode": "99739202",
+"Malls": "83"
+},
+{
+"Name": "HYTE X50",
+"Capacity": "",
+"Option": "스트로베리 밀크",
+"Kit": "",
+"Price": "192970",
+"Code": "99739223",
+"Pcode": "99739235",
+"Malls": "82"
+},
+{
+"Name": "HYTE X50",
+"Capacity": "",
+"Option": "아스트랄 오렌지",
+"Kit": "",
+"Price": "192970",
+"Code": "99739223",
+"Pcode": "122699159",
+"Malls": "74"
+},
+{
+"Name": "HYTE X50",
+"Capacity": "",
+"Option": "와일드 체리",
+"Kit": "",
+"Price": "192970",
+"Code": "99739223",
+"Pcode": "99739253",
+"Malls": "81"
+},
+{
+"Name": "HYTE X50",
+"Capacity": "",
+"Option": "타로 밀크",
+"Kit": "",
+"Price": "192970",
+"Code": "99739223",
+"Pcode": "99739244",
+"Malls": "79"
+},
+{
+"Name": "HYTE X50",
+"Capacity": "",
+"Option": "피치 블랙",
+"Kit": "",
+"Price": "192190",
+"Code": "99739223",
+"Pcode": "99739187",
+"Malls": ""
+}
+]
+},
+"93317597": {
+"n": "COLORFUL iGame 지포스 RTX 5080 VULCAN OC White D7 16GB",
+"t": "2026-12-30 10:32",
+"rows": []
+},
+"90157658": {
+"n": "싸이번 LIMPID SC-X7 BTF",
+"t": "2026-12-30 10:32",
+"rows": []
+},
+"90113690": {
+"n": "COLORFUL 지포스 RTX 5070 토마호크 EX V2 D7 12GB",
+"t": "2026-12-30 10:32",
+"rows": []
+},
+"89862281": {
+"n": "COLORFUL 지포스 RTX 5060 Ti 토마호크 DUO D7 8GB",
+"t": "2026-12-30 10:32",
+"rows": []
+},
+"89862254": {
+"n": "COLORFUL iGame 지포스 RTX 5060 Ti ULTRA OC White D7 8GB",
+"t": "2026-12-30 10:32",
+"rows": []
+},
+"89732444": {
+"n": "PALIT 지포스 RTX 5060 Ti INFINITY 3 D7 8GB",
+"t": "2026-12-30 10:32",
+"rows": []
+},
+"89605799": {
+"n": "ASUS TUF Gaming 지포스 RTX 5060 TI OC D7 8GB",
+"t": "2026-12-30 10:32",
+"rows": []
+},
+"88232735": {
+"n": "몬스타 가츠 X225 모델0",
+"t": "2026-12-30 10:32",
+"rows": []
+},
+"88205957": {
+"n": "ASUS PRIME 지포스 RTX 5060 TI OC D7 8GB",
+"t": "2026-12-30 10:32",
+"rows": []
+},
+"87687467": {
+"n": "PNY 지포스 RTX 5060 Ti OC D7 16GB Dual Fan",
+"t": "2026-12-30 10:32",
+"rows": []
+},
+"87424547": {
+"n": "Fanxiang S880 M.2 NVMe 병행수입 2TB",
+"t": "2026-12-30 10:32",
+"rows": []
+},
+"81750227": {
+"n": "MANLI 지포스 RTX 5060 Ti Polar Fox OC D7 16GB",
+"t": "2026-12-30 10:32",
+"rows": []
+},
+"81716585": {
+"n": "GAINWARD 지포스 RTX 5060 Ti 파이썬 III D7 16GB",
+"t": "2026-12-30 10:32",
+"rows": []
+},
+"81715727": {
+"n": "GIGABYTE AORUS 지포스 RTX 5060 Ti ELITE D7 16GB",
+"t": "2026-12-30 10:32",
+"rows": []
+},
+"81715421": {
+"n": "갤럭시 GALAX 지포스 RTX 5060 Ti BLACK OC D7 16GB",
+"t": "2026-12-30 10:32",
+"rows": []
+},
+"81356444": {
+"n": "JONSBO CR-3000E ARGB",
+"t": "2026-12-30 10:32",
+"rows": []
+},
+"81037463": {
+"n": "PALIT 지포스 RTX 5060 Ti INFINITY 3 OC D7 16GB",
+"t": "2026-12-30 10:32",
+"rows": []
+},
+"80903570": {
+"n": "MANLI 지포스 RTX 5060 Ti Nebula D7 16GB",
+"t": "2026-12-30 10:32",
+"rows": []
+},
+"80548106": {
+"n": "CORSAIR DDR5-6400 CL32 Dominator Titanium WHITE 패키지",
+"t": "2026-12-30 10:32",
+"rows": []
+},
+"79578539": {
+"n": "갤럭시 GALAX 지포스 RTX 5080 EX GAMER WHITE OC D7 16GB",
+"t": "2026-12-30 10:32",
+"rows": []
+},
+"79578449": {
+"n": "XFX 라데온 RX 9070 XT MERCURY RGB OC WHITE D6 16GB",
+"t": "2026-12-30 10:32",
+"rows": []
+},
+"79111403": {
+"n": "Western Digital WD RED SN700 M.2 NVMe 250GB",
+"t": "2026-12-30 10:32",
+"rows": []
+},
+"79111370": {
+"n": "Western Digital WD RED SN700 M.2 NVMe 500GB",
+"t": "2026-12-30 10:32",
+"rows": []
+},
+"78977732": {
+"n": "XFX 라데온 RX 9070 XT SWIFT WHITE D6 16GB",
+"t": "2026-12-30 10:32",
+"rows": []
+},
+"78842840": {
+"n": "XFX 라데온 RX 9070 SWIFT DUAL OC D6 16GB",
+"t": "2026-12-30 10:32",
+"rows": []
+},
+"78102347": {
+"n": "MSI 지포스 RTX 5070 게이밍 트리오 OC 화이트 D7 12GB 트라이프로져4",
+"t": "2026-12-30 10:32",
+"rows": []
+},
+"78101942": {
+"n": "XFX 라데온 RX 9070 XT QUICKSILVER WHITE D6 16GB",
+"t": "2026-12-30 10:32",
+"rows": []
+},
+"77791202": {
+"n": "MSI 지포스 RTX 5070 벤투스 2X OC 화이트 D7 12GB",
+"t": "2026-12-30 10:32",
+"rows": []
+},
+"77461610": {
+"n": "ASUS PRIME 지포스 RTX 5070 D7 12GB",
+"t": "2026-12-30 10:32",
+"rows": []
+},
+"77461214": {
+"n": "ASUS PRIME 라데온 RX 9070 OC D6 16GB",
+"t": "2026-12-30 10:32",
+"rows": []
+},
+"77382785": {
+"n": "GAINWARD 지포스 RTX 5070 피닉스 D7 12GB",
+"t": "2026-12-30 10:32",
+"rows": []
+},
+"77381207": {
+"n": "PowerColor 라데온 RX 9070 XT Hellhound Spectral White D6 16GB",
+"t": "2026-12-30 10:32",
+"rows": []
+},
+"77381093": {
+"n": "ASUS ROG STRIX 1000W Platinum",
+"t": "2026-12-30 10:32",
+"rows": []
+},
+"77378357": {
+"n": "XFX 라데온 RX 9070 SWIFT OC D6 16GB",
+"t": "2026-12-30 10:32",
+"rows": []
+},
+"77378342": {
+"n": "XFX 라데온 RX 9070 QUICKSILVER OC D6 16GB",
+"t": "2026-12-30 10:32",
+"rows": []
+},
+"77378183": {
+"n": "XFX 라데온 RX 9070 XT MERCURY RGB OC D6 16GB",
+"t": "2026-12-30 10:32",
+"rows": []
+},
+"77319749": {
+"n": "갤럭시 GALAX 지포스 RTX 5070 WHITE OC D7 12GB",
+"t": "2026-12-30 10:32",
+"rows": []
+},
+"77318726": {
+"n": "COLORFUL 지포스 RTX 5070 토마호크 EX D7 12GB",
+"t": "2026-12-30 10:32",
+"rows": []
+},
+"77318354": {
+"n": "ASRock 라데온 RX 9070 스틸레전드 OC D6 16GB",
+"t": "2026-12-30 10:32",
+"rows": []
+},
+"77317754": {
+"n": "ASRock 라데온 RX 9070 XT Taichi OC D6 16GB",
+"t": "2026-12-30 10:32",
+"rows": []
+},
+"77312165": {
+"n": "PALIT 지포스 RTX 5070 GAMINGPRO D7 12GB",
+"t": "2026-12-30 10:32",
+"rows": []
+},
+"77312015": {
+"n": "PALIT 지포스 RTX 5070 GAMINGPRO OC D7 12GB",
+"t": "2026-12-30 10:32",
+"rows": []
+},
+"77015423": {
+"n": "MSI 지포스 RTX 5090 슈프림 리퀴드 SOC D7 32GB",
+"t": "2026-12-30 10:32",
+"rows": []
+},
+"76946702": {
+"n": "마이크론 Crucial DDR5-6400 CL52 CUDIMM",
+"t": "2026-12-30 10:32",
+"rows": []
+},
+"76875356": {
+"n": "MSI 지포스 RTX 5090 벤투스 3X OC D7 32GB",
+"t": "2026-12-30 10:32",
+"rows": []
+},
+"76875302": {
+"n": "MANLI 지포스 RTX 5070 Ti Gallardo OC D7 16GB",
+"t": "2026-12-30 10:32",
+"rows": []
+},
+"76875299": {
+"n": "PATRIOT P400 Lite M.2 NVMe 4TB",
+"t": "2026-12-30 10:32",
+"rows": []
+},
+"76550750": {
+"n": "MSI 지포스 RTX 5070 Ti 게이밍 트리오 OC 플러스 D7 16GB 트라이프로져4",
+"t": "2026-12-30 10:32",
+"rows": []
+},
+"76508558": {
+"n": "COLORFUL iGame 지포스 RTX 5080 Neptune OC D7 16GB",
+"t": "2026-12-30 10:32",
+"rows": []
+},
+"76508483": {
+"n": "COLORFUL iGame 지포스 RTX 5080 Advanced OC D7 16GB",
+"t": "2026-12-30 10:32",
+"rows": []
+},
+"76466114": {
+"n": "INNO3D 지포스 RTX 5080 OC D7 16GB X3 WHITE",
+"t": "2026-12-30 10:32",
+"rows": []
+},
+"76466072": {
+"n": "INNO3D 지포스 RTX 5070 Ti OC D7 16GB X3 WHITE",
+"t": "2026-12-30 10:32",
+"rows": []
+},
+"76466054": {
+"n": "INNO3D 지포스 RTX 5070 Ti OC D7 16GB X3",
+"t": "2026-12-30 10:32",
+"rows": []
+},
+"76465739": {
+"n": "PALIT 지포스 RTX 5070 Ti GAMEROCK OC D7 16GB",
+"t": "2026-12-30 10:32",
+"rows": []
+},
+"76462463": {
+"n": "MSI 지포스 RTX 5080 슈프림 SOC D7 16GB 하이퍼프로져",
+"t": "2026-12-30 10:32",
+"rows": []
+},
+"76331027": {
+"n": "마이크론 Crucial DDR5-6400 CL40 PRO OC Gaming Edition White",
+"t": "2026-12-30 10:32",
+"rows": []
+},
+"75938468": {
+"n": "ADATA DDR5-6400 CL32 LANCER BLADE RGB 화이트 패키지",
+"t": "2026-12-30 10:32",
+"rows": []
+},
+"75857285": {
+"n": "ZOTAC GAMING 지포스 RTX 5090 AMP EXTREME INFINITY D7 32GB",
+"t": "2026-12-30 10:32",
 "rows": []
 }
 }
