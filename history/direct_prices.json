@@ -1,7 +1,7 @@
 {
 "122930582": {
 "n": "리안리 HydroShift II OLED Curved 360Fanless",
-"t": "2026-12-30 10:32",
+"t": "2026-12-30 17:55",
 "rows": [
 {
 "Name": "리안리 HydroShift II OLED Curved 360Fanless",
@@ -397,7 +397,7 @@
 },
 "49536776": {
 "n": "라이트컴 COMS BT271 쿨러 CASE",
-"t": "2026-12-29 09:24",
+"t": "2026-12-30 17:55",
 "rows": [
 {
 "Name": "라이트컴 COMS BT271 쿨러 CASE",
@@ -1009,7 +1009,7 @@
 },
 "99739187": {
 "n": "하이트 HYTE X50",
-"t": "2026-12-30 10:32",
+"t": "2026-12-30 17:55",
 "rows": [
 {
 "Name": "HYTE X50",
@@ -1019,17 +1019,17 @@
 "Price": "192600",
 "Code": "99739223",
 "Pcode": "99739223",
-"Malls": "84"
+"Malls": "80"
 },
 {
 "Name": "HYTE X50",
 "Capacity": "",
 "Option": "스노우 화이트",
 "Kit": "",
-"Price": "194000",
+"Price": "193810",
 "Code": "99739223",
 "Pcode": "99739202",
-"Malls": "83"
+"Malls": "79"
 },
 {
 "Name": "HYTE X50",
@@ -1039,7 +1039,7 @@
 "Price": "192970",
 "Code": "99739223",
 "Pcode": "99739235",
-"Malls": "82"
+"Malls": "78"
 },
 {
 "Name": "HYTE X50",
@@ -1059,7 +1059,7 @@
 "Price": "192970",
 "Code": "99739223",
 "Pcode": "99739253",
-"Malls": "81"
+"Malls": "77"
 },
 {
 "Name": "HYTE X50",
@@ -1069,14 +1069,14 @@
 "Price": "192970",
 "Code": "99739223",
 "Pcode": "99739244",
-"Malls": "79"
+"Malls": "75"
 },
 {
 "Name": "HYTE X50",
 "Capacity": "",
 "Option": "피치 블랙",
 "Kit": "",
-"Price": "192190",
+"Price": "194000",
 "Code": "99739223",
 "Pcode": "99739187",
 "Malls": ""
@@ -1371,6 +1371,556 @@
 "75857285": {
 "n": "ZOTAC GAMING 지포스 RTX 5090 AMP EXTREME INFINITY D7 32GB",
 "t": "2026-12-30 10:32",
+"rows": []
+},
+"122680013": {
+"n": "Fractal Design Dynamic3 14 RGB",
+"t": "2026-12-30 17:55",
+"rows": [
+{
+"Name": "Fractal Design Dynamic3 14 RGB",
+"Capacity": "",
+"Option": "3팩, 블랙",
+"Kit": "",
+"Price": "87250",
+"Code": "122680021",
+"Pcode": "122680021",
+"Malls": "57"
+},
+{
+"Name": "Fractal Design Dynamic3 14 RGB",
+"Capacity": "",
+"Option": "블랙",
+"Kit": "",
+"Price": "29900",
+"Code": "122680021",
+"Pcode": "122680013",
+"Malls": ""
+},
+{
+"Name": "Fractal Design Dynamic3 14 RGB",
+"Capacity": "",
+"Option": "화이트",
+"Kit": "",
+"Price": "29950",
+"Code": "122680021",
+"Pcode": "122680024",
+"Malls": "71"
+}
+]
+},
+"98545628": {
+"n": "아이구주 GF120 PWM ARGB",
+"t": "2026-12-30 17:55",
+"rows": [
+{
+"Name": "아이구주 GF120 PWM ARGB",
+"Capacity": "",
+"Option": "블랙",
+"Kit": "",
+"Price": "7800",
+"Code": "98545562",
+"Pcode": "98545562",
+"Malls": "5"
+},
+{
+"Name": "아이구주 GF120 PWM ARGB",
+"Capacity": "",
+"Option": "화이트",
+"Kit": "",
+"Price": "7800",
+"Code": "98545562",
+"Pcode": "98545628",
+"Malls": ""
+}
+]
+},
+"98184971": {
+"n": "JONSBO T9",
+"t": "2026-12-30 17:55",
+"rows": []
+},
+"92359568": {
+"n": "리안리 UNI FAN TL Wireless LCD 140",
+"t": "2026-12-30 17:55",
+"rows": []
+},
+"92359397": {
+"n": "리안리 UNI FAN TL Wireless 140 리버스",
+"t": "2026-12-30 17:55",
+"rows": []
+},
+"76793030": {
+"n": "써멀테이크 CT140 EX ARGB Sync",
+"t": "2026-12-30 17:55",
+"rows": [
+{
+"Name": "써멀테이크 CT140 EX ARGB Sync",
+"Capacity": "",
+"Option": "3팩, 블랙",
+"Kit": "",
+"Price": "80000",
+"Code": "76792898",
+"Pcode": "76792898",
+"Malls": "41"
+},
+{
+"Name": "써멀테이크 CT140 EX ARGB Sync",
+"Capacity": "",
+"Option": "3팩, 그래벌샌드",
+"Kit": "",
+"Price": "77500",
+"Code": "76792898",
+"Pcode": "76793102",
+"Malls": "39"
+},
+{
+"Name": "써멀테이크 CT140 EX ARGB Sync",
+"Capacity": "",
+"Option": "3팩, 레이싱그린",
+"Kit": "",
+"Price": "78000",
+"Code": "76792898",
+"Pcode": "76793153",
+"Malls": "41"
+},
+{
+"Name": "써멀테이크 CT140 EX ARGB Sync",
+"Capacity": "",
+"Option": "3팩, 말차그린",
+"Kit": "",
+"Price": "77500",
+"Code": "76792898",
+"Pcode": "76793126",
+"Malls": "39"
+},
+{
+"Name": "써멀테이크 CT140 EX ARGB Sync",
+"Capacity": "",
+"Option": "3팩, 범블비",
+"Kit": "",
+"Price": "79500",
+"Code": "76792898",
+"Pcode": "76793177",
+"Malls": "37"
+},
+{
+"Name": "써멀테이크 CT140 EX ARGB Sync",
+"Capacity": "",
+"Option": "3팩, 스노우",
+"Kit": "",
+"Price": "82000",
+"Code": "76792898",
+"Pcode": "76793030",
+"Malls": ""
+},
+{
+"Name": "써멀테이크 CT140 EX ARGB Sync",
+"Capacity": "",
+"Option": "3팩, 핑크",
+"Kit": "",
+"Price": "82000",
+"Code": "76792898",
+"Pcode": "76793225",
+"Malls": "39"
+}
+]
+},
+"75719906": {
+"n": "마이크론 Crucial DDR5-5600 CL46 패키지",
+"t": "2026-12-30 17:55",
+"rows": []
+},
+"75656849": {
+"n": "이메이션 TX751 M.2 NVMe 1TB",
+"t": "2026-12-30 17:55",
+"rows": []
+},
+"75656702": {
+"n": "G.SKILL DDR5-6000 CL28 FLARE X5 J 패키지",
+"t": "2026-12-30 17:55",
+"rows": []
+},
+"75601409": {
+"n": "GAINWARD 지포스 RTX 5080 팬텀 D7 16GB",
+"t": "2026-12-30 17:55",
+"rows": []
+},
+"75600824": {
+"n": "INNO3D 지포스 RTX 5080 OC D7 16GB X3",
+"t": "2026-12-30 17:55",
+"rows": []
+},
+"75600170": {
+"n": "GIGABYTE X870E AORUS PRO",
+"t": "2026-12-30 17:55",
+"rows": []
+},
+"75536831": {
+"n": "MANLI 지포스 RTX 5080 Gallardo OC D7 16GB",
+"t": "2026-12-30 17:55",
+"rows": []
+},
+"75184247": {
+"n": "PALIT 지포스 RTX 5080 GAMEROCK D7 16GB",
+"t": "2026-12-30 17:55",
+"rows": []
+},
+"75184244": {
+"n": "PALIT 지포스 RTX 5080 GAMEROCK OC D7 16GB",
+"t": "2026-12-30 17:55",
+"rows": []
+},
+"75001856": {
+"n": "Western Digital WD BLACK SN7100 M.2 NVMe 4TB",
+"t": "2026-12-30 17:55",
+"rows": []
+},
+"74340050": {
+"n": "ESSENCORE KLEVV DDR5-6400 CL52 CUDIMM",
+"t": "2026-12-30 17:55",
+"rows": []
+},
+"74338760": {
+"n": "darkFlash DK370 MESH RGB 강화유리",
+"t": "2026-12-30 17:55",
+"rows": []
+},
+"74052965": {
+"n": "8400 CL42",
+"t": "2026-12-30 17:55",
+"rows": []
+},
+"73885505": {
+"n": "darkFlash",
+"t": "2026-12-30 17:55",
+"rows": []
+},
+"73121489": {
+"n": "화웨이 eKitStor Xtreme 200E M.2 NVMe 512GB",
+"t": "2026-12-30 17:55",
+"rows": []
+},
+"72823238": {
+"n": "SK하이닉스 Platinum P51 M.2 NVMe 500GB",
+"t": "2026-12-30 17:55",
+"rows": []
+},
+"72592505": {
+"n": "DEEPCOOL ASSASSIN 4 VC VISION",
+"t": "2026-12-30 17:55",
+"rows": []
+},
+"72419789": {
+"n": "삼성전자 PM9B1 M.2 NVMe 병행수입 256GB",
+"t": "2026-12-30 17:55",
+"rows": []
+},
+"72227675": {
+"n": "GIGABYTE Z890 AORUS XTREME AI TOP",
+"t": "2026-12-30 17:55",
+"rows": []
+},
+"71501885": {
+"n": "PATRIOT DDR5-7000 CL32 VIPER Elite 5 RGB 패키지",
+"t": "2026-12-30 17:55",
+"rows": []
+},
+"71501804": {
+"n": "PATRIOT DDR5-6000 CL30 VIPER Elite 5 RGB",
+"t": "2026-12-30 17:55",
+"rows": []
+},
+"71501129": {
+"n": "PATRIOT DDR5-5600 CL36 VIPER Elite 5 RGB",
+"t": "2026-12-30 17:55",
+"rows": []
+},
+"71427155": {
+"n": "COLORFUL CN700 PRO M.2 NVMe 2TB",
+"t": "2026-12-30 17:55",
+"rows": []
+},
+"71277794": {
+"n": "be quiet LIGHT BASE 900 DX",
+"t": "2026-12-30 17:55",
+"rows": []
+},
+"71277218": {
+"n": "be quiet LIGHT BASE 600 LX",
+"t": "2026-12-30 17:55",
+"rows": []
+},
+"70874867": {
+"n": "darkFlash DRX50 MESH RGB 강화유리",
+"t": "2026-12-30 17:55",
+"rows": []
+},
+"70254059": {
+"n": "AMD 라이젠5-4세대 5600T (버미어)",
+"t": "2026-12-30 17:55",
+"rows": []
+},
+"70099901": {
+"n": "써멀테이크 The Tower 600",
+"t": "2026-12-30 17:55",
+"rows": [
+{
+"Name": "써멀테이크 The Tower 600",
+"Capacity": "",
+"Option": "그래벌 샌드",
+"Kit": "",
+"Price": "225090",
+"Code": "77857007",
+"Pcode": "77857007",
+"Malls": "63"
+},
+{
+"Name": "써멀테이크 The Tower 600",
+"Capacity": "",
+"Option": "라이트이어 그린",
+"Kit": "",
+"Price": "222840",
+"Code": "77857007",
+"Pcode": "94080569",
+"Malls": "48"
+},
+{
+"Name": "써멀테이크 The Tower 600",
+"Capacity": "",
+"Option": "트랜스포머티브 틸",
+"Kit": "",
+"Price": "238000",
+"Code": "77857007",
+"Pcode": "122696729",
+"Malls": "14"
+},
+{
+"Name": "써멀테이크 The Tower 600",
+"Capacity": "",
+"Option": "레이싱 그린",
+"Kit": "",
+"Price": "222840",
+"Code": "77857007",
+"Pcode": "77857346",
+"Malls": "60"
+},
+{
+"Name": "써멀테이크 The Tower 600",
+"Capacity": "",
+"Option": "말차 그린",
+"Kit": "",
+"Price": "222840",
+"Code": "77857007",
+"Pcode": "70099970",
+"Malls": "58"
+},
+{
+"Name": "써멀테이크 The Tower 600",
+"Capacity": "",
+"Option": "민트 스트로베리",
+"Kit": "",
+"Price": "222840",
+"Code": "77857007",
+"Pcode": "94080614",
+"Malls": "54"
+},
+{
+"Name": "써멀테이크 The Tower 600",
+"Capacity": "",
+"Option": "버블 핑크",
+"Kit": "",
+"Price": "222840",
+"Code": "77857007",
+"Pcode": "77857370",
+"Malls": "54"
+},
+{
+"Name": "써멀테이크 The Tower 600",
+"Capacity": "",
+"Option": "범블비",
+"Kit": "",
+"Price": "222840",
+"Code": "77857007",
+"Pcode": "77857382",
+"Malls": "50"
+},
+{
+"Name": "써멀테이크 The Tower 600",
+"Capacity": "",
+"Option": "블랙",
+"Kit": "",
+"Price": "222840",
+"Code": "77857007",
+"Pcode": "70099901",
+"Malls": ""
+},
+{
+"Name": "써멀테이크 The Tower 600",
+"Capacity": "",
+"Option": "버터 카라멜",
+"Kit": "",
+"Price": "222840",
+"Code": "77857007",
+"Pcode": "94080626",
+"Malls": "61"
+},
+{
+"Name": "써멀테이크 The Tower 600",
+"Capacity": "",
+"Option": "스노우",
+"Kit": "",
+"Price": "222840",
+"Code": "77857007",
+"Pcode": "70099934",
+"Malls": "63"
+},
+{
+"Name": "써멀테이크 The Tower 600",
+"Capacity": "",
+"Option": "퓨처 더스크",
+"Kit": "",
+"Price": "222840",
+"Code": "77857007",
+"Pcode": "94080704",
+"Malls": "56"
+},
+{
+"Name": "써멀테이크 The Tower 600",
+"Capacity": "",
+"Option": "하이드레인저 블루",
+"Kit": "",
+"Price": "222840",
+"Code": "77857007",
+"Pcode": "70099958",
+"Malls": "71"
+}
+]
+},
+"69868175": {
+"n": "ASRock Z890 Taichi OCF",
+"t": "2026-12-30 17:55",
+"rows": []
+},
+"69868004": {
+"n": "ASRock Z890 Taichi AQUA",
+"t": "2026-12-30 17:55",
+"rows": []
+},
+"69699770": {
+"n": "ASUS PRIME Z890M-PLUS WIFI-CSM",
+"t": "2026-12-30 17:55",
+"rows": []
+},
+"69662153": {
+"n": "ASUS ROG STRIX Z890-I GAMING WIFI",
+"t": "2026-12-30 17:55",
+"rows": []
+},
+"69656366": {
+"n": "솔리다임 P44 Pro M.2 NVMe 벌크 512GB",
+"t": "2026-12-30 17:55",
+"rows": []
+},
+"69656321": {
+"n": "솔리다임 P44 Pro M.2 NVMe 벌크 1TB",
+"t": "2026-12-30 17:55",
+"rows": []
+},
+"69656276": {
+"n": "ASUS ROG STRIX Z890-E GAMING WIFI",
+"t": "2026-12-30 17:55",
+"rows": []
+},
+"68914628": {
+"n": "ADATA DDR5-6000 CL30 LANCER RGB 블랙 패키지",
+"t": "2026-12-30 17:55",
+"rows": []
+},
+"68787956": {
+"n": "ADATA DDR5-6000 CL30 LANCER BLADE 화이트 패키지",
+"t": "2026-12-30 17:55",
+"rows": []
+},
+"67852469": {
+"n": "MSI PRO X870-P WIFI",
+"t": "2026-12-30 17:55",
+"rows": []
+},
+"67847384": {
+"n": "G.SKILL DDR5-6400 CL30 TRIDENT Z5 ROYAL NEO 골드 패키지",
+"t": "2026-12-30 17:55",
+"rows": []
+},
+"67847363": {
+"n": "G.SKILL DDR5-6000 CL28 TRIDENT Z5 ROYAL NEO 실버 패키지",
+"t": "2026-12-30 17:55",
+"rows": []
+},
+"67847312": {
+"n": "G.SKILL DDR5-6000 CL28 TRIDENT Z5 ROYAL NEO 골드 패키지",
+"t": "2026-12-30 17:55",
+"rows": []
+},
+"67847150": {
+"n": "G.SKILL DDR5-6400 CL30 TRIDENT Z5 NEO RGB J 화이트 패키지",
+"t": "2026-12-30 17:55",
+"rows": []
+},
+"67847120": {
+"n": "G.SKILL DDR5-6400 CL30 TRIDENT Z5 NEO RGB J 패키지",
+"t": "2026-12-30 17:55",
+"rows": []
+},
+"67847060": {
+"n": "ASRock X870 스틸레전드 WiFi",
+"t": "2026-12-30 17:55",
+"rows": []
+},
+"67690958": {
+"n": "DAVEN APEX V2",
+"t": "2026-12-30 17:55",
+"rows": []
+},
+"67406867": {
+"n": "NEWZEN SKULL 850XM 풀모듈러 ATX3.1 80PLUS골드 화이트",
+"t": "2026-12-30 17:55",
+"rows": []
+},
+"67373033": {
+"n": "마이크론 Crucial T500 M.2 NVMe 4TB",
+"t": "2026-12-30 17:55",
+"rows": []
+},
+"66052610": {
+"n": "크로셀 FZ-L12 PWM ARGB 리버스",
+"t": "2026-12-30 17:55",
+"rows": [
+{
+"Name": "크로셀 FZ-L12 PWM ARGB 리버스 (화이트)",
+"Capacity": "",
+"Option": "",
+"Kit": "",
+"Price": "7900",
+"Code": "66052610",
+"Pcode": "66052610",
+"Malls": ""
+}
+]
+},
+"65915510": {
+"n": "앱코 자이로스 120X4 FRGB",
+"t": "2026-12-30 17:55",
+"rows": []
+},
+"64268996": {
+"n": "JONSBO T6",
+"t": "2026-12-30 17:55",
+"rows": []
+},
+"63271547": {
+"n": "G.SKILL DDR5-7200 CL36 TRIDENT Z5 ROYAL 골드 패키지",
+"t": "2026-12-30 17:55",
 "rows": []
 }
 }
