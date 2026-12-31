@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기 (베타)
 // @namespace    https://github.com/PC-CAL/PC-PARTS-DATA/beta
-// @version      1.8.2.0
+// @version      1.8.3.0
 // @updateURL    https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @downloadURL  https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
@@ -3521,6 +3521,7 @@ const PCC = (() => {
   const NOTES_SHEET_URL = 'https://docs.google.com/spreadsheets/d/' + PCC.SHEET_ID + '/htmlview?gid=1908038046';   // 보기 전용 (편집 권한 요청 버튼 안 뜸)
   // 스크립트 패치노트: 1.0 배포부터 기록 (판올림할 때 맨 위에 ['버전', '추가|수정|삭제', '내용'] 추가)
   const SCRIPT_NOTES = [
+    ['1.8.3', '수정', "휴대폰에서 품절된 램의 용량 선택 칸이 글자가 길면 화면 밖으로 넘치던 문제"],
     ['1.8.2', '추가', "같은 용량의 램이 두 가지 구성(예: 64GB = 32GB×2, 16GB×4)으로 함께 팔릴 때 가격을 구성별로 따로 표시. 4개 구성이 더 싸도 2개 구성 자리에 그 가격이 나오지 않음"],
     ['1.8.2', '수정', "부품 검색의 '레인 공유 분류' 조건에서 M.2와 USB4가 대역폭을 나눠 쓰는 메인보드 등 24종(X870·X870E 위주)이 '없음'으로 나오거나 분류 일부가 빠지던 문제"],
     ['1.8.2', '수정', "제품 이름에 든 X숫자를 개수로 세던 문제. 'FLARE X5' 램이 5개, INNO3D 'TWIN X2'·'X3' 그래픽카드가 2~3장으로 잡히던 것을 1개로 바로잡음"],
@@ -4069,6 +4070,7 @@ const PCC = (() => {
     .part { padding: 10px 12px; border-bottom: 1px solid #eef0f2; }
     .part .top { display: flex; gap: 6px; align-items: center; }
     .part select.cand { flex: 1; min-width: 0; }
+    .part .sub span:has(> select), .part .sub span:has(> span > select), .part .sub select { max-width: 100%; min-width: 0; }
     .part .sub { display: flex; gap: 6px; align-items: center; margin-top: 6px; flex-wrap: wrap; }
     .part .sub .pr { margin-left: auto; font-size: var(--fs-lg); }
     .part .sub .scorebox { margin-left: auto; display: inline-flex; gap: 4px; }
