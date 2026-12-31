@@ -619,7 +619,8 @@ class DanawaCrawler:
         option = str(row_dict.get("Option", "")).strip()
         color = str(row_dict.get("Color", "")).strip()
         price = extract_digits(row_dict.get("Price", ""))
-        return "|".join([name, capacity, option, color, price])
+        kit = str(row_dict.get("Kit", "")).strip()   # 12/31: 값이 같아도 램 구성(32G*2 / 16G*4)이 다르면 다른 줄
+        return "|".join([name, capacity, option, color, price, kit])
 
     def LegacyGetProductRows(self, browser):
         self.WaitListLoaded(browser)
