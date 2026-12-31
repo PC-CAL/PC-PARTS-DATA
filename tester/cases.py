@@ -3,7 +3,7 @@ import json, re
 from lib import SITE
 
 CASES = {}
-SINCE = {'A14': '1.8.0.1', 'A15': '1.8.0.1', 'A16': '1.8.0.1', 'A17': '1.8.0.2'}   # 정식에 아직 없는 기능의 견적: {'A14': '1.8.0.1'} — 그보다 낮은 버전에서는 건너뜀
+SINCE = {'A14': '1.8.0.1', 'A15': '1.8.0.1', 'A16': '1.8.0.1', 'A17': '1.8.0.2', 'A20': '1.8.2', 'A21': '1.8.2'}   # 정식에 아직 없는 기능의 견적: {'A14': '1.8.0.1'} — 그보다 낮은 버전에서는 건너뜀
 def case(n):
     def deco(f): CASES[n] = f; return f
     return deco
@@ -183,10 +183,40 @@ async def a16(P, c, q):
 async def a17(P, c, q):
     """품절된 램 용량의 마지막 가격"""
     await P.calc(q('A17')); await P.pg.wait_for_timeout(2500); r = by(await P.rows(), 'RAM')[0]
-    c('동일스펙 계산 중: 아래 안내', re.search(r'담은 제품 64GB[^\n]*: 품절, 마지막 [\d,]+원 \(\d+/\d+\)', r['text']) is not None, r['text'][-120:]); c('가격은 동일스펙 그대로', won(r['price']), r['price'])
+    c('동일스펙 계산 중: 아래 안내', re.search(r'담은 제품 64GB[^\n]*: 품절, 마지막 [\d,]+원 \((?:\d+년 )?\d+/\d+\)', r['text']) is not None, r['text'][-120:]); c('가격은 동일스펙 그대로', won(r['price']), r['price'])
     await P.pick('RAM', '가격 기준', '제품 최저가'); r = by(await P.rows(), 'RAM')[0]
-    c('용량 목록에 마지막 가격', all(re.search(r' · 품절, 마지막 [\d,]+원 \(\d+/\d+\)', x) for x in r['caps']), r['caps']); c('오른쪽 가격은 판매 정보 없음', r['price'] == '판매 정보 없음', r['price']); c('화면 밖으로 넘친 칸 없음', await P.wide() == 0)
+    c('용량 목록에 마지막 가격', all(re.search(r' · 품절, 마지막 [\d,]+원 \((?:\d+년 )?\d+/\d+\)', x) for x in r['caps']), r['caps']); c('오른쪽 가격은 판매 정보 없음', r['price'] == '판매 정보 없음', r['price']); c('화면 밖으로 넘친 칸 없음', await P.wide() == 0)
     d, _ = await P.detail('RAM'); c('상세 표에도 마지막 가격', '품절 마지막 ' in d, d[:120])
+
+
+@case('A20')
+async def a20(P, c, q):
+    """M.2와 USB4 공유 보드 찾기"""
+    want = ['GIGABYTE X870 AORUS INFINITY', 'MSI MAG X870E 토마호크 WIFI7', 'ASUS ROG CROSSHAIR X870E DARK HERO']
+    async def find(tag):
+        await P.pg.reload(); await P.ready(); await P.tab('부품 검색')
+        await P.pg.locator('button:visible', has_text=re.compile('^메인보드$')).first.click(); await P.pg.wait_for_timeout(500)
+        await P.pg.locator('button:visible', has_text='+ 조건 추가').click(); await P.pg.wait_for_timeout(400)
+        await P.pg.locator('button:visible', has_text=re.compile('^레인 공유 분류')).first.click(); await P.pg.wait_for_timeout(400)
+        await P.pg.get_by_text(tag, exact=True).locator('visible=true').first.click(); await P.pg.wait_for_timeout(300)
+        await P.pg.locator('button.fdone:visible').click(); await P.pg.wait_for_timeout(700); return await P.text()
+    t = await find('M.2와 USB4 공유'); c("'M.2와 USB4 공유'에 세 보드가 나옴", all(w in t for w in want), [w for w in want if w not in t])
+    t = await find('없음'); m = re.search(r'메인보드[^\n]*?(\d+)개', t); c("'없음'에는 안 나옴", bool(m) and not any(w in t for w in want), [w for w in want if w in t] or t[:120])
+
+
+@case('A21')
+async def a21(P, c, q):
+    """이름에 X숫자가 든 부품의 개수"""
+    await P.calc(q('A21')); rows = await P.rows(); g = by(rows, '그래픽카드'); r = by(rows, 'RAM')[0]; t = await P.text()
+    c('그래픽카드 1장', len(g) == 1 and g[0]['cnt'] in ('1개', '', None), g[0]['cnt']); c('램 32GB 1세트', r['cap'].startswith('32GB') and r['cnt'] in ('1세트', '', None), [r['cap'], r['cnt']])
+    c('X3 제품으로 잡힘', 'X3' in g[0]['name'], g[0]['name'])
+
+
+@case('A22')
+async def a22(P, c, q):
+    """이름에 X숫자가 있고 개수도 적은 견적"""
+    await P.calc(q('A22')); rows = await P.rows(); g = by(rows, '그래픽카드')[0]; r = by(rows, 'RAM')[0]
+    c('그래픽카드 2장', g['cnt'] == '2개', g['cnt']); c("'256GB (64GB×4)'", r['cap'].startswith('256GB (64GB×4)'), r['cap']); c('가격이 나옴', won(r['price']), r['price'])
 
 
 # ---------- 상시 점검 ----------

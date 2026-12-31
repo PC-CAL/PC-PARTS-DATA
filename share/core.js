@@ -158,10 +158,12 @@ const PCC = (() => {
     // 최저가 표: price[분류][이름][옵션] = 가격
     const price = {};
     const kits = {};   // 램 구성: kits[이름][용량] = '48G*4' (다나와 옵션의 "(48Gx4)", 확장 데이터 RAM구성 묶음)
+    const kitPrice = {};   // 3개 이상 구성이 팔리는 용량만: kitPrice[이름][용량][구성] = 가격
     for (const r of sum.slice(1)) {
       if (norm(r[0]) === 'RAM구성') { const n = norm(r[1]), o = norm(r[2]), k = norm(r[3]); if (n && o && k) (kits[n] ||= {})[o] = k; continue; }
       const cat = norm(r[0]), name = norm(r[1]), opt = norm(r[2]), p = num(r[3]);
       if (!cat || !name || p === null) continue;
+      if (cat === 'RAM구성가격') { const [c, k = ''] = opt.split('|').map(norm); if (c) ((kitPrice[name] ||= {})[c] ||= {})[k] = p; continue; }   // 옵션 = '64GB|16G*4', 구성을 모르면 '64GB|'
       ((price[cat] ||= {})[name] ||= {})[opt] = p;
     }
     const strip = (cat, s) => rules.strip[cat] ? norm(String(s).replace(rules.strip[cat], '')) : norm(s);
@@ -230,12 +232,13 @@ const PCC = (() => {
           if (!it.prices.length) it.prices = [{ opt: '', price: null }];
         } else it.prices = priceFor(it, price, rules, strip);
         if (part.cat === 'RAM') it.kits = kits[strip('RAM', name)] || null;
+        const kitSplit = part.cat === 'RAM' ? splitKits(it, kitPrice[strip('RAM', name)]) : null;
         if (capCol >= 0) {
           // '96GB' = 보통 구성, '96GB(24Gx4)' = 4개 구성처럼 따로 적은 것. 같은 용량이 둘 다 있을 때만 선택지 이름을 나눔(저장한 견적·가격 기록의 이름이 바뀌지 않게)
           const L = [...get(capCol).matchAll(/(\d+)\s*GB(?:\s*\(\s*(\d+)\s*G[a-z]*\s*[x×*]\s*(\d+)\s*\))?/gi)].map(m => ({ c: m[1] + 'GB', k: m[2] ? m[2] + 'G*' + m[3] : '' }));
           it.ramCaps = [];
           for (const { c, k } of L) {
-            const o = k && L.some(x => x.c === c && !x.k) ? `${c}(${k.replace('*', 'x')})` : c;
+            const o = k && (kitSplit.has(c) || L.some(x => x.c === c && !x.k)) ? `${c}(${k.replace('*', 'x')})` : c;
             if (it.ramCaps.includes(o)) continue;
             it.ramCaps.push(o);
             if (o !== c && it.kits && it.kits[c] === k) { const p = it.prices.find(x => x.opt === c); if (p) p.opt = o; it.kits = { ...it.kits }; delete it.kits[c]; }   // 지금 가격이 4개 구성의 것이면 그쪽으로
@@ -386,6 +389,20 @@ const PCC = (() => {
     }
   }
 
+  // 같은 용량이 보통 구성(2개 이하)과 3개 이상 구성으로 함께 팔리면 나눔: '64GB'는 보통 구성 가격, '64GB(16Gx4)'는 따로. 한쪽만 팔리면 예전 그대로
+  function splitKits(it, byCap) {
+    const done = new Set(), n = k => Number((String(k).match(/\*\s*(\d+)/) || [])[1] || 1);
+    for (const [c, ks] of Object.entries(byCap || {})) {
+      const few = Object.entries(ks).filter(([k]) => n(k) <= 2).sort((a, b) => a[1] - b[1]), many = Object.entries(ks).filter(([k]) => n(k) > 2);
+      const base = it.prices.find(x => x.opt === c); if (!few.length || !many.length || !base) continue;
+      base.price = few[0][1]; it.kits = { ...(it.kits || {}) }; delete it.kits[c];
+      const fk = few.find(([k]) => k); if (fk) it.kits[c] = fk[0];
+      for (const [k, p] of many) { const o = `${c}(${k.replace('*', 'x')})`; it.prices.push({ opt: o, price: p }); it.kits[o] = k; }
+      done.add(c);
+    }
+    return done;
+  }
+
   // 부품 하나의 가격 목록: [{ opt, price, sameSpec?, sameFrom? }]
   function priceFor(it, price, rules, strip) {
     const P = price[it.cat] || {};
@@ -504,7 +521,9 @@ const PCC = (() => {
         : /그래픽|vga|gpu/.test(l) ? '그래픽카드' : /ssd|저장|하드|storage/.test(l) ? 'SSD' : /파워|psu|power/.test(l) ? '파워서플라이' : /케이스|case/.test(l) ? '케이스' : '';
     }
     if (!cat) for (const [c, re] of CAT_HINTS) { if (re.test(rawLine)) { cat = c; hinted = true; break; } }
-    let kitM = rawLine.match(/(\d+)\s?GB?\s?[x×*]\s?(\d)(?!\d)/i);          // 32GB(16GBx2), 16GX2 → 16GB 2개
+    // 1.8.2: 이름에 든 X숫자는 개수가 아님 (FLARE X5, TWIN X2, INNO3D … 16GB X3). 뒤에 개수를 또 적었으면 그것만 셈
+    const cntLine = rawLine.replace(/((?:flare|플레어|twin|트윈|miracle|미라클|ichill|evolv|dynamic|ib-e|트레저|\d{3}d30)\s*)x\d(?![\d.a-z])/gi, '$1').replace(/(inno\s?3d|이노\s?3d)(.*?\s)x\s?3(?![\d.a-z])/i, '$1$2');
+    let kitM = cntLine.match(/(\d+)\s?GB?\s?[x×*]\s?(\d)(?!\d)/i);          // 32GB(16GBx2), 16GX2 → 16GB 2개
     if (!kitM) {   // OCR이 G를 6으로 읽은 경우: 64GB (326BX 2) → 32GB×2 (적힌 전체 용량과 맞을 때만)
       const k6 = rawLine.match(/(\d{1,3})\s?6\s?B\s?[x×*]\s?(\d)(?!\d)/i), tot = rawLine.match(/(\d+)\s?GB\b/i);
       if (k6 && [8, 16, 24, 32, 48, 64].includes(Number(k6[1])) && (!tot || Number(tot[1]) === Number(k6[1]) * Number(k6[2]))) kitM = k6;
@@ -523,7 +542,7 @@ const PCC = (() => {
       if (!cap) { const s6 = v => v.replace(/8/g, '6'); cap = caps.find(cp => /gb$/i.test(cp) && ts.some(t => t.length >= 4 && s6(t) === s6(shape(cp)))) || ''; }   // B를 6으로 읽은 경우 (50066 → 500GB)
       if (!cap) { const tb = tokenize(rawLine).map(t => t.match(/^([1248])[7t1]{1,2}6?[8b]$/i)).find(Boolean); if (tb) cap = tb[1] + 'TB'; }   // 1TB → 1718, 1168 같은 오인식
     }
-    const cntM = rawLine.match(/(?:^|[\s)\]]|gb)\s*[x×*]\s?(\d)(?![\d.a-z])|(\d)\s?(?:개|장)|(?<![a-wyz]\d{0,3})(\d)\s?ea/i);   // 모델명 끝의 '…L12EA'(EVERCOOL)는 개수가 아님
+    const cntM = cntLine.match(/(?:^|[\s)\]]|gb)\s*[x×*]\s?(\d)(?![\d.a-z])|(\d)\s?(?:개|장)|(?<![a-wyz]\d{0,3})(\d)\s?ea/i);   // 모델명 끝의 '…L12EA'(EVERCOOL)는 개수가 아님
     const qtyM = rawLine.match(/\*\s?(\d)\s?(?:개|ea)/i);   // 1.1.30: 쇼핑몰 수량 표기 '*2 개'
     const count = kitM ? Number(kitM[2]) * (qtyM ? Number(qtyM[1]) : 1) : cntM ? Number(cntM[1] || cntM[2] || cntM[3]) : 0;   // 킷 표기(16GBx2)가 있으면 그 개수 × 주문 수량
     // 12/25(1.4.1.2): 시스템팬 두 자리 개수('x10', '*12', '10개', 최대 20개). 다른 부품의 'PCIe x16' 등과 헷갈리지 않게 시스템팬으로 찾은 줄에서만 씀. '120 x 120 x 15' 같은 크기 표기는 제외
@@ -1448,8 +1467,8 @@ const PCC = (() => {
       const hit = [];
       const trig = c.match(/^(.*)(?:사용\s*시|작동\s*시)(.*)$/);
       const src = trig ? trig[1] : '', tgt = trig ? trig[2] : c;
-      const dual = /듀얼\s*그래픽|(?:2개|슬롯)\s*(?:슬롯\s*)?사용\s*시\s*x8\s*x8|x16으로\s*작동\s*시|2개\s*슬롯\s*사용\s*시/i.test(c) && !/M\.2|SATA/i.test(src);
-      if (/바이오스/.test(c)) continue;   // "바이오스에서 변경 가능" 같은 설명
+      const dual = /듀얼\s*그래픽|(?:2개|슬롯)\s*(?:슬롯\s*)?사용\s*시\s*x8\s*x8|x16으로\s*작동\s*시|2개\s*슬롯\s*사용\s*시|슬롯\s*2개\s*사용\s*시/i.test(c) && !/M\.2|SATA/i.test(src);
+      if (/바이오스/.test(c.replace(/\([^()]*\)/g, ''))) continue;   // "바이오스에서 변경 가능" 같은 설명만 있는 조각. 1.8.2: 괄호 안의 바이오스 설명은 빼고 봄 (공유가 통째로 빠지지 않게)
       if (dual) { x8x8 = x8x8 || /x8\s*x8/i.test(c); prevPcie = true; if (/상시/.test(c) && /x2|반토막/i.test(c)) tags.add('상시 x2로 작동'); continue; }
       if (/상시/.test(c) && /x2|반토막/i.test(c)) hit.push('상시 x2로 작동');
       const usb4 = /USB4|USB\s*40\s*Gbps|썬더볼트|thunderbolt/i.test(c);
