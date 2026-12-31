@@ -100,11 +100,19 @@ jobs:
         if: matrix.slot == 1 && env.TS_KEY != '' && env.TS_EXIT != ''
         continue-on-error: true
         run: |
+          # 12/31: 태블릿이 꺼진 채로 출구를 바꾸면 러너의 인터넷이 통째로 끊겨 45분 동안 멈췄다가 실패함
+          #   → ① 꺼져 있으면 바꾸지 않음 ② 바꾼 뒤 인터넷이 안 되면 바로 되돌림 (40초 안전장치 포함)
+          st=$(tailscale status --json 2>/dev/null | jq -r --arg n "$TS_EXIT" '[.Peer[]?|select(((.HostName//"")|ascii_downcase)==($n|ascii_downcase) or ((.DNSName//"")|ascii_downcase|startswith(($n|ascii_downcase)+".")) or ((.TailscaleIPs//[])|index($n)))][0]|if .==null then "안 보임" elif .Online==false then "꺼짐" else "켜짐" end' || true)
+          echo "집 출구 기기: ${st:-확인 못 함}"
+          if [ "$st" = "꺼짐" ]; then echo "태블릿이 꺼져 있거나 Tailscale이 꺼짐 → 클라우드 주소로 시도"; exit 0; fi
           before=$(curl -s --max-time 15 https://api.ipify.org || true)
+          rm -f /tmp/exit_ok
+          nohup bash -c 'sleep 40; [ -f /tmp/exit_ok ] || sudo tailscale set --exit-node=' >/dev/null 2>&1 &
           if sudo tailscale set --exit-node="$TS_EXIT" >/tmp/ts.log 2>&1; then echo "출구 노드 설정됨"; else echo "출구 노드 설정 실패: $(grep -oiE 'not found|no such|offline|not .*exit node|invalid[^,]*|logged out|needs login' /tmp/ts.log | head -1)"; fi
           sleep 3
           after=$(curl -s --max-time 15 https://api.ipify.org || true)
-          if [ -n "$after" ] && [ "$after" != "$before" ]; then echo "집 출구로 접속 중 (주소는 기록하지 않음)"; else echo "집 출구 아님 → 클라우드 주소로 시도"; fi
+          if [ -n "$after" ] && [ "$after" != "$before" ]; then touch /tmp/exit_ok; echo "집 출구로 접속 중 (주소는 기록하지 않음)"
+          else sudo tailscale set --exit-node= >/dev/null 2>&1 || true; echo "집 출구 아님 → 출구를 되돌리고 클라우드 주소로 시도"; fi
 
       # 첫 페이지만 열어 차단 확인 (수 초). 통과하면 잠금을 잡은 러너 하나만 크롤링
       - name: 차단 확인 + 잠금
