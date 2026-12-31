@@ -34,4 +34,4 @@ jobs:
           git add share/core.js script/latest.json
           if git diff --cached --quiet; then echo '변경 없음'; exit 0; fi
           git commit -m 'share/core.js·script/latest.json 자동 갱신'
-          git pull --rebase && git push
+          for i in 1 2 3 4 5; do git pull --rebase && git push && exit 0; sleep $((i * 4)); done; exit 1
