@@ -222,7 +222,7 @@
         hE += '<tr class="' + (differ ? 'drow' : '') + '"><th>' + esc(cat) + '</th>' + cells.map(function (rs, ci) {
           return '<td' + (differ && keys[ci] ? ' style="background:' + (TN[uq.indexOf(keys[ci])] || '') + '"' : '') + '>' + (rs.length ? rs.map(function (r) {
             var nm = r.it.name + (r.opt && cat !== 'SSD' && r.it.name.indexOf(r.opt) < 0 ? ' ' + r.opt : '') + (r.count > 1 ? ' × ' + r.count : '');
-            return '<div><b>' + esc(nm) + '</b><br><span class="same">' + won(r.price) + (r.alt ? ' (동급 최저가)' : '') + (cat !== '케이스' && (r.it.perf || r.it.rec) ? ' · 성능 ' + esc(r.it.perf || '-') + ' · 추천 ' + esc(r.it.rec || '-') : '') + '</span></div>';
+            return '<div><b>' + esc(nm) + '</b><br><span class="same">' + won(r.price) + (r.alt ? ' (동급 최저가)' : '') + (cat !== '케이스' && (r.it.perf || r.it.rec) ? ' · 성능 ' + esc((PCC.perfOf ? PCC.perfOf(r, rs) : r.it.perf) || '-') + ' · 추천 ' + esc(r.it.rec || '-') : '') + '</span></div>';
           }).join('') : '<span class="same">없음</span>') + '</td>';
         }).join('') + '</tr>';
       });
@@ -291,6 +291,7 @@
     };
     var html = '<table><tr><th>분류</th><th>제품</th><th>개수</th><th class="n">공유 당시</th><th class="n">지금</th><th class="sc">성능</th><th class="sc">추천</th></tr>';
     var then = 0, now = 0, nowMissing = 0, rows = [];
+    var ramL = d.rows.map(function (r) { return { it: byKey.get(r.k), opt: r.o, count: r.c || 1 }; }), pfOf = function (it) { return PCC.perfOf ? PCC.perfOf({ it: it }, ramL) : it.perf; };   // 1.8.4: 램 총 용량에 따른 가감
     d.rows.forEach(function (r) {
       var it = byKey.get(r.k), name = r.k.split('|').slice(1).join('|'), cat = r.k.split('|')[0];
       var np = it ? nowPrice(r, it) : null;
@@ -301,8 +302,8 @@
       var dt = diff == null ? '' : diff > 0 ? '<div class="up">+' + won(diff) + '</div>' : diff < 0 ? '<div class="dn">' + won(diff) + '</div>' : '<div class="same">변동 없음</div>';
       if (it) rows.push({ it: it, count: r.c || 1, opt: r.o, pos: r.ps || '', rfan: r.rf || '', main: !!r.mn });
       html += '<tr><td><span class="cat">' + esc(cat) + '</span></td><td>' + esc(name) + (r.o && name.indexOf(r.o) < 0 ? ' <span class="same">' + esc(r.o) + '</span>' : '') + (r.ps ? ' <span class="same">(' + esc(cat === 'CPU쿨러' ? '라디 ' + r.ps : r.ps) + ')</span>' : '') + (r.rf ? ' <span class="same">(라디 팬 교체' + (r.rf === 'reuse' ? ', 기본 팬은 케이스에' : '') + ')</span>' : '') + (r.nt ? ' <span class="same">(' + esc(r.nt) + ')</span>' : r.cu ? ' <span class="same">(가격 직접 입력)</span>' : '') + (it ? '' : ' <span class="up">(지금 목록에 없음)</span>') +
-        (it && cat !== '케이스' && (it.perf || it.rec) ? '<div class="msc">성능 ' + esc(it.perf || '-') + ' · 추천 ' + esc(it.rec || '-') + '</div>' : '') + lowWarn(it) +
-        '</td><td>' + (r.c || 1) + '</td><td class="n">' + won(r.p) + '</td><td class="n">' + (np == null ? '-' : won(np)) + dt + '</td><td class="sc">' + (it ? pill(it.perf) : '-') + '</td><td class="sc">' + (it ? recPill(it.rec) : '-') + '</td></tr>';
+        (it && cat !== '케이스' && (it.perf || it.rec) ? '<div class="msc">성능 ' + esc(pfOf(it) || '-') + ' · 추천 ' + esc(it.rec || '-') + '</div>' : '') + lowWarn(it) +
+        '</td><td>' + (r.c || 1) + '</td><td class="n">' + won(r.p) + '</td><td class="n">' + (np == null ? '-' : won(np)) + dt + '</td><td class="sc">' + (it ? pill(pfOf(it)) : '-') + '</td><td class="sc">' + (it ? recPill(it.rec) : '-') + '</td></tr>';
     });
     // 액세서리: 직접 적은 가격이라 공유 당시와 지금이 같음
     var ex = d.ex || [], exS = exAdd(ex);

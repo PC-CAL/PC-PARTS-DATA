@@ -219,6 +219,30 @@ async def a22(P, c, q):
     c('그래픽카드 2장', g['cnt'] == '2개', g['cnt']); c("'256GB (64GB×4)'", r['cap'].startswith('256GB (64GB×4)'), r['cap']); c('가격이 나옴', won(r['price']), r['price'])
 
 
+@case('A23')
+async def a23(P, c, q):
+    """램 16GB 1개: 점수와 싱글 채널 안내"""
+    await P.calc(q('A23')); r = by(await P.rows(), 'RAM')[0]; s0 = await P.score(); t = await P.text()
+    c("'성능 8 (16GB -1)'", '성능 8 (16GB -1)' in r['text'], r['text'][-80:]); c('싱글 채널 안내', '램 1개 (싱글 채널)' in t); c('화면 밖으로 넘친 칸 없음(1개)', await P.wide() == 0)
+    await P.pick('RAM', '개수', '2개'); r = by(await P.rows(), 'RAM')[0]; s1 = await P.score(); t = await P.text()
+    c("2개면 '성능 9'", '성능 9' in r['text'] and 'GB -1' not in r['text'], r['text'][-80:]); c('평균 성능이 오름', float(s1['perf']) > float(s0['perf']), [s0['perf'], s1['perf']]); c('안내가 없어짐', '램 1개 (싱글 채널)' not in t)
+
+
+@case('A24')
+async def a24(P, c, q):
+    """램 64GB: 점수 +0.3"""
+    await P.calc(q('A24')); r = by(await P.rows(), 'RAM')[0]; c("'성능 9.3 (64GB +0.3)'", '성능 9.3 (64GB +0.3)' in r['text'], r['text'][-80:])
+    await P.pick('RAM', '용량', '32GB'); r = by(await P.rows(), 'RAM')[0]; c("32GB면 '성능 9'", '성능 9' in r['text'] and '+0.3' not in r['text'], r['text'][-80:])
+
+
+@case('A25')
+async def a25(P, c, q):
+    """라이젠 8000번대 레인 제한 안내"""
+    await P.calc(q('A25')); t = await P.text(); c('8500G는 x4', 'CPU 때문에 그래픽카드가 PCIe 4.0 x4로 작동' in t)
+    await P.pg.reload(); await P.ready(); await P.calc(q('A25').replace('8500G', '8700F')); t = await P.text(); c('8700F는 x8', 'CPU 때문에 그래픽카드가 PCIe 4.0 x8로 작동' in t)
+    await P.pg.reload(); await P.ready(); await P.calc(q('A25').replace('8500G', '7500F')); t = await P.text(); c('7500F는 안내 없음', 'CPU 때문에 그래픽카드가' not in t)
+
+
 # ---------- 상시 점검 ----------
 @case('B1')
 async def b1(P, c, q):

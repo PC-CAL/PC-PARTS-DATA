@@ -1311,15 +1311,27 @@ const PCC = (() => {
   }
   // 12/29: 게임 성능 비중 (설정에서 고름). 그래픽카드나 CPU가 없으면 계산하지 않고, 다른 부품이 없으면 그만큼 빼고 나눔
   const GAME_W = { '그래픽카드': 50, 'CPU': 25, '파워서플라이': 7, '메인보드': 6, 'RAM': 5, 'SSD': 4, 'CPU쿨러': 3 };
-  function gameScore(rs) {
-    const v = rs.map(r => [GAME_W[r.it.cat] || 0, scoreNum(r.it.perf), r.it.cat]).filter(x => x[0] && x[1] !== null), has = c => v.some(x => x[2] === c);
+  // 1.8.4: 램 성능 점수는 시트에서 클럭·CL로만 정함 → 견적에서는 담은 램의 총 용량만큼 더하고 뺌 (32GB 기준, 48GB부터는 게임과 디스코드·크롬을 같이 켤 여유). 추천 점수는 그대로
+  const RAM_ADJ = [[48, 0.3], [32, 0], [24, -0.5], [16, -1], [0, -3]];
+  function ramAdj(rows) {
+    const g = rows.filter(r => r.it && r.it.cat === 'RAM').map(r => Number((String(r.opt || '').match(/(\d+)\s*GB/i) || [])[1] || 0) * (r.count || 1));
+    if (!g.length || g.some(x => !x)) return { gb: 0, d: 0 };   // 용량을 모르면 그대로
+    const gb = g.reduce((a, b) => a + b, 0); return { gb, d: RAM_ADJ.find(([k]) => gb >= k)[1] };
+  }
+  // 견적 안에서의 성능 점수 (글자). 램만 달라지고 나머지는 시트 점수 그대로
+  function perfOf(r, rows) {
+    const v = r.it.cat === 'RAM' ? scoreNum(r.it.perf) : null, d = v === null ? 0 : ramAdj(rows).d;
+    return d ? String(Math.round(Math.max(0, Math.min(10, v + d)) * 10) / 10) : r.it.perf;
+  }
+  function gameScore(rs, rows) {
+    const v = rs.map(r => [GAME_W[r.it.cat] || 0, scoreNum(perfOf(r, rows)), r.it.cat]).filter(x => x[0] && x[1] !== null), has = c => v.some(x => x[2] === c);
     return has('그래픽카드') && has('CPU') ? Math.round(v.reduce((a, x) => a + x[0] * x[1], 0) / v.reduce((a, x) => a + x[0], 0) * 100) / 100 : null;
   }
   function averageScores(rows, mode) {
     // 케이스(점수 없음)와 시스템팬(12/29, 담고 안 담고에 따라 점수가 출렁여서)은 빼고 나머지 부품의 평균
     const rs = mainOnly(rows).filter(r => r.it && r.it.cat !== '케이스' && r.it.cat !== '시스템팬'), game = mode === 'game';
-    const avg = key => { const v = rs.map(r => scoreNum(r.it[key])).filter(x => x !== null); return v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length * 100) / 100 : null; };
-    return { perf: game ? gameScore(rs) : avg('perf'), rec: avg('rec'), n: rs.length, game, label: game ? '게임 성능' : '평균 성능' };
+    const avg = key => { const v = rs.map(r => scoreNum(key === 'perf' ? perfOf(r, rows) : r.it[key])).filter(x => x !== null); return v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length * 100) / 100 : null; };
+    return { perf: game ? gameScore(rs, rows) : avg('perf'), rec: avg('rec'), n: rs.length, game, label: game ? '게임 성능' : '평균 성능' };
   }
 
   // 1.2.0: 가점·감점 항목 설명 — [{t: 문구, d: 설명}] (설명이 없거나 문구와 같으면 d는 빈칸)
@@ -1617,6 +1629,10 @@ const PCC = (() => {
     // 12/25: 그래픽카드 여러 장 — 주 카드부터 한 장씩 펼친 목록
     const gpuRows = rows.filter(r => r.it && r.it.cat === '그래픽카드'), gpus = gpuRows.slice().sort((a, b) => (b.it === gpu) - (a.it === gpu)).flatMap(r => Array(r.count || 1).fill(r.it));
 
+    // 1.8.4: 라이젠 8000번대(피닉스)는 그래픽카드 레인이 적음 — 8700·8600·8400은 4.0 x8, 8500G·8300G는 4.0 x4
+    const phx = cpu && gpu && /피닉스|라이젠/.test(cpu.name) && (cpu.name.match(/(?<!\d)8([3-7])00G?E?F?(?![\dX])/i) || [])[1];
+    if (phx) { const x4 = phx === '5' || phx === '3';
+      add(x4 ? 'warn' : 'note', `CPU 때문에 그래픽카드가 PCIe 4.0 x${x4 ? 4 : 8}로 작동`, `이 CPU는 PCIe 5.0을 지원하지 않고 그래픽카드 레인도 ${x4 ? 4 : 8}개뿐이라, 메인보드 슬롯이 5.0 x16이어도 그대로 쓰지 못합니다. ${x4 ? '그래픽카드 성능 손해가 크므로 다른 CPU를 권장합니다.' : '상위 그래픽카드나 VRAM이 적은 그래픽카드는 성능이 떨어질 수 있습니다.'}`); }
     // CPU ↔ 메인보드 소켓
     if (cpu && mb) {
       const a = cpuSocket(cpu.name), b = mbSocket(mb);
@@ -1666,6 +1682,8 @@ const PCC = (() => {
       const speed = Math.max(0, ...ramRows.map(r => speedOf(r.it)));
       if (speed && maxSp && speed > maxSp) add('warn', '램 속도가 메인보드 최대보다 빠름', `램 ${speed}, 메인보드 최대 ${maxSp} → ${maxSp} 이하로 동작합니다.`);
     }
+    // 1.8.4: 램을 1개만 담음 (싱글 채널)
+    if (ram && ramRows.reduce((a, r) => a + (r.count || 1) * (isPkg(r.it) ? sticksFor(r.it, r.opt) : 1), 0) === 1) add('note', '램 1개 (싱글 채널)', `2개를 꽂을 때보다 게임 성능이 조금 낮습니다. 3D 캐시가 있는 라이젠(X3D)은 차이가 작고, 인텔은 더 큽니다.${cpu && !gpu ? ' 내장그래픽으로 쓰면 훨씬 크게 느려집니다.' : ''}`);
     if (new Set(ramRows.map(r => r.it.name)).size > 1) add('warn', '서로 다른 램을 함께 씀', `${[...new Set(ramRows.map(r => r.it.name))].join(' + ')} → 속도·타이밍이 낮은 쪽에 맞춰지고, 섞어 쓰면 부팅·안정성 문제가 생길 수 있습니다. 같은 제품(키트)을 권장합니다.`);
     // 램 이슈 '인텔 15세대 호환 X' + 15세대(LGA1851) CPU·메인보드 (1.1.24). '32GB 모델 인텔 15세대 호환 X'처럼 용량이 적힌 이슈는 그 용량일 때만
     for (const ramRow of ramRows) { const ram = ramRow.it;   // 1.1.30: 램 줄마다
@@ -3207,6 +3225,6 @@ const PCC = (() => {
     r.hot = price >= r.price * (ssd ? 1.5 : 1.3) && price - r.price >= GA_MIN;
     return r.hot || any ? r : null;
   }
-  return { GAME_W, gradeAlt, mainGpu, mainSsd, gpuSlots, gpuTag, explainItems, buildVerdict, VERDICT, REC_GUIDE, recGuideOf, fanCount, fanUnits, fanBundles, fanUni, fanSize, caseFanSlots, caseFanPlaces, caseFanLayout, fanModes, fanPosSplit, radInfo, radFanPlan, radSwapOk, radSwapOf, fanLineCount, FAN_POS, compareRows, partId, specPairsFor, ramCapText, ramOptText, SPEC_KEYS, BIOS_MARK, SHEET_ID, SUMMARY_TAB, PARTS, GPU_CHIP_ORDER, gpuChipRank, pkgSticks, sticksFor, FIELD_META, rankOf, ramCapView, coolerSocketOk, m2Heatsinks, laneClass, chipRank, LANE_ORDER, askSpec, averageScores, checkBuild, psuCalc, caseKeepOf, psuTier, psuWatt, gpuPsuRec, PSU_W, mbForm, isPkg, ramPack, PKG_STICKS, cpuSocket, radFits, psuEps, psuPcie, fetchAll, buildDb, search, parseCsv, num, matchText, matchLine, parseLine, looksLikePart, wordsToText };
+  return { GAME_W, ramAdj, perfOf, gradeAlt, mainGpu, mainSsd, gpuSlots, gpuTag, explainItems, buildVerdict, VERDICT, REC_GUIDE, recGuideOf, fanCount, fanUnits, fanBundles, fanUni, fanSize, caseFanSlots, caseFanPlaces, caseFanLayout, fanModes, fanPosSplit, radInfo, radFanPlan, radSwapOk, radSwapOf, fanLineCount, FAN_POS, compareRows, partId, specPairsFor, ramCapText, ramOptText, SPEC_KEYS, BIOS_MARK, SHEET_ID, SUMMARY_TAB, PARTS, GPU_CHIP_ORDER, gpuChipRank, pkgSticks, sticksFor, FIELD_META, rankOf, ramCapView, coolerSocketOk, m2Heatsinks, laneClass, chipRank, LANE_ORDER, askSpec, averageScores, checkBuild, psuCalc, caseKeepOf, psuTier, psuWatt, gpuPsuRec, PSU_W, mbForm, isPkg, ramPack, PKG_STICKS, cpuSocket, radFits, psuEps, psuPcie, fetchAll, buildDb, search, parseCsv, num, matchText, matchLine, parseLine, looksLikePart, wordsToText };
 })();
 

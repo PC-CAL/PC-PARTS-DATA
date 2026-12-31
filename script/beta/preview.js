@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기 (베타)
 // @namespace    https://github.com/PC-CAL/PC-PARTS-DATA/beta
-// @version      1.8.3.0
+// @version      1.8.4.0
 // @updateURL    https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @downloadURL  https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
@@ -1418,15 +1418,27 @@ const PCC = (() => {
   }
   // 12/29: 게임 성능 비중 (설정에서 고름). 그래픽카드나 CPU가 없으면 계산하지 않고, 다른 부품이 없으면 그만큼 빼고 나눔
   const GAME_W = { '그래픽카드': 50, 'CPU': 25, '파워서플라이': 7, '메인보드': 6, 'RAM': 5, 'SSD': 4, 'CPU쿨러': 3 };
-  function gameScore(rs) {
-    const v = rs.map(r => [GAME_W[r.it.cat] || 0, scoreNum(r.it.perf), r.it.cat]).filter(x => x[0] && x[1] !== null), has = c => v.some(x => x[2] === c);
+  // 1.8.4: 램 성능 점수는 시트에서 클럭·CL로만 정함 → 견적에서는 담은 램의 총 용량만큼 더하고 뺌 (32GB 기준, 48GB부터는 게임과 디스코드·크롬을 같이 켤 여유). 추천 점수는 그대로
+  const RAM_ADJ = [[48, 0.3], [32, 0], [24, -0.5], [16, -1], [0, -3]];
+  function ramAdj(rows) {
+    const g = rows.filter(r => r.it && r.it.cat === 'RAM').map(r => Number((String(r.opt || '').match(/(\d+)\s*GB/i) || [])[1] || 0) * (r.count || 1));
+    if (!g.length || g.some(x => !x)) return { gb: 0, d: 0 };   // 용량을 모르면 그대로
+    const gb = g.reduce((a, b) => a + b, 0); return { gb, d: RAM_ADJ.find(([k]) => gb >= k)[1] };
+  }
+  // 견적 안에서의 성능 점수 (글자). 램만 달라지고 나머지는 시트 점수 그대로
+  function perfOf(r, rows) {
+    const v = r.it.cat === 'RAM' ? scoreNum(r.it.perf) : null, d = v === null ? 0 : ramAdj(rows).d;
+    return d ? String(Math.round(Math.max(0, Math.min(10, v + d)) * 10) / 10) : r.it.perf;
+  }
+  function gameScore(rs, rows) {
+    const v = rs.map(r => [GAME_W[r.it.cat] || 0, scoreNum(perfOf(r, rows)), r.it.cat]).filter(x => x[0] && x[1] !== null), has = c => v.some(x => x[2] === c);
     return has('그래픽카드') && has('CPU') ? Math.round(v.reduce((a, x) => a + x[0] * x[1], 0) / v.reduce((a, x) => a + x[0], 0) * 100) / 100 : null;
   }
   function averageScores(rows, mode) {
     // 케이스(점수 없음)와 시스템팬(12/29, 담고 안 담고에 따라 점수가 출렁여서)은 빼고 나머지 부품의 평균
     const rs = mainOnly(rows).filter(r => r.it && r.it.cat !== '케이스' && r.it.cat !== '시스템팬'), game = mode === 'game';
-    const avg = key => { const v = rs.map(r => scoreNum(r.it[key])).filter(x => x !== null); return v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length * 100) / 100 : null; };
-    return { perf: game ? gameScore(rs) : avg('perf'), rec: avg('rec'), n: rs.length, game, label: game ? '게임 성능' : '평균 성능' };
+    const avg = key => { const v = rs.map(r => scoreNum(key === 'perf' ? perfOf(r, rows) : r.it[key])).filter(x => x !== null); return v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length * 100) / 100 : null; };
+    return { perf: game ? gameScore(rs, rows) : avg('perf'), rec: avg('rec'), n: rs.length, game, label: game ? '게임 성능' : '평균 성능' };
   }
 
   // 1.2.0: 가점·감점 항목 설명 — [{t: 문구, d: 설명}] (설명이 없거나 문구와 같으면 d는 빈칸)
@@ -1724,6 +1736,10 @@ const PCC = (() => {
     // 12/25: 그래픽카드 여러 장 — 주 카드부터 한 장씩 펼친 목록
     const gpuRows = rows.filter(r => r.it && r.it.cat === '그래픽카드'), gpus = gpuRows.slice().sort((a, b) => (b.it === gpu) - (a.it === gpu)).flatMap(r => Array(r.count || 1).fill(r.it));
 
+    // 1.8.4: 라이젠 8000번대(피닉스)는 그래픽카드 레인이 적음 — 8700·8600·8400은 4.0 x8, 8500G·8300G는 4.0 x4
+    const phx = cpu && gpu && /피닉스|라이젠/.test(cpu.name) && (cpu.name.match(/(?<!\d)8([3-7])00G?E?F?(?![\dX])/i) || [])[1];
+    if (phx) { const x4 = phx === '5' || phx === '3';
+      add(x4 ? 'warn' : 'note', `CPU 때문에 그래픽카드가 PCIe 4.0 x${x4 ? 4 : 8}로 작동`, `이 CPU는 PCIe 5.0을 지원하지 않고 그래픽카드 레인도 ${x4 ? 4 : 8}개뿐이라, 메인보드 슬롯이 5.0 x16이어도 그대로 쓰지 못합니다. ${x4 ? '그래픽카드 성능 손해가 크므로 다른 CPU를 권장합니다.' : '상위 그래픽카드나 VRAM이 적은 그래픽카드는 성능이 떨어질 수 있습니다.'}`); }
     // CPU ↔ 메인보드 소켓
     if (cpu && mb) {
       const a = cpuSocket(cpu.name), b = mbSocket(mb);
@@ -1773,6 +1789,8 @@ const PCC = (() => {
       const speed = Math.max(0, ...ramRows.map(r => speedOf(r.it)));
       if (speed && maxSp && speed > maxSp) add('warn', '램 속도가 메인보드 최대보다 빠름', `램 ${speed}, 메인보드 최대 ${maxSp} → ${maxSp} 이하로 동작합니다.`);
     }
+    // 1.8.4: 램을 1개만 담음 (싱글 채널)
+    if (ram && ramRows.reduce((a, r) => a + (r.count || 1) * (isPkg(r.it) ? sticksFor(r.it, r.opt) : 1), 0) === 1) add('note', '램 1개 (싱글 채널)', `2개를 꽂을 때보다 게임 성능이 조금 낮습니다. 3D 캐시가 있는 라이젠(X3D)은 차이가 작고, 인텔은 더 큽니다.${cpu && !gpu ? ' 내장그래픽으로 쓰면 훨씬 크게 느려집니다.' : ''}`);
     if (new Set(ramRows.map(r => r.it.name)).size > 1) add('warn', '서로 다른 램을 함께 씀', `${[...new Set(ramRows.map(r => r.it.name))].join(' + ')} → 속도·타이밍이 낮은 쪽에 맞춰지고, 섞어 쓰면 부팅·안정성 문제가 생길 수 있습니다. 같은 제품(키트)을 권장합니다.`);
     // 램 이슈 '인텔 15세대 호환 X' + 15세대(LGA1851) CPU·메인보드 (1.1.24). '32GB 모델 인텔 15세대 호환 X'처럼 용량이 적힌 이슈는 그 용량일 때만
     for (const ramRow of ramRows) { const ram = ramRow.it;   // 1.1.30: 램 줄마다
@@ -3314,7 +3332,7 @@ const PCC = (() => {
     r.hot = price >= r.price * (ssd ? 1.5 : 1.3) && price - r.price >= GA_MIN;
     return r.hot || any ? r : null;
   }
-  return { GAME_W, gradeAlt, mainGpu, mainSsd, gpuSlots, gpuTag, explainItems, buildVerdict, VERDICT, REC_GUIDE, recGuideOf, fanCount, fanUnits, fanBundles, fanUni, fanSize, caseFanSlots, caseFanPlaces, caseFanLayout, fanModes, fanPosSplit, radInfo, radFanPlan, radSwapOk, radSwapOf, fanLineCount, FAN_POS, compareRows, partId, specPairsFor, ramCapText, ramOptText, SPEC_KEYS, BIOS_MARK, SHEET_ID, SUMMARY_TAB, PARTS, GPU_CHIP_ORDER, gpuChipRank, pkgSticks, sticksFor, FIELD_META, rankOf, ramCapView, coolerSocketOk, m2Heatsinks, laneClass, chipRank, LANE_ORDER, askSpec, averageScores, checkBuild, psuCalc, caseKeepOf, psuTier, psuWatt, gpuPsuRec, PSU_W, mbForm, isPkg, ramPack, PKG_STICKS, cpuSocket, radFits, psuEps, psuPcie, fetchAll, buildDb, search, parseCsv, num, matchText, matchLine, parseLine, looksLikePart, wordsToText };
+  return { GAME_W, ramAdj, perfOf, gradeAlt, mainGpu, mainSsd, gpuSlots, gpuTag, explainItems, buildVerdict, VERDICT, REC_GUIDE, recGuideOf, fanCount, fanUnits, fanBundles, fanUni, fanSize, caseFanSlots, caseFanPlaces, caseFanLayout, fanModes, fanPosSplit, radInfo, radFanPlan, radSwapOk, radSwapOf, fanLineCount, FAN_POS, compareRows, partId, specPairsFor, ramCapText, ramOptText, SPEC_KEYS, BIOS_MARK, SHEET_ID, SUMMARY_TAB, PARTS, GPU_CHIP_ORDER, gpuChipRank, pkgSticks, sticksFor, FIELD_META, rankOf, ramCapView, coolerSocketOk, m2Heatsinks, laneClass, chipRank, LANE_ORDER, askSpec, averageScores, checkBuild, psuCalc, caseKeepOf, psuTier, psuWatt, gpuPsuRec, PSU_W, mbForm, isPkg, ramPack, PKG_STICKS, cpuSocket, radFits, psuEps, psuPcie, fetchAll, buildDb, search, parseCsv, num, matchText, matchLine, parseLine, looksLikePart, wordsToText };
 })();
 
 // ===== 화면 =====
@@ -3521,6 +3539,9 @@ const PCC = (() => {
   const NOTES_SHEET_URL = 'https://docs.google.com/spreadsheets/d/' + PCC.SHEET_ID + '/htmlview?gid=1908038046';   // 보기 전용 (편집 권한 요청 버튼 안 뜸)
   // 스크립트 패치노트: 1.0 배포부터 기록 (판올림할 때 맨 위에 ['버전', '추가|수정|삭제', '내용'] 추가)
   const SCRIPT_NOTES = [
+    ['1.8.4', '변경', "견적의 램 성능 점수에 총 용량을 반영. 32GB를 기준으로 24GB는 -0.5, 16GB는 -1, 16GB 미만은 -3, 48GB 이상은 +0.3이고 이유를 점수 옆에 표시. 평균 성능에도 반영되며 추천 점수와 부품 검색·비교의 점수는 그대로"],
+    ['1.8.4', '추가', "라이젠 8000번대에 그래픽카드를 담으면 'CPU 때문에 그래픽카드가 PCIe 4.0 x8(8500G는 x4)로 작동' 안내"],
+    ['1.8.4', '추가', "램을 1개만 담은 견적에 싱글 채널 안내"],
     ['1.8.3', '수정', "휴대폰에서 품절된 램의 용량 선택 칸이 글자가 길면 화면 밖으로 넘치던 문제"],
     ['1.8.2', '추가', "같은 용량의 램이 두 가지 구성(예: 64GB = 32GB×2, 16GB×4)으로 함께 팔릴 때 가격을 구성별로 따로 표시. 4개 구성이 더 싸도 2개 구성 자리에 그 가격이 나오지 않음"],
     ['1.8.2', '수정', "부품 검색의 '레인 공유 분류' 조건에서 M.2와 USB4가 대역폭을 나눠 쓰는 메인보드 등 24종(X870·X870E 위주)이 '없음'으로 나오거나 분류 일부가 빠지던 문제"],
@@ -4700,6 +4721,7 @@ const PCC = (() => {
   const optText = (it, o) => (it && it.cat === 'RAM' ? PCC.ramOptText(it, o) : o || '');   // 램 4개 구성은 '96GB (24GB×4)'
   const ramQty = r => (r.count || 1) > 1 ? (PCC.isPkg(byKey.get(r.key)) ? ` × ${r.count}세트` : ' × ' + r.count) : '';
   const rowQty = r => ['RAM', '그래픽카드', '시스템팬', 'SSD'].includes(r.cat) ? ramQty(r) : '';   // 1.1.30: 견적 비교에 그래픽카드·시스템팬 개수도
+  const estPerf = (r, rs) => PCC.perfOf({ it: byKey.get(r.key) }, rs.map(x => ({ it: byKey.get(x.key), opt: x.opt, count: x.count || 1 })));   // 1.8.4: 견적 비교의 성능 점수 (rs = 그 견적의 같은 분류 줄)
   // 흑금치 동일스펙 최저가의 기준 제품 (다나와 링크)
   function sameFromEl(p, own) {
     const f = p && p.sameFrom; if (!f) return null;
@@ -5404,7 +5426,7 @@ const PCC = (() => {
       if (posText(r)) parts.push(`(${posText(r)})`);   // 1.1.26: 장착 위치
       const p = rowPrice(r);
       const clean = s => (/^(없음|x|-|해당\s*없음|불명|\s*)$/i.test(String(s || '').trim()) ? '' : String(s).trim());
-      return { it, cat: it.cat, name: parts.join(' ') + (r.custom != null ? ' (가격 직접 입력)' : ''), price: p, perf: it.perf, rec: it.rec,
+      return { it, cat: it.cat, name: parts.join(' ') + (r.custom != null ? ' (가격 직접 입력)' : ''), price: p, perf: PCC.perfOf({ it }, checkRows()), rec: it.rec,
         plus: clean(it.plus) && withCTail(it, clean(it.plus).split(',').map(t => ({ t: t.trim() }))).map(x => x.t).join(', '), minus: clean(it.minus), issue: clean(it.issue),   // 12/24: C타입 꼬리말
         ram: it.cat === 'RAM' ? (r.ramMode === 'same' ? '동일스펙 최저가' : '제품 최저가') : '', alt: rowAlt(r),
         ramFrom: (() => { if (it.cat !== 'RAM' || r.ramMode !== 'same' || r.custom != null) return ''; const q = r.opt ? it.prices.find(x => x.opt === r.opt) : it.prices[0], e = sameFromEl(q, it); return e && q.sameSpec !== q.price ? e.textContent : ''; })() };   // 12/26: 램 동일스펙 최저가의 기준 제품
@@ -7617,7 +7639,7 @@ const PCC = (() => {
         const nm = it.name + (r.opt && r.cat !== 'SSD' && !it.name.includes(r.opt) ? ' ' + optText(it, r.opt) : '') + rowQty(r);
         const gn = cat === '그래픽카드' && rs.length > 1 ? el('span', { class: 'gtag' + (r === rs[0] ? '' : ' sub2'), text: r === rs[0] ? '주' : '보조' }) : cat === 'SSD' && rs.length > 1 ? (m => el('span', { class: 'gtag' + (m ? '' : ' sub2'), text: m ? '주' : '보조' }))(PCC.mainSsd(rs.map(x => ({ it: byKey.get(x.key), main: !!x.main, x }))).x === r) : null;   // 12/25, 12/28 SSD
         return el('div', { class: 'cp' }, el('div', { class: 'cn' }, gn, gn ? ' ' : null, nm),
-          el('div', { class: 'cs', text: [p == null ? '가격 없음' : won(p) + altTag(r), it.cat !== '케이스' && (it.perf || it.rec) ? `성능 ${it.perf || '-'} · 추천 ${it.rec || '-'}` : ''].filter(Boolean).join(' · ') }));
+          el('div', { class: 'cs', text: [p == null ? '가격 없음' : won(p) + altTag(r), it.cat !== '케이스' && (it.perf || it.rec) ? `성능 ${estPerf(r, rs) || '-'} · 추천 ${it.rec || '-'}` : ''].filter(Boolean).join(' · ') }));
       }) : [el('span', { text: '없음' })])))));
     }
     if (stats.some(s => s.ex.length)) t.append(el('tr', {}, el('th', { text: '액세서리' }), ...stats.map(s => el('td', {}, ...(s.ex.length ? s.ex.map(x => el('div', { class: 'cp' }, el('div', { class: 'cn', text: exName(x) }), el('div', { class: 'cs', text: exPrice(x) }))) : [el('span', { text: '없음' })])))));
@@ -7664,7 +7686,7 @@ const PCC = (() => {
       const cells = stats.map(st => st.rows.filter(r => r.cat === cat));
       if (cells.every(c => !c.length)) continue;
       const tone = estTones(estKeys(cells));
-      h += `<tr><th ${th}>${cat}</th>${cells.map((rs, ci) => `<td ${tone[ci] ? td.replace(/"$/, `;background:${tone[ci]}"`) : td}>${rs.map(r => { const it = byKey.get(r.key); return `${e(it.name)}${rowQty(r)}<br><small>${e(priceText(rowPrice(r)) + altTag(r))}${it.cat !== '케이스' && (it.perf || it.rec) ? ` · 성능 ${e(it.perf || '-')} · 추천 ${e(it.rec || '-')}` : ''}</small>`; }).join('<br>') || '-'}</td>`).join('')}</tr>`;
+      h += `<tr><th ${th}>${cat}</th>${cells.map((rs, ci) => `<td ${tone[ci] ? td.replace(/"$/, `;background:${tone[ci]}"`) : td}>${rs.map(r => { const it = byKey.get(r.key); return `${e(it.name)}${rowQty(r)}<br><small>${e(priceText(rowPrice(r)) + altTag(r))}${it.cat !== '케이스' && (it.perf || it.rec) ? ` · 성능 ${e(estPerf(r, rs) || '-')} · 추천 ${e(it.rec || '-')}` : ''}</small>`; }).join('<br>') || '-'}</td>`).join('')}</tr>`;
     }
     const row = (label, vals) => { h += `<tr><th ${th}>${label}</th>${vals.map(v => `<td ${td}><b>${e(v)}</b></td>`).join('')}</tr>`; };
     if (stats.some(s => s.ex.length)) h += `<tr><th ${th}>액세서리</th>${stats.map(s => `<td ${td}>${s.ex.map(x => `${e(exName(x))}<br><small>${e(exPrice(x))}</small>`).join('<br>') || '-'}</td>`).join('')}</tr>`;
@@ -7703,7 +7725,7 @@ const PCC = (() => {
       if (cells.every(c => !c.length)) continue;
       const keys = estKeys(cells);
       rows.push({ k: cat, differ: new Set(keys).size > 1, tone: estTones(keys), v: cells.map(rs => rs.length ? rs.flatMap(r => { const it = byKey.get(r.key), p = rowPrice(r);
-        return [...wrap(estRowName(r), colW - 12, 12, 'bold').map(t => ({ t, w: 'bold' })), ...wrap([p == null ? '가격 없음' : won(p) + altTag(r), it.cat !== '케이스' && (it.perf || it.rec) ? `성능 ${it.perf || '-'} · 추천 ${it.rec || '-'}` : ''].filter(Boolean).join(' · '), colW - 12, 11).map(t => ({ t, s: 11, c: '#57606a' }))]; }) : [{ t: '없음', c: '#8b949e' }]) });
+        return [...wrap(estRowName(r), colW - 12, 12, 'bold').map(t => ({ t, w: 'bold' })), ...wrap([p == null ? '가격 없음' : won(p) + altTag(r), it.cat !== '케이스' && (it.perf || it.rec) ? `성능 ${estPerf(r, rs) || '-'} · 추천 ${it.rec || '-'}` : ''].filter(Boolean).join(' · '), colW - 12, 11).map(t => ({ t, s: 11, c: '#57606a' }))]; }) : [{ t: '없음', c: '#8b949e' }]) });
     }
     const sum = (k, vals, best) => { const nums = vals.filter(v => typeof v === 'number'); const tg = best && nums.length > 1 ? (best === 'min' ? Math.min(...nums) : Math.max(...nums)) : null;
       rows.push({ k, sum: true, best: vals.map(v => tg != null && v === tg), v: vals.map(v => [{ t: v == null ? '-' : typeof v === 'number' ? won(v) : String(v), w: 'bold' }]) }); };
@@ -8107,8 +8129,9 @@ const PCC = (() => {
     const ptail = el('span', { class: 'ptail' });
     if (it.cat !== '케이스' && (it.perf || it.rec)) {
       const lv = v => { const n = parseFloat(v); return isNaN(n) ? '' : n < 5 ? 'lo' : n < 7 ? 'mid' : 'hi'; };
-      ptail.append(el('span', { class: 'scorebox', title: '시트의 성능 / 추천 점수 (10점 만점)' },
-        el('span', { class: 'sc ' + lv(it.perf), text: '성능 ' + (it.perf || '-') }),
+      const pv = PCC.perfOf({ it }, checkRows()), ra = it.cat === 'RAM' && pv !== it.perf ? PCC.ramAdj(checkRows()) : null;   // 1.8.4: 램 총 용량에 따른 가감
+      ptail.append(el('span', { class: 'scorebox', title: ra ? `클럭·CL 기준 ${it.perf}점, 담은 램 ${ra.gb}GB라 ${ra.d > 0 ? '+' : '-'}${Math.abs(ra.d)}점` : '시트의 성능 / 추천 점수 (10점 만점)' },
+        el('span', { class: 'sc ' + lv(pv), text: '성능 ' + (pv || '-') + (ra ? ` (${ra.gb}GB ${ra.d > 0 ? '+' : '-'}${Math.abs(ra.d)})` : '') }),
         el('span', { class: 'sc ' + lv(it.rec), text: '추천 ' + (it.rec || '-') })));
     }
     ptail.append(priceEl);
