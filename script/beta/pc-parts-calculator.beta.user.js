@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기 (베타)
 // @namespace    https://github.com/PC-CAL/PC-PARTS-DATA/beta
-// @version      1.8.4.0
+// @version      1.8.5.0
 // @updateURL    https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @downloadURL  https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
@@ -1635,7 +1635,7 @@ const PCC = (() => {
 
   // ----- 칩셋 등급 (같은 소켓 계열 안에서만 비교) -----
   const CHIP_TIER = {
-    AM4: ['A520', 'B550', 'X570'], AM5: [['A620', 'A620(A)'], ['B650'], ['B650E', 'B850'], ['X870'], ['X870E']],
+    AM4: ['A520', 'B550', 'X570'], AM5: [['A620', 'A620(A)'], ['B840'], ['B650'], ['B650E', 'B850'], ['X670'], ['X870'], ['X670E'], ['X870E']],
     LGA1700: ['H610', 'B760', 'H770', 'Z790'], LGA1851: ['H810', 'B860', 'Z890']
   };
   function chipRank(chip) {
@@ -3539,6 +3539,7 @@ const PCC = (() => {
   const NOTES_SHEET_URL = 'https://docs.google.com/spreadsheets/d/' + PCC.SHEET_ID + '/htmlview?gid=1908038046';   // 보기 전용 (편집 권한 요청 버튼 안 뜸)
   // 스크립트 패치노트: 1.0 배포부터 기록 (판올림할 때 맨 위에 ['버전', '추가|수정|삭제', '내용'] 추가)
   const SCRIPT_NOTES = [
+    ['1.8.5', '추가', "부품 검색의 '칩셋 이상·이하' 조건에 B840·X670·X670E 추가. AM5 순서는 A620 < B840 < B650 < B650E·B850 < X670 < X870 < X670E < X870E"],
     ['1.8.4', '변경', "견적의 램 성능 점수에 총 용량을 반영. 32GB를 기준으로 24GB는 -0.5, 16GB는 -1, 16GB 미만은 -3, 48GB 이상은 +0.3이고 이유를 점수 옆에 표시. 평균 성능에도 반영되며 추천 점수와 부품 검색·비교의 점수는 그대로"],
     ['1.8.4', '추가', "라이젠 8000번대에 그래픽카드를 담으면 'CPU 때문에 그래픽카드가 PCIe 4.0 x8(8500G는 x4)로 작동' 안내"],
     ['1.8.4', '추가', "램을 1개만 담은 견적에 싱글 채널 안내"],
@@ -6783,7 +6784,7 @@ const PCC = (() => {
       if (f.op === 'has') return low.includes(vl);
       if (f.op === 'not') return !low.includes(vl);
       if (f.op === 'eq') return low.trim() === vl || low.split(/\s*[,/]\s*/).includes(vl) || (/^[가-힣]+$/.test(vl) && new RegExp('(^|\\s)' + vl + '$').test(low.trim()));   // "레인 공유 없음" = 없음
-      if (f.h === '칩셋') {   // 칩셋은 등급으로 비교 (같은 소켓 계열 안에서만: B650 이상 → B650·B650E·B850·X870·X870E)
+      if (f.h === '칩셋') {   // 칩셋은 등급으로 비교 (같은 소켓 계열 안에서만: X870 이상 → X870·X670E·X870E)
         const a = PCC.chipRank(raw), b = PCC.chipRank(v);
         if (!a || !b || a.fam !== b.fam) return false;
         return f.op === 'ge' ? a.rank >= b.rank : a.rank <= b.rank;
