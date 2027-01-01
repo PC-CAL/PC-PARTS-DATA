@@ -1,7 +1,7 @@
 {
 "122930582": {
 "n": "리안리 HydroShift II OLED Curved 360Fanless",
-"t": "2026-12-31 18:39",
+"t": "2027-01-01 10:36",
 "rows": [
 {
 "Name": "리안리 HydroShift II OLED Curved 360Fanless",
@@ -397,7 +397,7 @@
 },
 "49536776": {
 "n": "라이트컴 COMS BT271 쿨러 CASE",
-"t": "2026-12-31 18:39",
+"t": "2027-01-01 10:36",
 "rows": [
 {
 "Name": "라이트컴 COMS BT271 쿨러 CASE",
@@ -1375,7 +1375,7 @@
 },
 "122680013": {
 "n": "Fractal Design Dynamic3 14 RGB",
-"t": "2026-12-31 18:39",
+"t": "2027-01-01 10:36",
 "rows": [
 {
 "Name": "Fractal Design Dynamic3 14 RGB",
@@ -1385,7 +1385,7 @@
 "Price": "87240",
 "Code": "122680021",
 "Pcode": "122680021",
-"Malls": "57"
+"Malls": "58"
 },
 {
 "Name": "Fractal Design Dynamic3 14 RGB",
@@ -1411,7 +1411,7 @@
 },
 "98545628": {
 "n": "아이구주 GF120 PWM ARGB",
-"t": "2026-12-31 18:39",
+"t": "2027-01-01 10:36",
 "rows": [
 {
 "Name": "아이구주 GF120 PWM ARGB",
@@ -1452,14 +1452,14 @@
 },
 "76793030": {
 "n": "써멀테이크 CT140 EX ARGB Sync",
-"t": "2026-12-31 18:39",
+"t": "2027-01-01 10:36",
 "rows": [
 {
 "Name": "써멀테이크 CT140 EX ARGB Sync",
 "Capacity": "",
 "Option": "3팩, 블랙",
 "Kit": "",
-"Price": "79500",
+"Price": "79490",
 "Code": "76792898",
 "Pcode": "76792898",
 "Malls": "40"
@@ -1472,7 +1472,7 @@
 "Price": "77500",
 "Code": "76792898",
 "Pcode": "76793102",
-"Malls": "39"
+"Malls": "40"
 },
 {
 "Name": "써멀테이크 CT140 EX ARGB Sync",
@@ -1499,7 +1499,7 @@
 "Capacity": "",
 "Option": "3팩, 범블비",
 "Kit": "",
-"Price": "79500",
+"Price": "79490",
 "Code": "76792898",
 "Pcode": "76793177",
 "Malls": "37"
@@ -1509,7 +1509,7 @@
 "Capacity": "",
 "Option": "3팩, 스노우",
 "Kit": "",
-"Price": "82000",
+"Price": "81990",
 "Code": "76792898",
 "Pcode": "76793030",
 "Malls": ""
@@ -1519,7 +1519,7 @@
 "Capacity": "",
 "Option": "3팩, 핑크",
 "Kit": "",
-"Price": "79500",
+"Price": "79490",
 "Code": "76792898",
 "Pcode": "76793225",
 "Malls": "39"
@@ -1894,7 +1894,7 @@
 },
 "66052610": {
 "n": "크로셀 FZ-L12 PWM ARGB 리버스",
-"t": "2026-12-31 18:39",
+"t": "2027-01-01 10:36",
 "rows": [
 {
 "Name": "크로셀 FZ-L12 PWM ARGB 리버스 (화이트)",
@@ -2275,7 +2275,7 @@
 },
 "66052925": {
 "n": "크로셀 FZ-L12 PWM ARGB",
-"t": "2026-12-31 18:39",
+"t": "2027-01-01 10:36",
 "rows": [
 {
 "Name": "크로셀 FZ-L12 PWM ARGB (화이트)",
@@ -2351,7 +2351,7 @@
 },
 "53520110": {
 "n": "ARCTIC P14 MAX",
-"t": "2026-12-31 18:39",
+"t": "2027-01-01 10:36",
 "rows": [
 {
 "Name": "ARCTIC P14 MAX (블랙)",
@@ -2392,7 +2392,7 @@
 },
 "42287372": {
 "n": "하이트 HYTE Y70",
-"t": "2026-12-31 18:39",
+"t": "2027-01-01 10:36",
 "rows": [
 {
 "Name": "HYTE Y70",
@@ -2402,27 +2402,27 @@
 "Price": "319700",
 "Code": "42287327",
 "Pcode": "42287327",
-"Malls": "92"
+"Malls": "91"
 },
 {
 "Name": "HYTE Y70",
 "Capacity": "",
 "Option": "말차 밀크",
 "Kit": "",
-"Price": "328900",
+"Price": "321930",
 "Code": "42287327",
 "Pcode": "98918765",
-"Malls": "67"
+"Malls": "66"
 },
 {
 "Name": "HYTE Y70",
 "Capacity": "",
 "Option": "블랙",
 "Kit": "",
-"Price": "329000",
+"Price": "321930",
 "Code": "42287327",
 "Pcode": "42287291",
-"Malls": "101"
+"Malls": "100"
 },
 {
 "Name": "HYTE Y70",
@@ -2432,7 +2432,7 @@
 "Price": "281790",
 "Code": "42287327",
 "Pcode": "69565733",
-"Malls": "83"
+"Malls": "82"
 },
 {
 "Name": "HYTE Y70",
@@ -2442,7 +2442,7 @@
 "Price": "308940",
 "Code": "42287327",
 "Pcode": "69563378",
-"Malls": "85"
+"Malls": "84"
 },
 {
 "Name": "HYTE Y70",
@@ -2452,7 +2452,7 @@
 "Price": "308940",
 "Code": "42287327",
 "Pcode": "69563441",
-"Malls": "79"
+"Malls": "78"
 },
 {
 "Name": "HYTE Y70",
@@ -2533,7 +2533,7 @@
 },
 "27547658": {
 "n": "ALPHACOOL ES120 PWM 1000-4000rpm FAN",
-"t": "2026-12-31 18:39",
+"t": "2027-01-01 10:36",
 "rows": [
 {
 "Name": "ALPHACOOL ES120 PWM 1000-4000rpm FAN",
@@ -2595,6 +2595,372 @@
 "19567934": {
 "n": "6400 CL34",
 "t": "2026-12-31 18:39",
+"rows": []
+},
+"127047257": {
+"n": "FSP MEGA GM SE 1200W 80PLUS골드 풀모듈러 ATX3.1 화이트",
+"t": "2027-01-01 10:36",
+"rows": []
+},
+"127046852": {
+"n": "FSP MEGA GM SE 1200W 80PLUS골드 풀모듈러 ATX3.1 블랙",
+"t": "2027-01-01 10:36",
+"rows": []
+},
+"127043415": {
+"n": "FSP MEGA GM SE 1000W 80PLUS골드 풀모듈러 ATX3.1 화이트",
+"t": "2027-01-01 10:36",
+"rows": []
+},
+"127043212": {
+"n": "FSP MEGA GM SE 1000W 80PLUS골드 풀모듈러 ATX3.1 블랙",
+"t": "2027-01-01 10:36",
+"rows": []
+},
+"122616610": {
+"n": "be quiet LIGHT BASE 500",
+"t": "2027-01-01 10:36",
+"rows": []
+},
+"89534852": {
+"n": "CORSAIR DDR5-6000 CL30 Dominator Titanium GRAY 패키지",
+"t": "2027-01-01 10:36",
+"rows": []
+},
+"35724449": {
+"n": "ASRock X670E Taichi Carrara",
+"t": "2027-01-01 10:36",
+"rows": []
+},
+"31981667": {
+"n": "GIGABYTE X670E AORUS PRO X",
+"t": "2027-01-01 10:36",
+"rows": []
+},
+"27475223": {
+"n": "MSI MAG X670E 토마호크 WIFI",
+"t": "2027-01-01 10:36",
+"rows": []
+},
+"19509650": {
+"n": "ID-COOLING NO-12015-XT BLACK",
+"t": "2027-01-01 10:36",
+"rows": [
+{
+"Name": "ID-COOLING NO-12015-XT BLACK",
+"Capacity": "",
+"Option": "",
+"Kit": "",
+"Price": "13770",
+"Code": "19509650",
+"Pcode": "19509650",
+"Malls": ""
+}
+]
+},
+"19281377": {
+"n": "에너지옵티머스 EXCEL II 600W 80PLUS스탠다드 230V EU",
+"t": "2027-01-01 10:36",
+"rows": []
+},
+"19281344": {
+"n": "에너지옵티머스 EXCEL II 500W 80PLUS스탠다드 230V EU",
+"t": "2027-01-01 10:36",
+"rows": [
+{
+"Name": "에너지옵티머스 EXCEL II 500W 80PLUS스탠다드 230V EU",
+"Capacity": "",
+"Option": "",
+"Kit": "",
+"Price": "40000",
+"Code": "19281344",
+"Pcode": "19281344",
+"Malls": ""
+}
+]
+},
+"19235582": {
+"n": "ADATA DDR5-6000 CL30 LANCER RGB 화이트 패키지",
+"t": "2027-01-01 10:36",
+"rows": []
+},
+"19105625": {
+"n": "1stPlayer T5",
+"t": "2027-01-01 10:36",
+"rows": []
+},
+"18922919": {
+"n": "darkFlash DNM600 MAX MESH RGB",
+"t": "2027-01-01 10:36",
+"rows": []
+},
+"18920459": {
+"n": "OLOy DDR5-7600 CL36 BLADE RGB MIRROR 패키지",
+"t": "2027-01-01 10:36",
+"rows": []
+},
+"18911780": {
+"n": "삼성전자 DDR5-5600",
+"t": "2027-01-01 10:36",
+"rows": [
+{
+"Name": "삼성전자 DDR5-5600",
+"Capacity": "32GB",
+"Option": "",
+"Kit": "",
+"Price": "782200",
+"Code": "20644043",
+"Pcode": "20644043",
+"Malls": "228"
+},
+{
+"Name": "삼성전자 DDR5-5600",
+"Capacity": "32GB",
+"Option": "",
+"Kit": "",
+"Price": "858310",
+"Code": "20644043",
+"Pcode": "77791268",
+"Malls": "10"
+},
+{
+"Name": "삼성전자 DDR5-5600",
+"Capacity": "24GB",
+"Option": "",
+"Kit": "",
+"Price": "462160",
+"Code": "20644043",
+"Pcode": "109680518",
+"Malls": "97"
+},
+{
+"Name": "삼성전자 DDR5-5600",
+"Capacity": "16GB",
+"Option": "",
+"Kit": "",
+"Price": "357990",
+"Code": "20644043",
+"Pcode": "18911780",
+"Malls": ""
+},
+{
+"Name": "삼성전자 DDR5-5600",
+"Capacity": "16GB",
+"Option": "",
+"Kit": "",
+"Price": "372090",
+"Code": "20644043",
+"Pcode": "77791265",
+"Malls": "20"
+},
+{
+"Name": "삼성전자 DDR5-5600",
+"Capacity": "8GB",
+"Option": "",
+"Kit": "",
+"Price": "184000",
+"Code": "20644043",
+"Pcode": "18911771",
+"Malls": "237"
+}
+]
+},
+"18328859": {
+"n": "Thermalright TL-E12W-S",
+"t": "2027-01-01 10:36",
+"rows": [
+{
+"Name": "Thermalright TL-E12W-S (3팩)",
+"Capacity": "",
+"Option": "",
+"Kit": "",
+"Price": "71500",
+"Code": "18328859",
+"Pcode": "18328859",
+"Malls": ""
+}
+]
+},
+"18328853": {
+"n": "Thermalright TL-E12B EXTREM",
+"t": "2027-01-01 10:36",
+"rows": [
+{
+"Name": "Thermalright TL-E12B EXTREM",
+"Capacity": "",
+"Option": "",
+"Kit": "",
+"Price": "19090",
+"Code": "18328853",
+"Pcode": "18328853",
+"Malls": ""
+}
+]
+},
+"18189497": {
+"n": "GIGABYTE B650 AORUS ELITE",
+"t": "2027-01-01 10:36",
+"rows": []
+},
+"18173051": {
+"n": "ASUS ROG STRIX B650E-F GAMING WIFI",
+"t": "2027-01-01 10:36",
+"rows": []
+},
+"18153362": {
+"n": "MSI MEG X670E 갓라이크",
+"t": "2027-01-01 10:36",
+"rows": []
+},
+"18135167": {
+"n": "TeamGroup T-Force DDR5-7200 CL34 Delta RGB 패키지",
+"t": "2027-01-01 10:36",
+"rows": []
+},
+"18042653": {
+"n": "GIGABYTE X670 GAMING X AX",
+"t": "2027-01-01 10:36",
+"rows": []
+},
+"18036644": {
+"n": "G.SKILL DDR5-7200 CL34 TRIDENT Z5 RGB J 실버 패키지",
+"t": "2027-01-01 10:36",
+"rows": []
+},
+"18021662": {
+"n": "ASUS TUF Gaming B650-PLUS WIFI",
+"t": "2027-01-01 10:36",
+"rows": []
+},
+"18021491": {
+"n": "ASUS TUF Gaming B650M-PLUS WIFI",
+"t": "2027-01-01 10:36",
+"rows": []
+},
+"18017396": {
+"n": "DEEPCOOL AK500 ZERO DARK",
+"t": "2027-01-01 10:36",
+"rows": []
+},
+"17970146": {
+"n": "GIGABYTE B650 AORUS ELITE AX",
+"t": "2027-01-01 10:36",
+"rows": []
+},
+"17926787": {
+"n": "ASUS ROG STRIX X670E-A GAMING WIFI",
+"t": "2027-01-01 10:36",
+"rows": []
+},
+"17926772": {
+"n": "ASUS PRIME X670-P",
+"t": "2027-01-01 10:36",
+"rows": []
+},
+"17926769": {
+"n": "ASRock X670E Taichi",
+"t": "2027-01-01 10:36",
+"rows": []
+},
+"17926766": {
+"n": "ASRock X670E 스틸레전드",
+"t": "2027-01-01 10:36",
+"rows": []
+},
+"17926763": {
+"n": "ASRock X670E PG Lightning",
+"t": "2027-01-01 10:36",
+"rows": []
+},
+"17926760": {
+"n": "ASRock X670E Pro RS",
+"t": "2027-01-01 10:36",
+"rows": []
+},
+"17926757": {
+"n": "ASUS ROG CROSSHAIR X670E GENE",
+"t": "2027-01-01 10:36",
+"rows": []
+},
+"17926754": {
+"n": "ASUS ROG CROSSHAIR X670E EXTREME",
+"t": "2027-01-01 10:36",
+"rows": []
+},
+"17926751": {
+"n": "ASUS ROG STRIX X670E-I GAMING WIFI",
+"t": "2027-01-01 10:36",
+"rows": []
+},
+"17926745": {
+"n": "ASUS TUF Gaming X670E-PLUS WIFI",
+"t": "2027-01-01 10:36",
+"rows": []
+},
+"17926742": {
+"n": "ASUS TUF Gaming X670E-PLUS",
+"t": "2027-01-01 10:36",
+"rows": []
+},
+"17926739": {
+"n": "ASUS PRIME X670E-PRO WIFI",
+"t": "2027-01-01 10:36",
+"rows": []
+},
+"17926736": {
+"n": "ASUS ProArt X670E-CREATOR WIFI",
+"t": "2027-01-01 10:36",
+"rows": []
+},
+"17926733": {
+"n": "ASUS PRIME X670-P WIFI",
+"t": "2027-01-01 10:36",
+"rows": []
+},
+"17926025": {
+"n": "MSI MEG X670E 에이스",
+"t": "2027-01-01 10:36",
+"rows": []
+},
+"17925728": {
+"n": "MSI MPG X670E 카본 WIFI",
+"t": "2027-01-01 10:36",
+"rows": []
+},
+"17917991": {
+"n": "MSI PRO X670-P WIFI",
+"t": "2027-01-01 10:36",
+"rows": []
+},
+"17916083": {
+"n": "GIGABYTE X670E AORUS XTREME",
+"t": "2027-01-01 10:36",
+"rows": []
+},
+"17915927": {
+"n": "GIGABYTE X670E AORUS MASTER",
+"t": "2027-01-01 10:36",
+"rows": []
+},
+"17512994": {
+"n": "Thermalright TL-B14B EXTREM",
+"t": "2027-01-01 10:36",
+"rows": [
+{
+"Name": "Thermalright TL-B14B EXTREM",
+"Capacity": "",
+"Option": "",
+"Kit": "",
+"Price": "38540",
+"Code": "17512994",
+"Pcode": "17512994",
+"Malls": ""
+}
+]
+},
+"17357669": {
+"n": "Fractal Design Pop Air Solid",
+"t": "2027-01-01 10:36",
 "rows": []
 }
 }
