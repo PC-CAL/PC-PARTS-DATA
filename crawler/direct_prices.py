@@ -24,7 +24,7 @@ import ghost_sellers as g
 STATE = g.BASE.parent / "history" / "direct_prices.json"
 DAYS, LIMIT = 4, int(os.environ.get("DIRECT_LIMIT") or 60)
 FIRST = ("92888903", "126323622", "49536776", "6274815")   # 12/28에 열어 보고 판매처가 있던 것: 처음에 먼저 봄
-FILES = {"CPU": "CPU", "메인보드": "Mainboard", "RAM": "RAM", "그래픽카드": "VGA", "SSD": "SSD", "파워서플라이": "PSU", "케이스": "Case", "시스템팬": "Fan"}
+FILES = {"CPU": "CPU", "메인보드": "Mainboard", "RAM": "RAM", "그래픽카드": "VGA", "SSD": "SSD", "파워서플라이": "PSU", "케이스": "Case", "시스템팬": "Fan", "액세서리": "Accessory"}
 KEYS = ("Name", "Capacity", "Option", "Kit")
 JS = r"""
 return {name:/ : 다나와 가격비교\s*$/.test(document.title)?document.title.replace(/ : 다나와 가격비교\s*$/,'').trim():'',

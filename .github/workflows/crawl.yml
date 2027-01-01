@@ -139,6 +139,11 @@ jobs:
           SKIP_PROBE: '1'
         run: python crawler/crawl_actions.py
 
+      # 1/1: 'PC 부속 케이블' 목록에서 시트 '액세서리' 탭 제품만 남김 (유니버설 스크린은 케이스 목록에서)
+      - name: 액세서리 가격 고르기
+        if: always() && steps.crawl.outputs.blocked != '1'
+        run: python crawler/accessory_prices.py || echo "액세서리 고르기 실패 (다른 가격에는 영향 없음)"
+
       # 12/28: 다나와 분류가 잘못돼 목록에 안 나오는 시트 상품은 상품 페이지에서 가격을 읽어 덧붙임 (리안리 360Fanless)
       - name: 목록에 없는 상품 가격
         if: always() && steps.crawl.outputs.blocked != '1'

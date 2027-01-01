@@ -117,8 +117,8 @@ def patch_core(core):
     # 시스템팬(Fan): 케이스·쿨러처럼 이름 + 옵션(1개입·3팩·색상) + 가격으로 저장 → fan_prices.py가 제품별로 묶어 FanPrice.csv
     orig_color = core.DanawaCrawler.IsColorCategory
     orig_cols = core.DanawaCrawler.GetCategoryColumns
-    core.DanawaCrawler.IsColorCategory = lambda self, n: str(n).strip().upper() == "FAN" or orig_color(self, n)
-    core.DanawaCrawler.GetCategoryColumns = lambda self, n: ["Name", "Option", "Price"] if str(n).strip().upper() == "FAN" else orig_cols(self, n)
+    core.DanawaCrawler.IsColorCategory = lambda self, n: str(n).strip().upper() in ("FAN", "ACCESSORY") or orig_color(self, n)   # 1/1: 액세서리도 같은 모양
+    core.DanawaCrawler.GetCategoryColumns = lambda self, n: ["Name", "Option", "Price"] if str(n).strip().upper() in ("FAN", "ACCESSORY") else orig_cols(self, n)
 
     # 가격 추이용: CSV에 쓴 줄마다 다나와 상품 코드(pcode)를 따로 모아 둠
     orig_extract = core.DanawaCrawler.ExtractProductRows

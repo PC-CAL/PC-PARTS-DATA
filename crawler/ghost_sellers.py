@@ -35,7 +35,7 @@ NEW = 900_000
 KEEP = {"COUGAR UNIFACE MINI RGB": "2027-01-31"}
 NOSELL_DAYS = 2
 MALLS, DAYS, LIMIT = 12, 7, int(os.environ.get("GHOST_LIMIT") or 150)
-TABS = ("CPU", "메인보드", "RAM", "그래픽카드", "SSD", "파워서플라이", "케이스", "CPU쿨러", "시스템팬")
+TABS = ("CPU", "메인보드", "RAM", "그래픽카드", "SSD", "파워서플라이", "케이스", "CPU쿨러", "시스템팬", "액세서리")
 JS = r"""
 return {title:document.title,rows:[...document.querySelectorAll('[data-testid=MallItemRow]')].map(r=>({
  img:[...r.querySelectorAll('img[alt]')].map(x=>x.alt.trim()).filter(Boolean)[0]||'',
