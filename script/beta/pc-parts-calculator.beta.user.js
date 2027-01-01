@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         완본체 부품 계산기 (베타)
 // @namespace    https://github.com/PC-CAL/PC-PARTS-DATA/beta
-// @version      1.8.5.0
+// @version      1.8.5.1
 // @updateURL    https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @downloadURL  https://raw.githubusercontent.com/PC-CAL/PC-PARTS-DATA/main/script/beta/pc-parts-calculator.beta.user.js
 // @description  완본체 판매 페이지의 사양표를 OCR로 읽어 '완본체 부품리스트&계산기' 시트에서 부품 스펙과 다나와 최저가를 찾아 견적표로 만들어 줍니다.
@@ -400,7 +400,7 @@ const PCC = (() => {
       if (!cat || !term || !text) continue;
       explain.set(cat + '|' + kind + '|' + term + (only ? '|' + only : ''), text);
     }
-    return { items, rules, price, notes, notice, explain };
+    return { items, rules, price, notes, notice, explain, accs: buildAccs(raw, price) };
   }
 
   // 1.1.30: 제조사 필수 확인(brandReq) — 제조사·일반 단어·스펙을 뺀 '고유 모델 단어'가 4글자 이하이거나
@@ -1726,6 +1726,119 @@ const PCC = (() => {
   // SSD 자체 방열판: 이름(히트싱크·heatsink·방열판) 또는 시트 비고·가점·이슈의 '방열판 탑재/포함'
   const ssdNotes = it => [it.note, it.plus, it.issue].filter(Boolean).join(' ');
   const ssdHasHeatsink = it => /히트싱크|heatsink|방열판/i.test(it.name) || /방열판(이|을)?\s*(탑재|포함|있음|장착|사이즈)|히트싱크(가|를)?\s*(탑재|포함)/i.test(ssdNotes(it));
+  // ===== 액세서리 (01/01, 시트 '액세서리' 탭) — 점수가 없어 부품 목록(items)에 섞지 않고 따로 둠 =====
+  // 연결 단자 글자 → { t: '24'|'eps'|'p8'|'h'(16핀), n: 개수 }. '8핀 2개'처럼 종류가 빠진 쪽은 반대쪽(파워 쪽) 종류를 따름
+  const accPlug = (t, from) => {
+    const n = Number((String(t).match(/핀\s*(\d+)\s*개/) || [])[1] || 1) * Number((String(t).match(/\((\d+)개 세트\)/) || [])[1] || 1);
+    if (/24\s*핀/.test(t)) return { t: '24', n }; if (/16\s*핀/.test(t)) return { t: 'h', n };
+    if (/8\s*핀/.test(t)) return { t: /PCIe/i.test(t) ? 'p8' : /CPU/i.test(t) ? 'eps' : from ? from.t : 'p8', n };
+    return null;
+  };
+  function buildAccs(raw, price) {
+    if (raw['액세서리'] == null) return [];
+    const rows = parseCsv(raw['액세서리']), head = (rows[0] || []).map(norm), P = price['액세서리'] || {};
+    return rows.slice(2).map(r => {
+      const g = h => { const i = head.indexOf(h); return i >= 0 ? norm(r[i]) : ''; }, name = g('제품명');
+      if (!name) return null;
+      const conn = g('연결 단자'), [f, t] = conn.split('→').map(x => x.trim()), from = accPlug(f || ''), to = t ? accPlug(t, from) : null;
+      if (to && from && /개 세트\)/.test(t)) from.n = to.n;
+      const a = { cat: '액세서리', name, alias: g('제품 별명'), type: g('분류'), brand: g('제조사'), color: g('색상'), conn, size: g('길이·크기'), led: g('LED·화면'), ctrl: g('컨트롤러'), need: g('필요한 연결'),
+        feat: g('부가기능'), warranty: g('보증 기간'), issue: g('이슈'), link: g('다나와 링크'), note: g('비고'), from, to };
+      const q = P[name] || {}; a.prices = Object.keys(q).map(opt => ({ opt, price: q[opt] })).sort((x, y) => /화이트|white/i.test(x.opt) - /화이트|white/i.test(y.opt));
+      a.search = accFlat([name, a.alias, a.color, a.type, conn, /h/.test((to || {}).t || '') ? '12v2x6 12vhpwr' : ''].join(' '));
+      return a;
+    }).filter(Boolean);
+  }
+  const accFlat = t => String(t || '').toLowerCase().replace(/[\s\-_·.,()]/g, '').replace(/[×*]/g, 'x').replace(/흰색/g, '화이트').replace(/검정색?|검은색/g, '블랙');
+  // 이름 검색: 친 낱말이 모두 든 제품, 없으면 절반 넘게 맞는 제품 (시트 순서)
+  function accSearch(db, q) {
+    const L = (db && db.accs) || [], ws = String(q || '').replace(/듀얼\s*8\s*핀|8\s*핀\s*[x×*]\s*2/gi, '2x8핀').replace(/트리플\s*8\s*핀|8\s*핀\s*[x×*]\s*3/gi, '3x8핀').replace(/스트라이머|strimmer/gi, '스트리머').split(/\s+/).map(accFlat).filter(Boolean);
+    if (!ws.length) return L.slice();
+    const sc = L.map(a => ({ a, n: ws.filter(w => a.search.includes(w)).length })), best = Math.max(0, ...sc.map(x => x.n));
+    return best * 2 < ws.length || !best ? [] : sc.filter(x => x.n === best).map(x => x.a);
+  }
+  // 사양 글에서 액세서리 줄 찾기 → { hits: [{ a, opt, c, line } 또는 { n, c, line }(제품을 못 정함)], rest: 그 줄을 뺀 글 }
+  const ACC_FAM = [[/스트리머|스트라이머|strimm?er/i, /STRIMER/], [/유니버[설셜]\s*스크린|universal\s*screen/i, /Universal Screen/], [/(?<![a-z\d])dy\s?-?\s?2(?![a-z\d])/i, /^JONSBO DY-2/], [/유니파스|unifas/i, /UNIFAS/],
+    [/(?:러빙쿨|lovingcool).*(?:(?<![a-z])e\s?-?\s?[23][48]|(?<!\d)24\s*(?:핀|pin)|8\s*(?:핀|pin)|슬리빙|연장)/i, /^러빙쿨/], [/glare\s?-?\s?line|글레어\s*라인/i, /GLARE-LINE/], [/ihtp\s*ec|ihtp.*케이블/i, /^iHTP/], [/xpg\s*(?:prime|프라임)\s*argb/i, /XPG PRIME/]];
+  function accFromText(db, text, gpu) {
+    const L = (db && db.accs) || [], hits = [], src = String(text || '');
+    if (!L.length) return { hits, rest: src };
+    const port = gpu ? spec(gpu, '전원 포트') : '', g8 = Number((port.match(/8핀\s*(\d+)\s*개/) || [])[1] || 0);
+    const isPin = x => /핀|pin|2\s?x\s?6|vhpwr|컨트롤러|화이트|블랙/i.test(x) && !/[가-힣]/.test(x.replace(/핀|개|케이블|연장|듀얼|트리플|와이드|그래픽카드|메인보드|컨트롤러|미?포함|동봉|별매|화이트|블랙|용/g, ''));
+    const rest = src.split(/\r?\n/).map(line => {
+      const fam = ACC_FAM.find(([re]) => re.test(line)); if (!fam) return line;
+      const all = L.filter(a => fam[1].test(a.name));
+      if (!all.length || /무상|무료|증정|사은품|서비스|(?<!컨트롤러\s*)(?:별매|미포함)/.test(line)) return line;   // 덤으로 주는 것은 안 셈
+      // '케이블 : …'이 아닌 줄(부품 줄 끝에 덧붙인 것, 제목 없는 줄)은 액세서리가 적힌 조각만 떼어 내고 나머지는 부품 인식으로
+      const hd = (line.match(/^\s*([^:：]{1,14})[:：]/) || [])[1] || '', accHd = hd && (/케이블|튜닝|연장|액세서리|악세/.test(hd) || !/cpu|프로세서|보드|램|ram|메모리|그래픽|vga|gpu|ssd|hdd|저장|파워|psu|케이스|쿨러|팬|fan/i.test(hd));
+      let t = line, left = '';
+      if (!accHd) { const sg = line.split(/(\s\/\s|\s\+\s|[(),])/), i0 = sg.findIndex(x => fam[0].test(x));
+        if (i0 >= 0) { let i1 = i0 + 1; while (i1 + 1 < sg.length && isPin(sg[i1 + 1])) i1 += 2; t = sg.slice(i0, i1).join(''); left = [...sg.slice(0, Math.max(0, i0 - 1)), ...sg.slice(i1)].join(''); if (i0 === 0 && hd) left = hd + ':' + left; } }
+      t = t.replace(/^\s*[가-힣a-z /·]{2,12}\s*[:：]\s*/i, '').trim(); const got = [], part = !!hd && !accHd;
+      if (!/[가-힣a-z\d]/i.test(left.replace(/^[^:：]*[:：]/, ''))) left = '';
+      const code = t.match(/e\s?-?\s?([23][48])\s?([bw])(?![a-z])/i), exact = all.find(a => accFlat(t).includes(accFlat(a.name))) || (code && all.find(a => a.name.includes(`E-${code[1]}${code[2].toUpperCase()}`)));
+      // 개수: 줄 끝의 'x2', '2개' ('8핀x2'의 x2는 단자 수라서 뺌)
+      const c = Math.min(10, Math.max(1, Number((t.match(/(?<![핀\d])\s+[x×*]\s?(\d{1,2})\s*$/i) || t.match(/(\d{1,2})\s*개\s*$/) || [])[1] || 1)));
+      const optOf = a => { const q = a.prices; if (q.length < 2) return q[0] ? q[0].opt : ''; const ctl = (a.ctrl.match(/^(\S+?)만 포함/) || [])[1];
+        const w = ctl ? q.find(x => x.opt.includes(ctl) === /컨트롤러\s*(?:포함|동봉|세트)|-t(?![a-z])/i.test(t)) : /화이트|흰색|white/i.test(t) ? q.find(x => /화이트/.test(x.opt)) : q.find(x => /블랙/.test(x.opt)); return (w || q[0]).opt; };
+      if (exact) { hits.push({ a: exact, opt: optOf(exact), c, line }); return left; }
+      const x3 = /3\s*[x×*]\s*8|8\s*(?:핀|pin|p)?\s*[x×*]\s*3|트리플|triple/i.test(t), x2 = /2\s*[x×*]\s*8|8\s*(?:핀|pin|p)?\s*[x×*]\s*2|듀얼|dual/i.test(t), h = /12v\s?-?\s?2\s?x\s?6|12vhpwr|16\s*(?:핀|pin|p)|12\s*\+\s*4/i.test(t), eps = /cpu|eps|보조\s*전원/i.test(t);
+      const kinds = [];
+      if (/24\s*(?:핀|pin|p(?![a-z]))/i.test(t)) kinds.push(a => a.to && a.to.t === '24');
+      if (h && /변환|\bto\b|→/i.test(t) && all.some(a => a.to && a.to.t === 'h' && a.from.t === 'p8')) kinds.push(a => a.to && a.to.t === 'h' && a.from.t === 'p8');
+      else {
+        if (h) kinds.push(a => a.to && a.to.t === 'h' && a.from.t === 'h' && /와이드|wide/i.test(t) === /WIDE/.test(a.name));
+        if (eps && /8\s*(?:핀|pin|p)?|cpu/i.test(t)) kinds.push(a => a.to && a.to.t === 'eps');
+        else if (x3 || x2 || /(?<![\d.])8\s*(?:핀|pin|p(?![a-z]))/i.test(t)) { const want = x3 ? 3 : x2 ? 2 : g8; kinds.push(a => a.to && a.to.t === 'p8' && (!want || a.to.n === want || !all.some(b => b.to && b.to.t === 'p8' && b.to.n === want))); }
+      }
+      if (!kinds.length) kinds.push(() => true);
+      const plus = /플러스|plus|(?<![a-z])v2(?![a-z\d])/i.test(t), col = /화이트|흰색|white/i.test(t) ? '화이트' : /블랙|검정|black/i.test(t) ? '블랙' : '';
+      const c1 = kinds.length > 1 ? 1 : c;
+      for (const k of kinds) {
+        let l = all.filter(k);
+        if (/STRIMER/.test(fam[1].source)) l = l.filter(a => /PLUS/.test(a.name) === plus);
+        const by = f => { const z = l.filter(f); if (z.length) l = z; };
+        if (/rvs|리버스/i.test(t)) by(a => /RVS/.test(a.name)); else if (/std/i.test(t)) by(a => /STD/.test(a.name));
+        if (col) by(a => a.color.includes(col));
+        got.push(l.length === 1 ? { a: l[0], opt: optOf(l[0]), c: c1, line } : { n: t.slice(0, 60), c: c1, line });
+      }
+      const ok = got.filter(x => x.a); if (!ok.length && part) return line;
+      hits.push(...(ok.length ? ok : got.slice(0, 1)));
+      return left;
+    }).join('\n');
+    return { hits, rest };
+  }
+  // 액세서리 케이블 단자 ↔ 그래픽카드·메인보드·파워 (컨트롤러 유무는 일부러 안 봄: 리안리 팬 3팩에 들어 있거나 쓰던 것을 다시 쓰는 경우가 많음)
+  function accChecks(acc, gpus, mb, psu, add) {
+    const L = acc.filter(x => x.a && x.a.to), by = t => L.filter(x => x.a.to.t === t), cnt = l => l.reduce((a, x) => a + x.a.to.n * x.c, 0), nm = l => l.map(x => x.a.name + (x.c > 1 ? ` × ${x.c}` : '')).join(', ');
+    let bad = 0; const say = (...a) => { bad++; add(...a); };
+    const h = by('h'), p = by('p8'), eps = by('eps'), pH = psu ? String(spec(psu, '12V-2x6 케이블') || '') : '', p8 = psu ? psuPcie(spec(psu, 'PCIe 8핀 케이블')) : { known: false };
+    if (gpus.length) {
+      const port = gpus.map(g => spec(g, '전원 포트')), n8 = port.reduce((a, t) => a + Number((t.match(/8핀\s*(\d+)\s*개/) || [])[1] || 0), 0), nh = port.reduce((a, t) => a + (/12V-2x6|12VHPWR/i.test(t) ? Number((t.match(/12V[^,]*?(\d+)\s*개/) || [])[1] || 1) : 0), 0);
+      if (n8 || nh) {
+        if (h.length && !nh) say('warn', '액세서리 케이블이 그래픽카드 단자와 안 맞음', `${nm(h)}: 16핀 케이블인데 그래픽카드 전원 단자는 8핀 ${n8}개입니다.`);
+        else if (cnt(h) > nh) say('note', '16핀 연장 케이블이 그래픽카드 단자보다 많음', `케이블 ${cnt(h)}개, 그래픽카드 16핀 ${nh}개`);
+        if (p.length && !n8) /없음|별매/.test(pH) ? say('note', '8핀 연장 케이블은 변환 젠더 앞에 연결', `${nm(p)}: 그래픽카드 전원 단자가 16핀이라 바로 꽂을 수 없습니다. 파워의 8핀과 그래픽카드 동봉 변환 젠더 사이에 이어야 합니다.`)
+          : say('warn', '액세서리 케이블이 그래픽카드 단자와 안 맞음', `${nm(p)}: 8핀 케이블인데 그래픽카드 전원 단자는 16핀(12V-2x6)입니다.`);
+        else if (p.length && cnt(p) < n8) say('note', `그래픽카드 8핀 ${n8}개 중 ${cnt(p)}개만 연장됨`, `${nm(p)}. 남은 8핀은 파워 케이블을 바로 꽂아야 합니다.`);
+        else if (p.length && cnt(p) > n8) say('note', `8핀 연장 케이블이 ${cnt(p) - n8}개 남음`, `${nm(p)}: 8핀 ${cnt(p)}개, 그래픽카드 전원 단자 8핀 ${n8}개`);
+      }
+      for (const x of L) { const m = String(x.a.issue || '').match(/RTX\s*(\d{4})/i); if (m && gpus.some(g => new RegExp(`\\b${m[1]}\\b`).test(g.name))) say('warn', `${x.a.name}: 확인 필요`, x.a.issue); }
+    }
+    if (psu) {
+      const conv = h.filter(x => x.a.from && x.a.from.t === 'p8'), ext = h.filter(x => x.a.from && x.a.from.t === 'h'), need8 = conv.reduce((a, x) => a + x.a.from.n * x.c, 0);
+      if (ext.length && /없음|별매/.test(pH)) say('warn', '파워에 16핀 케이블이 없어 연장 케이블을 바로 못 꽂음', `${nm(ext)}: 그래픽카드에 동봉된 변환 젠더 뒤에 이어야 합니다.`);
+      if (need8 && p8.known && p8.n < need8) say('bad', '변환 케이블에 꽂을 파워 8핀이 부족함', `${nm(conv)}: 8핀 ${need8}개 필요, 파워 ${p8.n}개`);
+    }
+    if (eps.length && mb) {
+      const conns = String(spec(mb, '보조전원')).split('+').map(t => t.trim()).filter(t => /^[48]$/.test(t)), n = cnt(eps);
+      if (conns.length && n > conns.length) say('note', `CPU 8핀 연장 케이블이 ${n - conns.length}개 남음`, `${nm(eps)}: 8핀 ${n}개, 메인보드 CPU 보조전원 ${conns.join('+')}핀`);
+      else if (conns.length && conns.includes('4')) say('note', 'CPU 보조전원 4핀에 꽂을 수 있는지 확인 필요', `메인보드 CPU 보조전원이 ${conns.join('+')}핀입니다. ${nm(eps)}의 커넥터가 4+4핀으로 나뉘어야 4핀 단자에 꽂힙니다.`);
+    }
+    if (mb) { const t = L.filter(x => /5V 3핀 ARGB/.test(x.a.need) && !/^포함/.test(x.a.ctrl)), ah = spec(mb, 'ARGB 헤더 수'); if (t.length && /^0/.test(ah)) say('warn', '메인보드에 ARGB 헤더가 없음', `${nm(t)}: 불빛을 켜려면 5V 3핀 ARGB 헤더나 별도 ARGB 컨트롤러가 필요합니다.`); }
+    if (L.length && !bad && (gpus.length || mb)) add('ok', '액세서리 케이블 단자 일치');
+  }
+
   function checkBuild(rows, opt) {
     const R = [];
     const add = (level, title, detail) => R.push({ level, title, detail: detail || '' });
@@ -2312,6 +2425,7 @@ const PCC = (() => {
           `방열판 없는 NVMe SSD ${bare - hs}개는 메인보드 방열판 없이 장착됩니다. 발열로 속도가 떨어질 수 있으니 사제 M.2 방열판 구매를 권장합니다.`);
       }
     }
+    if (opt && opt.acc && opt.acc.length) accChecks(opt.acc, gpus, mb, psu, add);   // 액세서리 케이블 단자
     // 케이스 전면 USB-C ↔ 메인보드 헤더
     if (cs && mb) {
       const front = spec(cs, '전면 USB'), head = spec(mb, '전면 USB 헤더');
@@ -3332,7 +3446,7 @@ const PCC = (() => {
     r.hot = price >= r.price * (ssd ? 1.5 : 1.3) && price - r.price >= GA_MIN;
     return r.hot || any ? r : null;
   }
-  return { GAME_W, ramAdj, perfOf, gradeAlt, mainGpu, mainSsd, gpuSlots, gpuTag, explainItems, buildVerdict, VERDICT, REC_GUIDE, recGuideOf, fanCount, fanUnits, fanBundles, fanUni, fanSize, caseFanSlots, caseFanPlaces, caseFanLayout, fanModes, fanPosSplit, radInfo, radFanPlan, radSwapOk, radSwapOf, fanLineCount, FAN_POS, compareRows, partId, specPairsFor, ramCapText, ramOptText, SPEC_KEYS, BIOS_MARK, SHEET_ID, SUMMARY_TAB, PARTS, GPU_CHIP_ORDER, gpuChipRank, pkgSticks, sticksFor, FIELD_META, rankOf, ramCapView, coolerSocketOk, m2Heatsinks, laneClass, chipRank, LANE_ORDER, askSpec, averageScores, checkBuild, psuCalc, caseKeepOf, psuTier, psuWatt, gpuPsuRec, PSU_W, mbForm, isPkg, ramPack, PKG_STICKS, cpuSocket, radFits, psuEps, psuPcie, fetchAll, buildDb, search, parseCsv, num, matchText, matchLine, parseLine, looksLikePart, wordsToText };
+  return { GAME_W, ramAdj, perfOf, gradeAlt, mainGpu, mainSsd, gpuSlots, gpuTag, explainItems, buildVerdict, VERDICT, REC_GUIDE, recGuideOf, fanCount, fanUnits, fanBundles, fanUni, fanSize, caseFanSlots, caseFanPlaces, caseFanLayout, fanModes, fanPosSplit, radInfo, radFanPlan, radSwapOk, radSwapOf, fanLineCount, FAN_POS, compareRows, partId, specPairsFor, ramCapText, ramOptText, SPEC_KEYS, BIOS_MARK, SHEET_ID, SUMMARY_TAB, PARTS, GPU_CHIP_ORDER, gpuChipRank, pkgSticks, sticksFor, FIELD_META, rankOf, ramCapView, coolerSocketOk, m2Heatsinks, laneClass, chipRank, LANE_ORDER, askSpec, averageScores, checkBuild, accSearch, accFromText, psuCalc, caseKeepOf, psuTier, psuWatt, gpuPsuRec, PSU_W, mbForm, isPkg, ramPack, PKG_STICKS, cpuSocket, radFits, psuEps, psuPcie, fetchAll, buildDb, search, parseCsv, num, matchText, matchLine, parseLine, looksLikePart, wordsToText };
 })();
 
 // ===== 화면 =====
@@ -3478,7 +3592,8 @@ const PCC = (() => {
     }
     state.loading = false; state.fetching = false; state.progress = ''; render();
   }
-  function setDb(d, ts) { db = d; db.loadedAt = ts; byKey = new Map(db.items.map(it => [keyOf(it), it])); if (state.selected) state.selected = byKey.get(keyOf(state.selected)) || null; try { if (recheckBuild(build)) saveBuild(); } catch (e) {} if (!panel.hidden) setTimeout(() => showNotes(true), 0); }
+  let accMap = new Map();   // 액세서리 이름 → 시트 제품
+  function setDb(d, ts) { db = d; db.loadedAt = ts; byKey = new Map(db.items.map(it => [keyOf(it), it])); accMap = new Map((db.accs || []).map(a => [a.name, a])); if (state.selected) state.selected = byKey.get(keyOf(state.selected)) || null; try { if (recheckBuild(build)) saveBuild(); } catch (e) {} if (!panel.hidden) setTimeout(() => showNotes(true), 0); }
 
   // 웹 버전을 오래 켜 둔 경우 (12/27): 다른 탭·앱에 갔다 돌아오면 새 스크립트 버전(안내 띠)과 새 가격(자동 반영)을 확인. 켜 둔 채로는 30분마다
   //   확인 간격은 CHECK_MIN(10분). 가격은 글을 입력하는 중이거나 창(내보내기 등)이 열려 있으면 끝난 뒤에 바꿈
@@ -3539,6 +3654,10 @@ const PCC = (() => {
   const NOTES_SHEET_URL = 'https://docs.google.com/spreadsheets/d/' + PCC.SHEET_ID + '/htmlview?gid=1908038046';   // 보기 전용 (편집 권한 요청 버튼 안 뜸)
   // 스크립트 패치노트: 1.0 배포부터 기록 (판올림할 때 맨 위에 ['버전', '추가|수정|삭제', '내용'] 추가)
   const SCRIPT_NOTES = [
+    ['1.8.5.1', '추가', "'+ 액세서리 추가'에서 시트에 있는 액세서리(리안리 스트리머·유니버설 스크린, ARGB 연장 케이블 등 29종)를 검색해 담기. 다나와 최저가가 자동으로 들어가고 색상·컨트롤러 포함 여부도 고를 수 있음. 목록에 없는 것은 전처럼 이름과 가격을 직접 적음"],
+    ['1.8.5.1', '추가', "사양 글에 적힌 스트리머·유니버설 스크린·ARGB 연장 케이블을 찾아 액세서리 칸에 담음"],
+    ['1.8.5.1', '추가', "담은 케이블이 그래픽카드·메인보드·파워 단자와 맞지 않거나 개수가 다르면 호환성 확인에 안내"],
+    ['1.8.5.1', '개선', "메인보드 색상 조건을 '기판', '방열판', '은색', 'PCB 색'으로도 찾을 수 있음"],
     ['1.8.5', '추가', "부품 검색의 '칩셋 이상·이하' 조건에 B840·X670·X670E 추가. AM5 순서는 A620 < B840 < B650 < B650E·B850 < X670 < X870 < X670E < X870E"],
     ['1.8.4', '변경', "견적의 램 성능 점수에 총 용량을 반영. 32GB를 기준으로 24GB는 -0.5, 16GB는 -1, 16GB 미만은 -3, 48GB 이상은 +0.3이고 이유를 점수 옆에 표시. 평균 성능에도 반영되며 추천 점수와 부품 검색·비교의 점수는 그대로"],
     ['1.8.4', '추가', "라이젠 8000번대에 그래픽카드를 담으면 'CPU 때문에 그래픽카드가 PCIe 4.0 x8(8500G는 x4)로 작동' 안내"],
@@ -4290,6 +4409,11 @@ const PCC = (() => {
     .exrow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; } .exrow input, .exrow select { min-height: 32px; box-sizing: border-box; }
     .exrow .exname { flex: 1 1 200px; min-width: 0; } .exrow .exr { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px; margin-left: auto; }
     .exbox { container-type: inline-size; } @container (max-width: 640px) { .exrow .exname { flex-basis: 100%; } }   /* 칸이 좁으면 모든 줄을 '이름 / 개수·가격' 두 줄로 통일 */
+    .exinfo { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 2px 8px; margin-top: -2px; } .exinfo:empty { display: none; } .exinfo a { color: var(--tc); }
+    @container (max-width: 640px) { .exrow .exdrop { order: 1; } .exrow .exr { order: 2; flex-wrap: wrap; max-width: 100%; gap: 6px 4px; } .exrow .exr > .hint { flex-basis: 100%; text-align: right; } .exrow .exr > .hint:empty { display: none; } .exrow .exinfo { order: 3; } .exrow .exr select { min-width: 0; flex: 0 1 auto; } .exrow .exr .wonbox input { width: 106px; } }   /* 폰: 이름 → 제품 목록 → 개수·가격 */
+    .exdrop { flex-basis: 100%; max-height: 260px; overflow: auto; border: 1px solid #d0d7de; border-radius: var(--r-sm); background: #fff; } .exdrop[hidden] { display: none; }
+    .exdrop button { display: flex; width: 100%; gap: 8px; align-items: center; justify-content: space-between; text-align: left; background: none; border: none; border-bottom: 1px solid #eaeef2; padding: 7px 9px; cursor: pointer; font: inherit; color: inherit; } .exdrop button:last-child { border-bottom: none; } .exdrop button:hover, .exdrop button.on { background: #ddf4ff; }
+    .exdrop .an { min-width: 0; display: flex; flex-direction: column; } .exdrop .an b { font-weight: 600; } .exdrop .ap { flex: none; white-space: nowrap; }
     .exrow .wonbox { margin-left: 0; } .exrow .wonbox input { width: 136px; text-align: right; }
     .part .src { font-size: var(--fs-xs); color: #8b949e; margin-top: 4px; display: flex; gap: 2px; align-items: center; min-width: 0; }
     .edtext { cursor: text; border-bottom: 1px dashed #c4c9cf; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
@@ -4818,7 +4942,8 @@ const PCC = (() => {
   // 1.1.30: '추가로 찾기' — 입력한 글의 부품을 지금 견적에 더함 (기존 줄 유지, 같은 부품은 중복 안 함·램/SSD는 허용), 입력창은 비움
   function runMatchAdd() {
     const fresh = [];
-    for (const m of PCC.matchText(db, build.text)) { if (!m.cands.length) pushMiss(m); else addMatched(fresh, rowFromMatch(m)); }
+    const ax0 = PCC.accFromText(db, build.text), ms0 = PCC.matchText(db, ax0.rest), ax = ax0.hits.length ? PCC.accFromText(db, build.text, accGpu(ms0) || accGpu(build.rows.map(r => ({ cands: [{ it: byKey.get(r.key) || {} }] })))) : ax0, axn = addAccHits(ax.hits, false);   // 01/01: 액세서리 줄은 따로
+    for (const m of ms0) { if (!m.cands.length) pushMiss(m); else addMatched(fresh, rowFromMatch(m)); }
     let added = 0;
     for (const r of fresh) {
       if (!['RAM', 'SSD'].includes(r.cat) && build.rows.some(x => x.key === r.key)) continue;
@@ -4829,11 +4954,12 @@ const PCC = (() => {
     build.text = '';
     state.inFold = build.rows.length > 0;
     saveBuild(); render();
-    showToast(added ? `부품 ${added}개를 견적에 더했습니다.` : '새로 더할 부품을 찾지 못했습니다.', 1800);
+    showToast(added || axn ? `${[added ? `부품 ${added}개` : '', axn ? `액세서리 ${axn}개` : ''].filter(Boolean).join(', ')}를 견적에 더했습니다.` : '새로 더할 부품을 찾지 못했습니다.', 1800);
   }
   function clearBuild() { build = { text: '', rows: [], misses: [], missInfo: {}, sale: '', discount: '' }; ocrShots = []; state.inFold = false; saveBuild(); render(); }
   function runMatch() {
-    const results = PCC.matchText(db, build.text);
+    const ax0 = PCC.accFromText(db, build.text), results = PCC.matchText(db, ax0.rest);   // 01/01: 액세서리 줄(스트리머 등)은 빼서 액세서리 칸으로
+    addAccHits(ax0.hits.length ? PCC.accFromText(db, build.text, accGpu(results)).hits : [], true);
     const prev = build.rows || [];   // 다시 찾기 전 행 (손으로 바꾼 내용을 살리기 위해)
     build.rows = []; build.misses = []; build.missInfo = {};
     for (const m of results) {
@@ -5441,7 +5567,7 @@ const PCC = (() => {
     const avg = PCC.averageScores(checkRows(), avgMode());
     let verdict = PCC.buildVerdict(checkRows());   // 1.2.0: 구성 안내
     { const lack = lackCats(); if (verdict && lack.length) verdict = { tier: 'hold', title: '판정 보류', text: `빠진 부품: ${lack.join(', ')}`, zero: verdict.zero, weak: [], notes: [] }; }   // 1.2.2: 빠진 부품이 있으면 내보내기·이미지·공유도 '판정 보류'
-    const issues = PCC.checkBuild(checkRows(), { psu: build.psu }).filter(x => x.level !== 'ok').map(x => ({ ...x, detail: String(x.detail || '').replace(/\s*\n\s*/g, ' '), dl: String(x.detail || '').split(/\s*\n\s*/).filter(Boolean) }));   // 내보내기·이미지는 한 줄로
+    const issues = PCC.checkBuild(checkRows(), { psu: build.psu, acc: accRows(build) }).filter(x => x.level !== 'ok').map(x => ({ ...x, detail: String(x.detail || '').replace(/\s*\n\s*/g, ' '), dl: String(x.detail || '').split(/\s*\n\s*/).filter(Boolean) }));   // 내보내기·이미지는 한 줄로
     return { rows: [...rows, ...ex.map(x => ({ it: null, cat: '액세서리', name: exName(x), price: x.p == null ? null : x.p * x.c, pt: exPrice(x) }))], ex, exS, parts, asm, total, sale, disc, real, diff, rate, date, avg, verdict, issues, version: db.rules.version.replace(/^.*?:\s*/, ''), missing: rows.filter(r => r.price == null).length };
   }
   const priceText = p => p == null ? '판매 정보 없음' : won(p);
@@ -5484,7 +5610,7 @@ const PCC = (() => {
     const bad = list.filter(x => x.level !== 'note'), notes = list.filter(x => x.level === 'note');
     return [...(bad.length ? ['호환성 확인 필요:', ...bad.flatMap(line)] : []), ...(notes.length ? ['참고:', ...notes.flatMap(line)] : [])];
   };
-  const footer = d => `다나와 최저가 기준 (${d.date || '날짜 정보 없음'}, ${d.version}) · ` + (d.asm ? '조립비는 컴퓨존 기준' : '조립비 미포함') + (d.ex.length ? ' · 액세서리는 직접 적은 가격' : '');
+  const footer = d => `다나와 최저가 기준 (${d.date || '날짜 정보 없음'}, ${d.version}) · ` + (d.asm ? '조립비는 컴퓨존 기준' : '조립비 미포함') + (d.ex.some(x => x.m) ? ' · 직접 적은 가격 포함' : '');
 
   // 평가 내용(시트의 성능·추천 점수, 가점·감점 요소, 이슈): 판매 페이지 사진과 함께 올릴 때 덧붙이는 정보
   const EVAL = [['plus', '가점', '+', '#1a7f37'], ['minus', '감점', '−', '#cf222e'], ['issue', '이슈', '!', '#9a6700']];
@@ -6989,7 +7115,7 @@ const PCC = (() => {
       '규격': '크기, 사이즈, 폼팩터, 보드 크기, ATX, M-ATX, 엠에이티엑스, ITX, E-ATX',
       'BTF': '후면 커넥터, 백커넥트, 뒷면 커넥터, 선정리, 스텔스, 프로젝트 제로, 히든',
       '제조사': '브랜드, 회사, 메이커, 업체, 만든 곳',
-      '색상': '컬러, 색깔, 흰색, 검정, 하얀색, 검은색, 핑크, 실버, 회색',
+      '색상': '컬러, 색깔, 기판, 기판 색, PCB 색, 방열판, 방열판 색, 은색, 회색, 그레이, 흰색, 검정, 하얀색, 검은색, 핑크, 실버, 회색',
       '전원부 총 전류': 'VRM, 페이즈, 암페어, A',
       '모스펫 종류': '전원부, MOSFET, DrMOS, 닥터모스, SPS, VRM',
       'PCB': '기판, 레이어, 층수, 몇 층, 8층, 6층',
@@ -7444,10 +7570,45 @@ const PCC = (() => {
   //   나중에 시트에 액세서리 탭이 생기면 여기에 제품 열쇠(k)를 더해 같은 칸을 그대로 쓰면 됨
   const EX_MAX = 20;
   function exOf(b) { return (Array.isArray(b.extras) ? b.extras : []).filter(x => x && (String(x.n || '').trim() || x.p != null)).slice(0, EX_MAX)
-    .map(x => ({ n: String(x.n || '').trim() || '이름 없는 액세서리', p: typeof x.p === 'number' ? x.p : null, c: x.c > 1 ? x.c : 1 })); }
+    .map(x => { const a = accOf(x), q = a && accPrice(a, x.o), l = a && a.prices.length > 1 ? accOpt(a, x.o) : '';   // 01/01: 시트 제품이면 가격은 지금 데이터로
+      return { n: a ? a.name + (l ? ` (${l})` : '') : String(x.n || '').trim() || '이름 없는 액세서리', p: typeof x.p === 'number' ? x.p : a ? q : null, c: x.c > 1 ? x.c : 1, a: a || null, m: typeof x.p === 'number' }; }); }
+  // 시트 제품: x.k = 이름, x.o = 옵션(색상·컨트롤러 포함 여부), x.p = 직접 고친 가격(없으면 다나와 최저가), x.l = 이 줄을 만든 사양 글
+  const accOf = x => (x && x.k && accMap.get(x.k)) || null;
+  const accPrice = (a, o) => { const q = a.prices.find(z => z.opt === o) || a.prices[0]; return q && q.price != null ? q.price : null; };
+  const accOpt = (a, o) => { const z = a.prices.find(y => y.opt === o) || a.prices[0], ctl = (a.ctrl.match(/^(\S+?)만 포함/) || [])[1]; return !z ? '' : ctl ? (z.opt.includes(ctl) ? '컨트롤러 포함' : '컨트롤러 미포함') : z.opt; };
+  const accRows = b => exOf(b).filter(x => x.a).map(x => ({ a: x.a, c: x.c }));   // 단자 확인용
+  const accNew = (a, o, c, l) => ({ n: a.name, p: null, c: c || 1, k: a.name, o: o || (a.prices[0] || {}).opt || '', ...(l ? { l } : {}) });
+  // 사양 글에서 찾은 액세서리를 담음. 같은 글을 다시 찾으면 그 줄에서 나온 것은 고친 내용(개수·가격·제품)을 살려 그대로 두고, 직접 추가한 것은 건드리지 않음
+  function addAccHits(hits, again) {
+    const cur = (Array.isArray(build.extras) ? build.extras : []).filter(x => String(x.n || '').trim() || x.p != null), lines = new Set(hits.map(h => h.line));
+    const keep = again ? cur.filter(x => !x.l || lines.has(x.l)) : cur, have = new Set(keep.map(x => x.l).filter(Boolean));
+    const mine = new Set(keep.filter(x => !x.l).flatMap(x => x.k || [x.n, ...PCC.accFromText(db, x.n).hits.filter(h => h.a).map(h => h.a.name)]));   // 직접 담아 둔 것과 겹치면 다시 안 담음
+    const add = hits.filter(h => !have.has(h.line) && !mine.has(h.a ? h.a.name : h.n)).map(h => (h.a ? accNew(h.a, h.opt, h.c, h.line) : { n: h.n, p: null, c: h.c, l: h.line }));
+    if (add.length || keep.length !== cur.length) build.extras = [...keep, ...add].slice(0, EX_MAX);
+    return add.length;
+  }
+  const accGpu = ms => { const m = ms.find(x => x.cands.length && x.cands[0].it.cat === '그래픽카드'); return m ? m.cands[0].it : null; };
+  // 이름 칸 아래 제품 목록
+  function accDrop(name, pick) {
+    const box = el('div', { class: 'exdrop', hidden: true }); let L = [], at = -1;
+    const mark = () => [...box.children].forEach((b, i) => { b.classList.toggle('on', i === at); if (i === at) b.scrollIntoView({ block: 'nearest' }); });
+    const show = () => {
+      L = PCC.accSearch(db, name.value); at = -1;
+      box.replaceChildren(...L.map(a => { const q = a.prices.map(z => z.price).filter(z => z != null);
+        return el('button', { type: 'button', tabindex: '-1', onclick: () => pick(a) }, el('span', { class: 'an' }, el('b', { text: a.name }), el('span', { class: 'hint', text: a.conn + ' · ' + a.color })), el('span', { class: 'ap', text: q.length ? won(Math.min(...q)) : '판매 정보 없음' })); }));
+      box.hidden = !L.length;
+    };
+    box.addEventListener('mousedown', e => e.preventDefault());   // 목록을 눌러도 이름 칸의 초점이 남게
+    return { box, show, hide: () => { box.hidden = true; at = -1; }, key: e => {
+      if (box.hidden) return false;
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { at = (at + (e.key === 'ArrowDown' ? 1 : L.length) + (at < 0 && e.key === 'ArrowUp' ? 0 : 0)) % L.length; if (at < 0) at = L.length - 1; mark(); return true; }
+      if (e.key === 'Enter' && at >= 0) { pick(L[at]); return true; }
+      if (e.key === 'Escape') { box.hidden = true; at = -1; return true; }
+      return false; } };
+  }
   const exSum = l => l.reduce((a, x) => a + (x.p || 0) * x.c, 0);
   const exName = x => x.n + (x.c > 1 ? ` × ${x.c}` : '');
-  const exPrice = x => (x.p == null ? '가격 미입력' : won(x.p * x.c));
+  const exPrice = x => (x.p == null ? (x.a ? '판매 정보 없음' : '가격 미입력') : won(x.p * x.c));
   function renderExtras() {
     const box = el('div', { class: 'part exbox' }), L = Array.isArray(build.extras) ? build.extras : [];
     const add = el('button', { class: 'btn ghost sm', text: '+ 액세서리 추가', onclick: () => {
@@ -7457,25 +7618,36 @@ const PCC = (() => {
       const a = root.querySelectorAll('.exrow .exname'); if (a.length) a[a.length - 1].focus();
     } });
     box.append(el('div', { class: 'exh' }, el('span', { class: 'cat', text: '액세서리' }),
-      el('span', { class: 'hint', text: L.length ? '적은 가격은 총합에만 더합니다' : '목록에 없는 제품을 직접 적습니다' }), add));
+      el('span', { class: 'hint', text: !accMap.size ? (L.length ? '적은 가격은 총합에만 더합니다' : '목록에 없는 제품을 직접 적습니다') : L.length ? '총합에만 더합니다. 목록에 없으면 이름과 가격을 직접 적으세요' : 'ARGB 케이블, 보조 화면 등을 찾아 담거나 직접 적습니다' }), add));
     // 가격·개수를 바꿔도 이 칸은 다시 그리지 않고 합계만 새로 그림 (가격을 적고 바로 누른 버튼이 씹히지 않게)
     const refresh = () => { saveBuild(); const t = root.querySelector('.sum.totals'); if (t) t.replaceWith(renderSum()); };
     L.forEach(x => {
-      const name = el('input', { class: 'exname', placeholder: '이름 (예: 리안리 스트리머 24핀)', value: x.n || '', maxlength: '60', enterkeyhint: 'next' });
+      const name = el('input', { class: 'exname', placeholder: accMap.size ? '제품 검색 (예: 스트리머 24핀)' : '이름 (예: 리안리 스트리머 24핀)', value: (accOf(x) || x).n || x.n || '', maxlength: '60', enterkeyhint: 'next', autocomplete: 'off' });
+      let acc = accOf(x);
+      const drop = accMap.size ? accDrop(name, a => { name.value = a.name; name.blur(); Object.assign(x, accNew(a, '', x.c, x.l)); saveBuild(); render(); }) : null;
+      if (drop) { name.addEventListener('focus', () => { if (!acc) drop.show(); }); name.addEventListener('click', () => { if (drop.box.hidden) drop.show(); }); name.addEventListener('blur', () => setTimeout(drop.hide, 150)); }
+      // 담은 제품의 이름을 고치면 직접 적는 줄로 바뀜 (가격은 비움)
+      const free = () => { if (!acc) return; acc = null; delete x.k; delete x.o; x.p = null; info.replaceChildren(); opt.replaceChildren(); opt.hidden = true; pb.replaceWith(pb = price()); showSub(); refresh(); };
       let composing = false;
       name.addEventListener('compositionstart', () => { composing = true; }); name.addEventListener('compositionend', () => { composing = false; });
-      name.addEventListener('input', () => { x.n = name.value; }); name.addEventListener('change', () => { x.n = name.value.trim(); saveBuild(); });
-      name.addEventListener('keydown', e => { if (e.key === 'Enter' && !composing && !e.isComposing) { e.preventDefault(); const i = row.querySelector('.wonbox input'); if (i) { i.focus(); i.select(); } } });
+      name.addEventListener('input', () => { x.n = name.value; free(); if (drop) drop.show(); }); name.addEventListener('change', () => { x.n = name.value.trim(); saveBuild(); });
+      name.addEventListener('keydown', e => { if (drop && !composing && !e.isComposing && drop.key(e)) { e.preventDefault(); e.stopPropagation(); return; } if (e.key === 'Enter' && !composing && !e.isComposing) { if (drop) drop.hide(); e.preventDefault(); const i = row.querySelector('.wonbox input'); if (i) { i.focus(); i.select(); } } });
       const cnt = el('select', { title: '액세서리 개수' }, Array.from({ length: Math.max(10, x.c || 1) }, (_, i) => i + 1).map(n => el('option', { value: n, selected: n === (x.c || 1), text: n + '개' })));
-      const sub = el('span', { class: 'hint exsub' }), showSub = () => { sub.textContent = x.c > 1 && x.p ? `합계 ${won(x.p * x.c)}` : ''; };
-      cnt.addEventListener('change', () => { x.c = Number(cnt.value); showSub(); refresh(); });
+      const sub = el('span', { class: 'hint exsub' }), showSub = () => { const v = typeof x.p === 'number' ? x.p : acc ? accPrice(acc, x.o) : null; sub.textContent = (acc && typeof x.p === 'number' ? '가격 직접 입력 ' : '') + (x.c > 1 && v ? `합계 ${won(v * x.c)}` : ''); };
+      cnt.addEventListener('change', () => { x.c = Number(cnt.value); showSub(); if (acc) { saveBuild(); render(); } else refresh(); });   // 시트 제품은 단자 확인도 다시
       // 적는 동안에도 값을 바로 담아 둠 — 가격을 적자마자 다른 버튼을 눌러 다시 그려져도 칸이 비지 않게
-      const price = () => { const was = x.p, take = raw => { x.p = /\d/.test(raw) ? parseWon(raw) : null; };
-        const b = wonInput({ placeholder: '1개 가격 (예: 4만)', title: '1개 가격', value: typeof x.p === 'number' ? x.p.toLocaleString('ko-KR') : '',
-          onCommit: raw => { take(raw); b.replaceWith(price()); showSub(); refresh(); }, onCancel: () => { x.p = was; b.replaceWith(price()); showSub(); } });
+      const price = () => { const was = x.p, auto = acc ? accPrice(acc, x.o) : null, take = raw => { x.p = /\d/.test(raw) ? parseWon(raw) : null; if (acc && x.p === auto) x.p = null; };   // 시트 제품은 비우면 다나와 최저가로 돌아감
+        const b = wonInput({ placeholder: acc && auto == null ? '판매 정보 없음' : '예: 4만', title: acc ? '1개 가격 (다나와 최저가, 직접 고칠 수 있음)' : '1개 가격', value: typeof x.p === 'number' ? x.p.toLocaleString('ko-KR') : auto != null ? auto.toLocaleString('ko-KR') : '',
+          onCommit: raw => { take(raw); b.replaceWith(pb = price()); showSub(); refresh(); }, onCancel: () => { x.p = was; b.replaceWith(pb = price()); showSub(); } });
         b.input.addEventListener('input', () => take(b.input.value)); return b; };
-      const row = el('div', { class: 'exrow' }, name, el('span', { class: 'exr' }, sub, cnt, price(),
-        el('button', { class: 'x', title: '액세서리 빼기', text: '×', onclick: () => { build.extras = (build.extras || []).filter(y => y !== x); saveBuild(); render(); } })));
+      const opt = el('select', { title: '옵션', hidden: !(acc && acc.prices.length > 1) }, acc && acc.prices.length > 1 ? acc.prices.map(z => el('option', { value: z.opt, selected: z.opt === (x.o || acc.prices[0].opt), text: accOpt(acc, z.opt) })) : []);
+      opt.addEventListener('change', () => { x.o = opt.value; x.p = null; saveBuild(); render(); });
+      const info = el('div', { class: 'exinfo hint' });
+      if (acc) info.append(el('span', { text: [acc.conn, acc.size, acc.ctrl && /미포함|별매/.test(acc.ctrl) && /별매/.test(acc.ctrl) && acc.prices.length < 2 ? '컨트롤러 별매' : ''].filter(Boolean).join(' · ') }), acc.link ? el('a', { href: acc.link, target: '_blank', rel: 'noopener', text: '다나와' }) : '');
+      else if (x.l && accMap.size) info.append(el('span', { text: '사양 글에서 찾았지만 목록의 어떤 제품인지 정하지 못했습니다. 이름을 눌러 고르거나 가격을 직접 적어 주세요.' }));
+      let pb = price();
+      const row = el('div', { class: 'exrow' }, name, el('span', { class: 'exr' }, sub, opt, cnt, pb,
+        el('button', { class: 'x', title: '액세서리 빼기', text: '×', onclick: () => { build.extras = (build.extras || []).filter(y => y !== x); saveBuild(); render(); } })), info, drop ? drop.box : null);
       showSub(); box.append(row);
     });
     return box;
@@ -7488,7 +7660,7 @@ const PCC = (() => {
     const missing = rows.filter(r => rowPrice(r) == null).length;
     const sale = numOf(b.sale), disc = numOf(b.discount), real = Math.max(0, sale - disc);
     const cr = rows.map(r => ({ it: byKey.get(r.key), count: r.count || 1, opt: r.opt, pos: r.pos || '', rfan: r.rfan || '', main: !!r.main }));
-    const checks = PCC.checkBuild(cr, { psu: b.psu });
+    const checks = PCC.checkBuild(cr, { psu: b.psu, acc: accRows(b) });
     return { rows, parts, ex, exS, asm, total, missing, sale, disc, real, diff: sale ? total - real : null, avg: PCC.averageScores(cr, avgMode()),
       bad: checks.filter(x => x.level === 'bad').length, warn: checks.filter(x => x.level === 'warn').length, checks };
   }
@@ -7949,7 +8121,7 @@ const PCC = (() => {
         el('span', { class: 'hint', text: build.misses.length ? '위 "찾지 못함" 줄에 있을 수 있습니다' : '판매 페이지에 적혀 있지 않거나 읽지 못한 부품' }))); }
     body.append(renderExtras());
     if (!build.rows.length && isWide()) { body.append(...waitCards()); return; }   // 찾지 못한 줄만 있을 때
-    const checks = PCC.checkBuild(checkRows(), { psu: build.psu });   // 점수 칸의 건수와 호환성 검사 칸이 같은 결과를 씀
+    const checks = PCC.checkBuild(checkRows(), { psu: build.psu, acc: accRows(build) });   // 점수 칸의 건수와 호환성 검사 칸이 같은 결과를 씀
     const sc = renderScore(checks); if (sc) body.append(sc);   // 평균 점수를 호환성 검사 위에 크게
     const pq = renderPowerLine(); if (pq) body.append(pq);   // 파워 계산 한 줄 요약 (자세한 건 '파워 계산' 탭)
     body.append(renderCompat(checks));

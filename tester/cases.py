@@ -262,7 +262,7 @@ async def b2(P, c, q):
     """판매 페이지에서 복사한 글"""
     rows, t = await names({'CPU': '14700K', '메인보드': 'B760M', 'SSD': '990 PRO', '파워서플라이': 'ELITE GOLD 850', '케이스': 'DLX21', 'CPU쿨러': 'RC1400', '시스템팬': 'ARCTIC P12 Pro'})(P, c, q, 'B2')
     c('14700KF가 아님', 'KF' not in by(rows, 'CPU')[0]['name']); r = by(rows, 'RAM')[0]; c('램 32GB 1세트', r['cap'].startswith('32GB') and r['cnt'] == '1세트', f"{r['cap']} {r['cnt']}")
-    f = by(rows, '시스템팬'); c('팬은 한 줄, 3개', len(f) == 1 and f[0]['cnt'] == '3개', [x['cnt'] for x in f]); c("케이블은 '찾지 못함'", '찾지 못함:' in t and '스트리머' in t.split('찾지 못함:')[1][:200])
+    f = by(rows, '시스템팬'); c('팬은 한 줄, 3개', len(f) == 1 and f[0]['cnt'] == '3개', [x['cnt'] for x in f]); c("케이블은 '찾지 못함'", ('찾지 못함:' in t and '스트리머' in t.split('찾지 못함:')[1][:200]) or '어떤 제품인지 정하지 못했습니다' in t)
 
 @case('B3')
 async def b3(P, c, q):
