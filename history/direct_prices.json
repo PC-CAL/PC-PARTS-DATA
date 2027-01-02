@@ -1,7 +1,7 @@
 {
 "122930582": {
 "n": "리안리 HydroShift II OLED Curved 360Fanless",
-"t": "2027-01-01 18:44",
+"t": "2027-01-02 10:11",
 "rows": [
 {
 "Name": "리안리 HydroShift II OLED Curved 360Fanless",
@@ -21,7 +21,7 @@
 "Price": "409000",
 "Code": "122930582",
 "Pcode": "122930584",
-"Malls": "107"
+"Malls": "108"
 }
 ]
 },
@@ -397,7 +397,7 @@
 },
 "49536776": {
 "n": "라이트컴 COMS BT271 쿨러 CASE",
-"t": "2027-01-01 10:36",
+"t": "2027-01-02 10:11",
 "rows": [
 {
 "Name": "라이트컴 COMS BT271 쿨러 CASE",
@@ -1375,7 +1375,7 @@
 },
 "122680013": {
 "n": "Fractal Design Dynamic3 14 RGB",
-"t": "2027-01-01 10:36",
+"t": "2027-01-02 10:11",
 "rows": [
 {
 "Name": "Fractal Design Dynamic3 14 RGB",
@@ -1411,14 +1411,14 @@
 },
 "98545628": {
 "n": "아이구주 GF120 PWM ARGB",
-"t": "2027-01-01 10:36",
+"t": "2027-01-02 10:11",
 "rows": [
 {
 "Name": "아이구주 GF120 PWM ARGB",
 "Capacity": "",
 "Option": "블랙",
 "Kit": "",
-"Price": "7800",
+"Price": "7790",
 "Code": "98545562",
 "Pcode": "98545562",
 "Malls": "5"
@@ -1428,7 +1428,7 @@
 "Capacity": "",
 "Option": "화이트",
 "Kit": "",
-"Price": "7800",
+"Price": "7790",
 "Code": "98545562",
 "Pcode": "98545628",
 "Malls": ""
@@ -1452,7 +1452,7 @@
 },
 "76793030": {
 "n": "써멀테이크 CT140 EX ARGB Sync",
-"t": "2027-01-01 10:36",
+"t": "2027-01-02 10:11",
 "rows": [
 {
 "Name": "써멀테이크 CT140 EX ARGB Sync",
@@ -1479,7 +1479,7 @@
 "Capacity": "",
 "Option": "3팩, 레이싱그린",
 "Kit": "",
-"Price": "78000",
+"Price": "77990",
 "Code": "76792898",
 "Pcode": "76793153",
 "Malls": "41"
@@ -1894,7 +1894,7 @@
 },
 "66052610": {
 "n": "크로셀 FZ-L12 PWM ARGB 리버스",
-"t": "2027-01-01 10:36",
+"t": "2027-01-02 10:11",
 "rows": [
 {
 "Name": "크로셀 FZ-L12 PWM ARGB 리버스 (화이트)",
@@ -2275,7 +2275,7 @@
 },
 "66052925": {
 "n": "크로셀 FZ-L12 PWM ARGB",
-"t": "2027-01-01 10:36",
+"t": "2027-01-02 10:11",
 "rows": [
 {
 "Name": "크로셀 FZ-L12 PWM ARGB (화이트)",
@@ -2351,7 +2351,7 @@
 },
 "53520110": {
 "n": "ARCTIC P14 MAX",
-"t": "2027-01-01 10:36",
+"t": "2027-01-02 10:11",
 "rows": [
 {
 "Name": "ARCTIC P14 MAX (블랙)",
@@ -2392,7 +2392,7 @@
 },
 "42287372": {
 "n": "하이트 HYTE Y70",
-"t": "2027-01-02 03:24",
+"t": "2027-01-02 10:11",
 "rows": [
 {
 "Name": "HYTE Y70",
@@ -2472,7 +2472,7 @@
 "Price": "308940",
 "Code": "42287327",
 "Pcode": "42287393",
-"Malls": "86"
+"Malls": "87"
 }
 ]
 },
@@ -2533,7 +2533,7 @@
 },
 "27547658": {
 "n": "ALPHACOOL ES120 PWM 1000-4000rpm FAN",
-"t": "2027-01-01 10:36",
+"t": "2027-01-02 10:11",
 "rows": [
 {
 "Name": "ALPHACOOL ES120 PWM 1000-4000rpm FAN",
@@ -2644,14 +2644,14 @@
 },
 "19509650": {
 "n": "ID-COOLING NO-12015-XT BLACK",
-"t": "2027-01-01 10:36",
+"t": "2027-01-02 10:11",
 "rows": [
 {
 "Name": "ID-COOLING NO-12015-XT BLACK",
 "Capacity": "",
 "Option": "",
 "Kit": "",
-"Price": "13770",
+"Price": "13740",
 "Code": "19509650",
 "Pcode": "19509650",
 "Malls": ""
@@ -2665,7 +2665,7 @@
 },
 "19281344": {
 "n": "에너지옵티머스 EXCEL II 500W 80PLUS스탠다드 230V EU",
-"t": "2027-01-01 18:44",
+"t": "2027-01-02 10:11",
 "rows": [
 {
 "Name": "에너지옵티머스 EXCEL II 500W 80PLUS스탠다드 230V EU",
@@ -2701,7 +2701,7 @@
 },
 "18911780": {
 "n": "삼성전자 DDR5-5600",
-"t": "2027-01-01 18:44",
+"t": "2027-01-02 10:11",
 "rows": [
 {
 "Name": "삼성전자 DDR5-5600",
@@ -2711,14 +2711,14 @@
 "Price": "782200",
 "Code": "20644043",
 "Pcode": "20644043",
-"Malls": "228"
+"Malls": "227"
 },
 {
 "Name": "삼성전자 DDR5-5600",
 "Capacity": "32GB",
 "Option": "",
 "Kit": "",
-"Price": "858310",
+"Price": "858280",
 "Code": "20644043",
 "Pcode": "77791268",
 "Malls": "10"
@@ -2728,7 +2728,7 @@
 "Capacity": "24GB",
 "Option": "",
 "Kit": "",
-"Price": "462160",
+"Price": "461210",
 "Code": "20644043",
 "Pcode": "109680518",
 "Malls": "97"
@@ -2761,13 +2761,13 @@
 "Price": "184000",
 "Code": "20644043",
 "Pcode": "18911771",
-"Malls": "237"
+"Malls": "236"
 }
 ]
 },
 "18328859": {
 "n": "Thermalright TL-E12W-S",
-"t": "2027-01-01 10:36",
+"t": "2027-01-02 10:11",
 "rows": [
 {
 "Name": "Thermalright TL-E12W-S (3팩)",
@@ -2783,7 +2783,7 @@
 },
 "18328853": {
 "n": "Thermalright TL-E12B EXTREM",
-"t": "2027-01-01 10:36",
+"t": "2027-01-02 10:11",
 "rows": [
 {
 "Name": "Thermalright TL-E12B EXTREM",
@@ -2944,7 +2944,7 @@
 },
 "17512994": {
 "n": "Thermalright TL-B14B EXTREM",
-"t": "2027-01-01 10:36",
+"t": "2027-01-02 10:11",
 "rows": [
 {
 "Name": "Thermalright TL-B14B EXTREM",
@@ -3257,5 +3257,364 @@
 "n": "앱코 NCORE 미라클 강화유리 LUMIA",
 "t": "2027-01-01 21:56",
 "rows": []
+},
+"101189435": {
+"n": "ASUS ROG STRIX X870E-H GAMING WIFI7 하츠네 미쿠 에디션",
+"t": "2027-01-02 10:11",
+"rows": []
+},
+"98246258": {
+"n": "FSP HYDRO PTM X PRO 1200W 80PLUS플래티넘 화이트 ATX3.1",
+"t": "2027-01-02 10:11",
+"rows": []
+},
+"89862107": {
+"n": "COLORFUL CVN B850I GAMING FROZEN V14",
+"t": "2027-01-02 10:11",
+"rows": []
+},
+"74118338": {
+"n": "ASRock B860M Pro-A WiFi",
+"t": "2027-01-02 10:11",
+"rows": []
+},
+"72974786": {
+"n": "COLORFUL iGame Z890 ULTRA V20",
+"t": "2027-01-02 10:11",
+"rows": []
+},
+"71219006": {
+"n": "BIOSTAR X870E VALKYRIE",
+"t": "2027-01-02 10:11",
+"rows": []
+},
+"67847543": {
+"n": "GIGABYTE X870E AORUS MASTER",
+"t": "2027-01-02 10:11",
+"rows": []
+},
+"63035990": {
+"n": "GIGABYTE B650E AORUS STEALTH ICE",
+"t": "2027-01-02 10:11",
+"rows": []
+},
+"58097897": {
+"n": "GIGABYTE B650E AORUS PRO X USB4",
+"t": "2027-01-02 10:11",
+"rows": []
+},
+"50128154": {
+"n": "BIOSTAR A620MS",
+"t": "2027-01-02 10:11",
+"rows": []
+},
+"48477197": {
+"n": "GIGABYTE B650M D3HP",
+"t": "2027-01-02 10:11",
+"rows": []
+},
+"36308306": {
+"n": "ASUS TUF Gaming B650-E WIFI",
+"t": "2027-01-02 10:11",
+"rows": []
+},
+"36157511": {
+"n": "ASRock A620M-HDVP",
+"t": "2027-01-02 10:11",
+"rows": []
+},
+"28807472": {
+"n": "BIOSTAR B650MP-E PRO",
+"t": "2027-01-02 10:11",
+"rows": []
+},
+"28248419": {
+"n": "BIOSTAR B650MT",
+"t": "2027-01-02 10:11",
+"rows": []
+},
+"21400361": {
+"n": "ASUS PRIME A620M-E",
+"t": "2027-01-02 10:11",
+"rows": []
+},
+"21386576": {
+"n": "ASUS PRIME B650M-K",
+"t": "2027-01-02 10:11",
+"rows": []
+},
+"20760632": {
+"n": "GIGABYTE B650 GAMING X",
+"t": "2027-01-02 10:11",
+"rows": []
+},
+"19995209": {
+"n": "ASRock A620M Pro RS WIFI",
+"t": "2027-01-02 10:11",
+"rows": []
+},
+"19755890": {
+"n": "ASRock A620M-HDV/M.2+",
+"t": "2027-01-02 10:11",
+"rows": []
+},
+"19755455": {
+"n": "ASRock A620M Pro RS",
+"t": "2027-01-02 10:11",
+"rows": []
+},
+"18976055": {
+"n": "NZXT N7 B650E Matte White",
+"t": "2027-01-02 10:11",
+"rows": []
+},
+"18975980": {
+"n": "NZXT N7 B650E Matte Black",
+"t": "2027-01-02 10:11",
+"rows": []
+},
+"18448628": {
+"n": "MSI MPG B650I 엣지 WIFI",
+"t": "2027-01-02 10:11",
+"rows": []
+},
+"18440045": {
+"n": "GIGABYTE B650I AORUS ULTRA",
+"t": "2027-01-02 10:11",
+"rows": []
+},
+"18376385": {
+"n": "ASUS ROG STRIX B650E-I GAMING WIFI",
+"t": "2027-01-02 10:11",
+"rows": []
+},
+"18157412": {
+"n": "GIGABYTE B650M DS3H",
+"t": "2027-01-02 10:11",
+"rows": []
+},
+"18140852": {
+"n": "ASUS ProArt B650-CREATOR",
+"t": "2027-01-02 10:11",
+"rows": []
+},
+"18112607": {
+"n": "GIGABYTE B650 AERO G",
+"t": "2027-01-02 10:11",
+"rows": []
+},
+"17971664": {
+"n": "ASRock B650E Taichi",
+"t": "2027-01-02 10:11",
+"rows": []
+},
+"17971547": {
+"n": "ASRock B650E PG-ITX WiFi",
+"t": "2027-01-02 10:11",
+"rows": []
+},
+"17970863": {
+"n": "GIGABYTE B650E AORUS MASTER",
+"t": "2027-01-02 10:11",
+"rows": []
+},
+"17155703": {
+"n": "조이쿨 JC1225DL12S-3P",
+"t": "2027-01-02 10:11",
+"rows": [
+{
+"Name": "조이쿨 JC1225DL12S-3P",
+"Capacity": "",
+"Option": "",
+"Kit": "",
+"Price": "3000",
+"Code": "17155703",
+"Pcode": "17155703",
+"Malls": ""
+}
+]
+},
+"16122383": {
+"n": "조이쿨 JF-9225 4색 PWM",
+"t": "2027-01-02 10:11",
+"rows": [
+{
+"Name": "조이쿨 JF-9225 4색 PWM",
+"Capacity": "",
+"Option": "",
+"Kit": "",
+"Price": "6650",
+"Code": "16122383",
+"Pcode": "16122383",
+"Malls": ""
+}
+]
+},
+"16109450": {
+"n": "NOCTUA NF-A12x25 5V",
+"t": "2027-01-02 10:11",
+"rows": [
+{
+"Name": "NOCTUA NF-A12x25 5V",
+"Capacity": "",
+"Option": "",
+"Kit": "",
+"Price": "51230",
+"Code": "16109450",
+"Pcode": "16109450",
+"Malls": ""
+}
+]
+},
+"16093043": {
+"n": "유커머스 UC-CP117",
+"t": "2027-01-02 10:11",
+"rows": [
+{
+"Name": "유커머스 UC-CP117",
+"Capacity": "",
+"Option": "",
+"Kit": "",
+"Price": "5860",
+"Code": "16093043",
+"Pcode": "16093043",
+"Malls": ""
+}
+]
+},
+"15157634": {
+"n": "NOCTUA NF-A14 IndustrialPPC-2000 PWM",
+"t": "2027-01-02 10:11",
+"rows": []
+},
+"14943719": {
+"n": "리안리 UNI FAN AL120",
+"t": "2027-01-02 10:11",
+"rows": []
+},
+"14895767": {
+"n": "ARCTIC BIONIX P120 ARGB",
+"t": "2027-01-02 10:11",
+"rows": [
+{
+"Name": "ARCTIC BIONIX P120 ARGB 피씨디렉트",
+"Capacity": "",
+"Option": "",
+"Kit": "",
+"Price": "37050",
+"Code": "14895767",
+"Pcode": "14895767",
+"Malls": ""
+}
+]
+},
+"14479367": {
+"n": "써멀테이크 TOUGHFAN 12 Turbo 라디에이터 팬",
+"t": "2027-01-02 10:11",
+"rows": [
+{
+"Name": "써멀테이크 TOUGHFAN 12 Turbo 라디에이터 팬",
+"Capacity": "",
+"Option": "",
+"Kit": "",
+"Price": "28390",
+"Code": "14479367",
+"Pcode": "14479367",
+"Malls": ""
+}
+]
+},
+"14339234": {
+"n": "COOLMOON JADE RING 120 2핀",
+"t": "2027-01-02 10:11",
+"rows": [
+{
+"Name": "COOLMOON JADE RING 120 2핀",
+"Capacity": "",
+"Option": "레드",
+"Kit": "",
+"Price": "5000",
+"Code": "14339234",
+"Pcode": "14339234",
+"Malls": ""
+},
+{
+"Name": "COOLMOON JADE RING 120 2핀",
+"Capacity": "",
+"Option": "블루",
+"Kit": "",
+"Price": "5360",
+"Code": "14339234",
+"Pcode": "14339213",
+"Malls": "1"
+},
+{
+"Name": "COOLMOON JADE RING 120 2핀",
+"Capacity": "",
+"Option": "화이트",
+"Kit": "",
+"Price": "5460",
+"Code": "14339234",
+"Pcode": "14365130",
+"Malls": "1"
+}
+]
+},
+"14102765": {
+"n": "CORSAIR iCUE SP140 RGB ELITE",
+"t": "2027-01-02 10:11",
+"rows": []
+},
+"12377327": {
+"n": "Thermalright TL-C12R-S ARGB",
+"t": "2027-01-02 10:11",
+"rows": [
+{
+"Name": "Thermalright TL-C12R-S ARGB",
+"Capacity": "",
+"Option": "1팩",
+"Kit": "",
+"Price": "23500",
+"Code": "12377327",
+"Pcode": "12377327",
+"Malls": ""
+},
+{
+"Name": "Thermalright TL-C12R-S ARGB",
+"Capacity": "",
+"Option": "3팩",
+"Kit": "",
+"Price": "61500",
+"Code": "12377327",
+"Pcode": "12377330",
+"Malls": "4"
+}
+]
+},
+"12377276": {
+"n": "Thermalright TL-C12S ARGB",
+"t": "2027-01-02 10:11",
+"rows": [
+{
+"Name": "Thermalright TL-C12S ARGB",
+"Capacity": "",
+"Option": "1팩",
+"Kit": "",
+"Price": "27260",
+"Code": "12377276",
+"Pcode": "12377276",
+"Malls": ""
+},
+{
+"Name": "Thermalright TL-C12S ARGB",
+"Capacity": "",
+"Option": "3팩",
+"Kit": "",
+"Price": "58500",
+"Code": "12377276",
+"Pcode": "12377285",
+"Malls": "4"
+}
+]
 }
 }
